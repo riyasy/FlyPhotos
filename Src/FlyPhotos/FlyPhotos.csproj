@@ -58,6 +58,20 @@
 		</ItemGroup>
 	</Target>
 
+	<!-- Windows ML (onnxruntime, DirectML; ~41 MB) is unused. Publish-time deletes miss the MSIX
+	     payload, so drop its native files before they are copied anywhere. -->
+	<Target Name="FlyDropWindowsMLNatives" AfterTargets="ResolveLockFileCopyLocalFiles;_SuppressWindowsMLNativeCopyLocal" BeforeTargets="_CopyFilesMarkedCopyLocal">
+		<ItemGroup>
+			<NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(NativeCopyLocalItems.NuGetPackageId)' == 'Microsoft.Windows.AI.MachineLearning'" />
+			<ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'Microsoft.Windows.AI.MachineLearning' and '%(ReferenceCopyLocalPaths.AssetType)' == 'native'" />
+		</ItemGroup>
+	</Target>
+	<Target Name="FlyDropWindowsMLNativesFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+		<ItemGroup>
+			<ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.NuGetPackageId)' == 'Microsoft.Windows.AI.MachineLearning' and '%(ResolvedFileToPublish.AssetType)' == 'native'" />
+		</ItemGroup>
+	</Target>
+
 	<Target Name="CopyYourFolderAfterPublish" AfterTargets="Publish">
 		<Exec Command="XCOPY $(ProjectDir)Assets\*.* $(PublishDir)\Assets\ /S /Y" />
 	</Target>
