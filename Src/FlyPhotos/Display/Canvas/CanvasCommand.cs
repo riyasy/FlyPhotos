@@ -58,6 +58,8 @@ internal abstract record CanvasCommand
     /// <summary>While on (a slideshow), each new photo opens at its default view, fitted edge to edge (see ViewController).</summary>
     public sealed record SlideshowFit(bool On) : CanvasCommand;
 
+    public sealed record SetZoomLocked(bool Locked) : CanvasCommand;
+
     /// <summary>A photo was renamed: the view and its remembered views follow the new path.</summary>
     public sealed record Renamed(string OldPath, string NewPath) : CanvasCommand;
 

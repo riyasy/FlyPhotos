@@ -1348,4 +1348,13 @@ High Quality Cubic – Korkealaatuisin skaalaus valokuville.</value>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>Keskeytä, kun siirryt toiseen ikkunaan tai pienennät FlyPhotosin.</value>
   </data>
+  <data name="ButtonLockZoomToolTip.Content" xml:space="preserve">
+    <value>Lukitse zoomaus</value>
+  </data>
+  <data name="ShortcutName_LockZoom" xml:space="preserve">
+    <value>Lukitse zoomaus</value>
+  </data>
+  <data name="ShortcutDesc_LockZoom" xml:space="preserve">
+    <value>Säilytä zoomaus ja sijainti kuvien välillä siirryttäessä</value>
+  </data>
 </root>

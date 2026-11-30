@@ -40,6 +40,8 @@ internal sealed class CanvasController : ICanvasController
     /// <summary>The view's target became, or stopped being, 100% (the 1:1 button's state).</summary>
     public event Action<bool> OneToOneStateChanged;
 
+    public event Action<bool> ZoomLockStateChanged;
+
     /// <summary>The photo on screen became, or stopped being, multi-page (shows the page buttons).</summary>
     public event Action<bool> MultiPageStateChanged;
 
@@ -84,6 +86,8 @@ internal sealed class CanvasController : ICanvasController
 
     /// <summary>The animation on screen, for a slideshow's timing; the default when the photo is still.</summary>
     public AnimationLoop CurrentAnimation { get; private set; }
+
+    public bool IsZoomLocked { get; private set; }
 
     /// <summary>Hooks the canvas's render loop and posts its current size, as its first SizeChanged may have passed.</summary>
     public CanvasController(CanvasAnimatedControl canvas)
@@ -223,6 +227,16 @@ internal sealed class CanvasController : ICanvasController
 
     /// <summary>A slideshow's view while on: each new photo at its default view, fitted edge to edge.</summary>
     public void SlideshowFit(bool on) => _engine.Post(new Cmd.SlideshowFit(on));
+
+    public void SetZoomLocked(bool locked)
+    {
+        if (IsZoomLocked == locked) return;
+        IsZoomLocked = locked;
+        _engine.Post(new Cmd.SetZoomLocked(locked));
+        ZoomLockStateChanged?.Invoke(locked);
+    }
+
+    public void ToggleZoomLocked() => SetZoomLocked(!IsZoomLocked);
 
     // ---------------------------------------------------------------- view
 

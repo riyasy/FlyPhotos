@@ -414,6 +414,22 @@
                                     Placement="Right" />
                             </ToolTipService.ToolTip>
                         </ToggleButton>
+                        <ToggleButton
+                            x:Name="ButtonLockZoom"
+                            Width="Auto"
+                            AutomationProperties.AutomationId="ButtonLockZoom"
+                            Click="ButtonLockZoom_Click"
+                            Content="&#xE72E;"
+                            FontFamily="{StaticResource FluentIcons}"
+                            FontSize="16">
+                            <ToolTipService.ToolTip>
+                                <ToolTip
+                                    x:Uid="ButtonLockZoomToolTip"
+                                    AutomationProperties.FullDescription="Non-occluding tooltip"
+                                    Content="Lock zoom"
+                                    Placement="Right" />
+                            </ToolTipService.ToolTip>
+                        </ToggleButton>
                         <Button
                             x:Name="ButtonMore"
                             Width="Auto"

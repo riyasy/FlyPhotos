@@ -186,6 +186,7 @@ public sealed partial class PhotoDisplayWindow
         _canvasController.ZoomChanged += CanvasController_OnZoomChanged;
         _canvasController.FitToScreenStateChanged += CanvasController_OnFitToScreenStateChanged;
         _canvasController.OneToOneStateChanged += CanvasController_OnOneToOneStateChanged;
+        _canvasController.ZoomLockStateChanged += CanvasController_OnZoomLockStateChanged;
         _canvasController.MultiPageStateChanged += CanvasController_MultiPageStateChanged;
         _canvasController.PageChanged += CanvasController_OnPageChanged;
         _canvasController.PhotoInstalled += _thumbNailController.RequestThumbnailRedraw;
@@ -208,6 +209,7 @@ public sealed partial class PhotoDisplayWindow
             ButtonBack.Visibility = Visibility.Collapsed;
             ButtonNext.Visibility = Visibility.Collapsed;
             ButtonSlideshow.Visibility = Visibility.Collapsed; // a single photo: nothing to show
+            ButtonLockZoom.Visibility = Visibility.Collapsed;
         }
 
         AppWindow.Closing += PhotoDisplayWindow_Closing;
@@ -340,6 +342,7 @@ public sealed partial class PhotoDisplayWindow
             // View
             [CommandId.FitToWindow] = Act(() => _canvasController.FitToScreen(true)),
             [CommandId.ActualSize] = Act(() => _canvasController.ZoomToHundred()),
+            [CommandId.LockZoom] = Act(() => _canvasController.ToggleZoomLocked()),
 
             // File properties
             [CommandId.FileProperties] = Act(() => Util.ShowFileProperties(_photoController.GetFullPathCurrentFile())),
@@ -407,6 +410,7 @@ public sealed partial class PhotoDisplayWindow
         _canvasController.ZoomChanged -= CanvasController_OnZoomChanged;
         _canvasController.FitToScreenStateChanged -= CanvasController_OnFitToScreenStateChanged;
         _canvasController.OneToOneStateChanged -= CanvasController_OnOneToOneStateChanged;
+        _canvasController.ZoomLockStateChanged -= CanvasController_OnZoomLockStateChanged;
         _canvasController.MultiPageStateChanged -= CanvasController_MultiPageStateChanged;
         _canvasController.PageChanged -= CanvasController_OnPageChanged;
         _canvasController.PhotoInstalled -= _thumbNailController.RequestThumbnailRedraw;
@@ -822,6 +826,12 @@ public sealed partial class PhotoDisplayWindow
             _canvasController.ZoomToHundred();
         else
             ButtonOneIsToOne.IsChecked = true;
+    }
+
+    private void ButtonLockZoom_Click(object sender, RoutedEventArgs e)
+    {
+        _canvasController.SetZoomLocked(ButtonLockZoom.IsChecked == true);
+        D2dCanvas.Focus(FocusState.Programmatic);
     }
 
     #endregion
@@ -1510,6 +1520,8 @@ public sealed partial class PhotoDisplayWindow
 
     // CanvasController marshals this event to the UI thread.
     private void CanvasController_OnOneToOneStateChanged(bool isOneToOne) => ButtonOneIsToOne.IsChecked = isOneToOne;
+
+    private void CanvasController_OnZoomLockStateChanged(bool isZoomLocked) => ButtonLockZoom.IsChecked = isZoomLocked;
 
     // Shows the page buttons only for a multi-page photo. UI thread.
     private void CanvasController_MultiPageStateChanged(bool isMultiPagePhoto)

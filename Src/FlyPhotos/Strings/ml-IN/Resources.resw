@@ -1345,4 +1345,13 @@ High Quality Cubic – ഫോട്ടോകൾക്ക് ഏറ്റവു�
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>മറ്റൊരു വിൻഡോയിലേക്ക് മാറുമ്പോഴോ FlyPhotos മിനിമൈസ് ചെയ്യുമ്പോഴോ താൽക്കാലികമായി നിർത്തുക.</value>
   </data>
+  <data name="ButtonLockZoomToolTip.Content" xml:space="preserve">
+    <value>സൂം ലോക്ക് ചെയ്യുക</value>
+  </data>
+  <data name="ShortcutName_LockZoom" xml:space="preserve">
+    <value>സൂം ലോക്ക് ചെയ്യുക</value>
+  </data>
+  <data name="ShortcutDesc_LockZoom" xml:space="preserve">
+    <value>ഫോട്ടോകൾക്കിടയിൽ മാറുമ്പോൾ സൂമും സ്ഥാനവും നിലനിർത്തുക</value>
+  </data>
 </root>
