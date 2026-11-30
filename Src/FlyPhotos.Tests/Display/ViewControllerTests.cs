@@ -1557,4 +1557,107 @@ public sealed class ViewControllerTests
         r.Show("B", 4000, 3000);
         NearPoint(pos, r.Pos, 1e-9, "same pan on the next photo");
     }
+
+    [TestMethod]
+    public void LockZoom_KeepsScaleAndPanAcrossPhotos()
+    {
+        var r = new Rig();
+        r.Show("A", 4000, 3000);
+        r.M.ZoomBy(3f, new Point(250, 200));
+        r.M.Pan(60, -40);
+        var (scaleA, posA, partA) = (r.Scale, r.Pos, CentreFraction(r));
+
+        r.M.ZoomLocked = true;
+        r.Show("B", 4000, 3000);
+        Near(scaleA, r.Scale, 1e-6, "B scale");
+        NearPoint(posA, r.Pos, 1e-5, "B pan");
+        SamePartAtCentre(partA, r);
+        Assert.IsFalse(r.Fitted);
+
+        r.Show("C", 4000, 3000);
+        Near(scaleA, r.Scale, 1e-6, "C scale");
+        NearPoint(posA, r.Pos, 1e-5, "C pan");
+    }
+
+    [TestMethod]
+    public void LockZoom_DifferentResolutions_KeepsSameRegionOnScreen()
+    {
+        var r = new Rig();
+        r.M.ZoomLocked = true;
+        r.Show("A", 1000, 750);
+        r.M.ZoomBy(2.5f, new Point(300, 250));
+        r.M.Pan(40, -30);
+        var (scaleA, posA, partA) = (r.Scale, r.Pos, CentreFraction(r));
+
+        r.Show("B", 4000, 3000);
+        var partB = CentreFraction(r);
+        Near(partA.W, partB.W, 1e-3, "width on screen");
+        Near(partA.H, partB.H, 1e-3, "height on screen");
+        SamePartAtCentre(partA, r);
+        Assert.IsFalse(r.Fitted);
+
+        r.Show("A", 1000, 750);
+        Near(scaleA, r.Scale, 1e-5, "scale");
+        NearPoint(posA, r.Pos, 1e-3, "pan");
+    }
+
+    [TestMethod]
+    public void LockZoom_AcrossPlaceholders_KeepsViewForRealImage()
+    {
+        var r = new Rig();
+        r.M.ZoomLocked = true;
+        r.Show("A", 4000, 3000);
+        r.M.ZoomBy(2f, new Point(300, 200));
+        var (scaleA, posA) = (r.Scale, r.Pos);
+
+        r.M.Show("B", new Size(100, 100), 0, ViewArrival.NewPhoto, null, DisplayLevel.PlaceHolder);
+        Near(1, r.Scale, 1e-6, "placeholder scale");
+        r.M.Show("C", new Size(100, 100), 0, ViewArrival.NewPhoto, null, DisplayLevel.PlaceHolder);
+        r.M.Show("C", new Size(4000, 3000), 0, ViewArrival.FirstRealImage, null, DisplayLevel.Hq);
+
+        Near(scaleA, r.Scale, 1e-6, "scale");
+        NearPoint(posA, r.Pos, 1e-5, "pan");
+    }
+
+    [TestMethod]
+    public void LockZoom_TurnedOff_UnlocksNextNavigation()
+    {
+        var r = new Rig();
+        r.M.ZoomLocked = true;
+        r.Show("A", 4000, 3000);
+        r.M.ZoomBy(2f, Centre);
+        r.M.Pan(80, 40);
+
+        r.Show("B", 4000, 3000);
+        var viewOnB = r.View;
+        r.M.ZoomLocked = false;
+        Assert.AreEqual(viewOnB, r.View);
+
+        r.Show("C", 4000, 3000);
+        Near(0.25, r.Scale, 1e-6, "fit");
+        Assert.IsTrue(r.Fitted);
+    }
+
+    [TestMethod]
+    public void LockZoom_FitClearsLockUntilZoomedAgain()
+    {
+        var r = new Rig();
+        r.M.ZoomLocked = true;
+        r.Show("A", 4000, 3000);
+        r.M.ZoomBy(2f, Centre);
+        r.Show("B", 4000, 3000);
+        Near(0.5, r.Scale, 1e-6, "B scale");
+
+        r.M.Fit(animate: true);
+        r.Settle();
+        r.Show("C", 4000, 3000);
+        Near(0.25, r.Scale, 1e-6, "C fit");
+        Assert.IsTrue(r.Fitted);
+
+        r.M.ZoomBy(3f, new Point(200, 200));
+        var (scaleC, posC) = (r.Scale, r.Pos);
+        r.Show("D", 4000, 3000);
+        Near(scaleC, r.Scale, 1e-6, "D scale");
+        NearPoint(posC, r.Pos, 1e-5, "D pan");
+    }
 }

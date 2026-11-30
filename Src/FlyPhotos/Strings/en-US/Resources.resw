@@ -1348,4 +1348,13 @@ High Quality Cubic – Highest-quality scaling for photos.</value>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>Pause when you switch to another window or minimize FlyPhotos.</value>
   </data>
+  <data name="ButtonLockZoomToolTip.Content" xml:space="preserve">
+    <value>Lock zoom</value>
+  </data>
+  <data name="ShortcutName_LockZoom" xml:space="preserve">
+    <value>Lock zoom</value>
+  </data>
+  <data name="ShortcutDesc_LockZoom" xml:space="preserve">
+    <value>Keep zoom and position when navigating between photos</value>
+  </data>
 </root>

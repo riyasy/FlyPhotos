@@ -1348,4 +1348,13 @@ High Quality Cubic – Redimensionamento de alta qualidade para fotos.</value>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>Pausar ao mudar para outra janela ou minimizar o FlyPhotos.</value>
   </data>
+  <data name="ButtonLockZoomToolTip.Content" xml:space="preserve">
+    <value>Bloquear zoom</value>
+  </data>
+  <data name="ShortcutName_LockZoom" xml:space="preserve">
+    <value>Bloquear zoom</value>
+  </data>
+  <data name="ShortcutDesc_LockZoom" xml:space="preserve">
+    <value>Manter o zoom e a posição ao navegar entre fotos</value>
+  </data>
 </root>

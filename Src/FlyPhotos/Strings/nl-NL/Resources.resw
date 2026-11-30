@@ -1348,4 +1348,13 @@ High Quality Cubic – Schaling van de hoogste kwaliteit voor foto's.</value>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>Onderbreken wanneer u naar een ander venster overschakelt of FlyPhotos minimaliseert.</value>
   </data>
+  <data name="ButtonLockZoomToolTip.Content" xml:space="preserve">
+    <value>Zoom vergrendelen</value>
+  </data>
+  <data name="ShortcutName_LockZoom" xml:space="preserve">
+    <value>Zoom vergrendelen</value>
+  </data>
+  <data name="ShortcutDesc_LockZoom" xml:space="preserve">
+    <value>Zoom en positie behouden bij het wisselen tussen foto's</value>
+  </data>
 </root>

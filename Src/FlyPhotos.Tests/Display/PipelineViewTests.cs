@@ -297,4 +297,39 @@ public sealed class PipelineViewTests
             AppConfig.Volatile.IsSecondaryInstance = false;
         }
     }
+
+    [TestMethod]
+    [DataRow(0, false)]
+    [DataRow(2, false)]
+    [DataRow(0, true)]
+    [DataRow(2, true)]
+    public void LockZoom_AcrossBurstAndBrokenFile(int hqHalf, bool halfHq)
+    {
+        using var r = new Rig(PanZoomBehaviourOnNavigation.Reset, hqHalf, ListSource.Explorer, halfHq, photos: 20, openAt: 2);
+        var broken = r.H.PathOf(5);
+        r.H.Decoder.Script = d => d.Path == broken && d.Kind != DecodeKind.DiskWrite ? Reply.Error : Reply.Item;
+        r.Open();
+        r.V.ZoomLocked = true;
+        r.ZoomAndPan();
+        var expectedScreenSize = FakeCanvas.OnScreen(r.V);
+
+        for (var i = 0; i < 6; i++) r.H.Next();
+        r.H.Brake();
+        r.Settle();
+        Assert.AreEqual(8, r.H.Nav.Position);
+        Near(expectedScreenSize, FakeCanvas.OnScreen(r.V), expectedScreenSize * 1e-3, "size on screen");
+        Near(r.ZoomedCentre.X, r.CentreOnImage.X, 1e-3, "centre X");
+        Near(r.ZoomedCentre.Y, r.CentreOnImage.Y, 1e-3, "centre Y");
+
+        for (var i = 0; i < 6; i++)
+        {
+            r.H.Prev();
+            r.H.Brake();
+            r.Settle();
+        }
+        Assert.AreEqual(2, r.H.Nav.Position);
+        Near(r.ZoomedScale, r.V.View.Scale, r.ZoomedScale * 1e-4, "scale");
+        Near(r.ZoomedCentre.X, r.CentreOnImage.X, 1e-3, "centre X");
+        Near(r.ZoomedCentre.Y, r.CentreOnImage.Y, 1e-3, "centre Y");
+    }
 }

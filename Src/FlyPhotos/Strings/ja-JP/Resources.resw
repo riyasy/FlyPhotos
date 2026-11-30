@@ -1347,4 +1347,13 @@ High Quality Cubic – 写真に最適な最高品質のスケーリングです
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>別のウィンドウに切り替えたとき、または FlyPhotos を最小化したときに一時停止します。</value>
   </data>
+  <data name="ButtonLockZoomToolTip.Content" xml:space="preserve">
+    <value>ズームを固定</value>
+  </data>
+  <data name="ShortcutName_LockZoom" xml:space="preserve">
+    <value>ズームを固定</value>
+  </data>
+  <data name="ShortcutDesc_LockZoom" xml:space="preserve">
+    <value>写真の切り替え時にズームと表示位置を維持します</value>
+  </data>
 </root>
