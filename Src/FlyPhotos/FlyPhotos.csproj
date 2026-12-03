@@ -2,7 +2,7 @@
 	<PropertyGroup>
 		<OutputType>WinExe</OutputType>
 		<AssemblyVersion>2.9.1.0</AssemblyVersion>
-		<TargetFramework>net11.0-windows10.0.22621.0</TargetFramework>
+		<TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
 		<TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
 		<RootNamespace>FlyPhotos</RootNamespace>
 		<ApplicationManifest>app.manifest</ApplicationManifest>
@@ -19,8 +19,6 @@
 
 		<ApplicationIcon>Assets\app-icon.ico</ApplicationIcon>
 		<PublishAot>true</PublishAot>
-		<!-- .NET 11 runtime async: the JIT/ILC builds async state machines instead of the C# compiler. -->
-		<Features>$(Features);runtime-async=on</Features>
 		<IlcOptimizationPreference>Speed</IlcOptimizationPreference>
 		<DefaultLanguage>en-US</DefaultLanguage>
 		<SatelliteResourceLanguages>en-US;de-DE;fr-FR;es-ES;ja-JP;ko-KR;it-IT;pl-PL;ru-RU;uk-UA;nl-NL;sv-SE;fi-FI;zh-CN;zh-TW;ml-IN;pt-PT;pt-BR;hu-HU;ar-SA</SatelliteResourceLanguages>
@@ -111,12 +109,12 @@
 		<PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
 		<PackageReference Include="Magick.NET-Q16-HDRI-OpenMP-x64" Version="15.1.0" Condition="'$(Platform)' == 'x64'" />
 		<PackageReference Include="Magick.NET-Q16-HDRI-OpenMP-arm64" Version="15.1.0" Condition="'$(Platform)' == 'ARM64'" />
-		<PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
 		<PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
-		<PackageReference Include="Microsoft.Extensions.Configuration" Version="11.0.0" />
-		<PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="11.0.0" />
-		<PackageReference Include="Microsoft.Extensions.Configuration.FileExtensions" Version="11.0.0" />
-		<PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="11.0.0" />
+		<PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.14" />
+		<PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.14" />
+		<PackageReference Include="Microsoft.Extensions.Configuration.FileExtensions" Version="10.0.14" />
+		<PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.14" />
 		<PackageReference Include="MetadataExtractor" Version="2.9.3" />
 		<PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
 		<PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
