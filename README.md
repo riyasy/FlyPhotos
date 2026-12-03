@@ -39,7 +39,7 @@ Both builds are the same app, with the same features.
 - Option 1 : [**Install from Microsoft Store**](https://apps.microsoft.com/detail/9pmsk128v1qt?launch=true&cid=from_github&mode=full)
 - Option 2 : Download the MSI for your architecture (x64 or ARM64) from the GitHub [**Releases Page**](https://github.com/riyasy/FlyPhotos/releases)
 
-**Requires** Windows 10 version 1809 (build 17763) or newer, on x64 or ARM64.
+**Requires** Windows 10 version 1809 (build 17763) or newer, on x64 or ARM64. From version 2.9.0, x64 PCs need a CPU with SSE4.2 and POPCNT (roughly Intel from 2008 or AMD from 2011 onward). For older CPUs, see the [FAQ](https://github.com/riyasy/FlyPhotos/wiki/FAQ#12-fly-29-or-later-crashes-at-startup-with-an-immediate-exception--fail-fast-error).
 
 
 ## 🚀 Getting Started
