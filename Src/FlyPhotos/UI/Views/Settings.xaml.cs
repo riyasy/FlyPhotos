@@ -135,6 +135,8 @@ internal sealed partial class Settings
         ButtonSizeWindowToImageOnRestore.IsOn = AppConfig.Settings.SizeWindowToImageOnRestore;
         ButtonEnableExternalShortcut.IsOn = AppConfig.Settings.ShowExternalAppShortcuts;
         ButtonDecodeRawData.IsOn = AppConfig.Settings.DecodeRawData;
+        ButtonColorManagement.IsOn = AppConfig.Settings.ColorManagement;
+        ButtonUseMonitorProfile.IsOn = AppConfig.Settings.UseMonitorProfile;
         // Items are in enum order.
         ComboListSource.SelectedIndex = (int)AppConfig.Settings.ListSource;
         ComboFolderSortBy.SelectedIndex = (int)AppConfig.Settings.FolderSortBy;
@@ -182,6 +184,8 @@ internal sealed partial class Settings
         ButtonSizeWindowToImageOnRestore.Toggled += ButtonSizeWindowToImageOnRestore_OnToggled;
         ButtonEnableExternalShortcut.Toggled += ButtonEnableExternalShortcut_OnToggled;
         ButtonDecodeRawData.Toggled += ButtonDecodeRawData_OnToggled;
+        ButtonColorManagement.Toggled += ColorManagementSetting_Toggled;
+        ButtonUseMonitorProfile.Toggled += ColorManagementSetting_Toggled;
         ComboListSource.SelectionChanged += ComboListSource_OnSelectionChanged;
         ComboFolderSortBy.SelectionChanged += ComboFolderSortBy_OnSelectionChanged;
         ComboFolderSortOrder.SelectionChanged += ComboFolderSortOrder_OnSelectionChanged;
@@ -270,6 +274,15 @@ internal sealed partial class Settings
         await AppConfig.SaveAsync();
         SettingChanged?.Invoke(Setting.RawDecodingChange);
         NotifyRawDecodeChangeIfViewingRaw(ButtonDecodeRawData);
+    }
+
+    // Either colour toggle: stores both. The photo window re-decodes its HQ images with the new target.
+    private async void ColorManagementSetting_Toggled(object sender, RoutedEventArgs e)
+    {
+        AppConfig.Settings.ColorManagement = ButtonColorManagement.IsOn;
+        AppConfig.Settings.UseMonitorProfile = ButtonUseMonitorProfile.IsOn;
+        await AppConfig.SaveAsync();
+        SettingChanged?.Invoke(Setting.ColorManagementChange);
     }
 
     // Point the shared teaching tip at the control the user just changed and show it, but only when the

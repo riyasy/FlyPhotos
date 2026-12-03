@@ -240,6 +240,12 @@ internal static partial class Win32Methods
 
     #region Window placement (user32.dll)
 
+    internal const uint MONITOR_DEFAULTTONEAREST = 2;
+
+    /// <summary>The HMONITOR of the monitor the window is on.</summary>
+    [LibraryImport("user32.dll")]
+    internal static partial IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
     /// <summary>Retrieves the dimensions of a window's client area.</summary>
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

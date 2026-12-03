@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Windows.Foundation;
 using Windows.Graphics.DirectX;
+using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Infra.Interop;
 using Microsoft.Graphics.Canvas;
 using Microsoft.UI;
@@ -84,6 +85,9 @@ public partial class AvifAnimator : IAnimator
     ///     object's lifetime.
     /// </summary>
     private readonly IntPtr _pixelBufferPtr;
+
+    /// <summary>The first frame's colour conversion, given to every frame (null: none).</summary>
+    private readonly ColorTransform _color;
 
     /// <summary>
     ///     Off-screen render target where each decoded frame is stamped.
@@ -167,10 +171,11 @@ public partial class AvifAnimator : IAnimator
     ///     Performs only GPU resource creation � no native decode work happens here.
     ///     Must be called on the Win2D device thread (not inside <c>Task.Run</c>).
     /// </summary>
-    private AvifAnimator(IntPtr handle, GCHandle fileDataPin, ICanvasResourceCreatorWithDpi canvas)
+    private AvifAnimator(IntPtr handle, GCHandle fileDataPin, ICanvasResourceCreatorWithDpi canvas, ColorTransform color)
     {
         _nativeHandle = handle;
         _fileDataPin = fileDataPin;
+        _color = color;
 
         PixelWidth = (uint)NativeAvifBridge.GetAvifCanvasWidth(handle);
         PixelHeight = (uint)NativeAvifBridge.GetAvifCanvasHeight(handle);
@@ -206,8 +211,10 @@ public partial class AvifAnimator : IAnimator
     /// </remarks>
     /// <param name="fileData">Complete raw bytes of the AVIF file.</param>
     /// <param name="canvas">The Win2D <see cref="ICanvasResourceCreatorWithDpi" /> that owns the GPU device.</param>
+    /// <param name="color">The first frame's colour conversion, for every frame.</param>
     /// <returns>A fully initialised <see cref="AvifAnimator" /> ready for <see cref="UpdateAsync" /> calls.</returns>
-    public static async Task<AvifAnimator> CreateAsync(byte[] fileData, ICanvasResourceCreatorWithDpi canvas)
+    internal static async Task<AvifAnimator> CreateAsync(byte[] fileData, ICanvasResourceCreatorWithDpi canvas,
+        ColorTransform color)
     {
         // Phase 1 (threadpool): decoder open � CPU-only work. The decoder reads the pinned bytes in place.
         var pin = GCHandle.Alloc(fileData, GCHandleType.Pinned);
@@ -232,7 +239,7 @@ public partial class AvifAnimator : IAnimator
         // handle and the pin are released here; no other scope holds them.
         try
         {
-            return new AvifAnimator(handle, pin, canvas);
+            return new AvifAnimator(handle, pin, canvas, color);
         }
         catch
         {
@@ -261,8 +268,7 @@ public partial class AvifAnimator : IAnimator
         {
             _isFirstFrame = false;
             _lastElapsedTime = totalElapsedTime;
-            _currentFrameDurationMs = await Task.Run(
-                () => NativeAvifBridge.DecodeNextAvifFrame(_nativeHandle, _pixelBufferPtr));
+            _currentFrameDurationMs = await Task.Run(DecodeShownFrame);
             if (_currentFrameDurationMs > 0)
                 RenderBufferToSurface();
             return;
@@ -277,7 +283,7 @@ public partial class AvifAnimator : IAnimator
             int dur = await Task.Run(() =>
             {
                 NativeAvifBridge.ResetAvifAnimation(_nativeHandle);
-                return NativeAvifBridge.DecodeNextAvifFrame(_nativeHandle, _pixelBufferPtr);
+                return DecodeShownFrame();
             });
             _currentFrameDurationMs = dur > 0 ? dur : 0;
             if (_currentFrameDurationMs > 0) RenderBufferToSurface();
@@ -327,12 +333,24 @@ public partial class AvifAnimator : IAnimator
                 _currentFrameDurationMs = nextDurationMs;
                 didRender = true;
             }
+            if (didRender) ConvertFrame(); // only the frame that will be shown
             return didRender;
         });
 
         if (rendered)
             RenderBufferToSurface();
     }
+
+    /// <summary>Decodes the next frame and converts it; returns its duration in ms (0 at the end or on an error).</summary>
+    private int DecodeShownFrame()
+    {
+        int ms = NativeAvifBridge.DecodeNextAvifFrame(_nativeHandle, _pixelBufferPtr);
+        if (ms > 0) ConvertFrame();
+        return ms;
+    }
+
+    /// <summary>Converts the decoded frame's colour like the first frame's; on the decode thread, never the W2D one.</summary>
+    private void ConvertFrame() => _color?.Apply(_pixelBuffer, (int)PixelWidth, (int)PixelHeight, straightRgba: true);
 
     // -------------------------------------------------------------------------
     // Rendering

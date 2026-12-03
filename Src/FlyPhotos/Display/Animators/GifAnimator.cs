@@ -9,6 +9,7 @@ using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 using Microsoft.Graphics.Canvas;
 using Microsoft.UI;
+using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Infra.Interop;
 
 namespace FlyPhotos.Display.Animators;
@@ -106,6 +107,9 @@ public partial class GifAnimator : IAnimator
     /// <summary>WIC decoder used to extract per-frame pixel data from the GIF stream.</summary>
     private readonly BitmapDecoder _decoder;
 
+    /// <summary>The first frame's colour conversion, given to every frame (null: WIC's).</summary>
+    private readonly ColorTransform _color;
+
     /// <summary>
     ///     Stream over the raw GIF bytes. Kept alive for the lifetime of the animator
     ///     because <see cref="_decoder" /> reads from it on every <c>GetFrameAsync</c> call.
@@ -201,9 +205,11 @@ public partial class GifAnimator : IAnimator
         ICanvasResourceCreatorWithDpi canvas,
         BitmapDecoder decoder,
         ClosableStream.Opened stream,
-        List<FrameMetadata> metadata)
+        List<FrameMetadata> metadata,
+        ColorTransform color)
     {
         _decoder = decoder;
+        _color = color;
         _stream = stream;
         _frameMetadata = metadata;
         _totalAnimationDuration = TimeSpan.FromMilliseconds(metadata.Sum(m => m.Delay.TotalMilliseconds));
@@ -246,8 +252,10 @@ public partial class GifAnimator : IAnimator
     /// </summary>
     /// <param name="gifData">Complete raw bytes of the GIF file.</param>
     /// <param name="canvas">The Win2D <see cref="ICanvasResourceCreatorWithDpi" /> that owns the GPU device.</param>
+    /// <param name="color">The first frame's colour conversion, for every frame.</param>
     /// <returns>A fully initialised <see cref="GifAnimator" /> ready for <see cref="UpdateAsync" /> calls.</returns>
-    public static async Task<GifAnimator> CreateAsync(byte[] gifData, ICanvasResourceCreatorWithDpi canvas)
+    internal static async Task<GifAnimator> CreateAsync(byte[] gifData, ICanvasResourceCreatorWithDpi canvas,
+        ColorTransform color)
     {
         // Not MemoryStream.AsRandomAccessStream(): the GIF decoder reads in <= 4 KB pieces every frame, and each read
         // through that adapter costs ~38 µs (31-64% of a loop).
@@ -256,7 +264,7 @@ public partial class GifAnimator : IAnimator
         {
             var decoder = await BitmapDecoder.CreateAsync(stream.Stream);
             var metadata = await ReadAllFrameMetadataAsync(decoder);
-            return new GifAnimator(canvas, decoder, stream, metadata);
+            return new GifAnimator(canvas, decoder, stream, metadata, color);
         }
         catch
         {
@@ -362,9 +370,9 @@ public partial class GifAnimator : IAnimator
             _pinnedBuffer = _pixelBuffer.AsBuffer();
         }
 
-        using var softwareBitmap = await frame.GetSoftwareBitmapAsync(
-            BitmapPixelFormat.Bgra8,
-            BitmapAlphaMode.Premultiplied);
+        using var softwareBitmap = _color == null
+            ? await frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied)
+            : await WicFrame.DecodeAsync(frame, _color);
 
         // Single copy: WIC unmanaged buffer → _pixelBuffer via pre-pinned IBuffer wrapper.
         softwareBitmap.CopyToBuffer(_pinnedBuffer);

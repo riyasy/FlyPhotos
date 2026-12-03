@@ -552,7 +552,7 @@ public sealed class PhotoDisplayControllerTests
         h.Open();
         var old = h.Canvas.Held!;
         h.Decoder.Script = d => d.Kind == DecodeKind.Hq ? Reply.Pending : Reply.Item;
-        h.Controller.InvalidateRawHqCache();
+        h.Controller.InvalidateHq(p => p.IsRaw);
         h.Settle();
         Assert.AreSame(old, h.Canvas.Held, "no step down to the preview meanwhile");
         Assert.IsFalse(old.IsFreed, "the canvas still holds it");

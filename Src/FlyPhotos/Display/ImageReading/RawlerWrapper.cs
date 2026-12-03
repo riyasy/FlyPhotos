@@ -18,11 +18,13 @@ internal static class RawlerWrapper
     /// Uploads an unmanaged Rust pixel buffer into a Win2D <see cref="CanvasBitmap"/>
     /// and unconditionally frees the buffer afterwards.
     /// </summary>
-    private static CanvasBitmap? CreateBitmapAndFree(ICanvasResourceCreatorWithDpi ctrl, nint ptr, int width, int height)
+    private static CanvasBitmap? CreateBitmapAndFree(ICanvasResourceCreatorWithDpi ctrl, nint ptr, int width, int height,
+        ColorTransform? color)
     {
         using var image = NativeImage.FromRust(ptr, width, height);
         try
         {
+            if (image != null) color?.Apply(image.Pixels, width, height, straightRgba: true);
             return image?.ToBitmap(ctrl);
         }
         catch (Exception)
@@ -35,13 +37,13 @@ internal static class RawlerWrapper
     /// Shared internal logic to extract the embedded JPEG preview and related metadata from a RAW file.
     /// </summary>
     private static (bool success, CanvasBitmap? bitmap, int rotation, int primaryWidth, int primaryHeight)
-        LoadEmbeddedPreview(ICanvasResourceCreatorWithDpi ctrl, string inputPath)
+        LoadEmbeddedPreview(ICanvasResourceCreatorWithDpi ctrl, string inputPath, ColorTransform? color = null)
     {
         nint ptr = NativeRustBridge.rawler_get_embedded_preview_from_raw(
             inputPath, out var width, out var height,
             out var rotation, out var primaryWidth, out var primaryHeight);
 
-        var bitmap = CreateBitmapAndFree(ctrl, ptr, width, height);
+        var bitmap = CreateBitmapAndFree(ctrl, ptr, width, height, color);
 
         return bitmap != null
             ? (true, bitmap, rotation, primaryWidth, primaryHeight)
@@ -66,10 +68,13 @@ internal static class RawlerWrapper
     /// </summary>
     public static HqDisplayItem? GetHq(ICanvasResourceCreatorWithDpi ctrl, string inputPath)
     {
+        // Rawler renders, and treats camera previews, as sRGB.
+        var color = ColorManagement.FromSrgb;
+
         // Skip full decode when the user has opted for preview-only mode.
         if (!AppConfig.Settings.DecodeRawData)
         {
-            var (success, bitmap, rotation1, _, _) = LoadEmbeddedPreview(ctrl, inputPath);
+            var (success, bitmap, rotation1, _, _) = LoadEmbeddedPreview(ctrl, inputPath, color);
             if (success && bitmap != null)
                 return new StaticHqDisplayItem(bitmap, Origin.Disk, rotation1);
 
@@ -77,7 +82,7 @@ internal static class RawlerWrapper
         }
 
         nint ptr = NativeRustBridge.rawler_render_raw(inputPath, out var width, out var height, out var rotation2);
-        var canvasBitmap = CreateBitmapAndFree(ctrl, ptr, width, height);
+        var canvasBitmap = CreateBitmapAndFree(ctrl, ptr, width, height, color);
         return canvasBitmap != null ? new StaticHqDisplayItem(canvasBitmap, Origin.Disk, rotation2) : null;
     }
 }

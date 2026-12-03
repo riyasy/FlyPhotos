@@ -63,7 +63,7 @@ public sealed class ClosableStreamTests
     public async Task An_avif_animates_from_its_pinned_bytes()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "TestData", "Heif", "animated_rgb_once.avif");
-        using var animator = await AvifAnimator.CreateAsync(await File.ReadAllBytesAsync(path), Ctrl);
+        using var animator = await AvifAnimator.CreateAsync(await File.ReadAllBytesAsync(path), Ctrl, null);
         await animator.UpdateAsync(TimeSpan.Zero);
         Assert.AreEqual(255, Centre(animator).R, "the first frame is red");
     }
@@ -72,7 +72,7 @@ public sealed class ClosableStreamTests
     public async Task A_gif_animates_over_its_bytes()
     {
         var gif = await Encode(BitmapEncoder.GifEncoderId, 3);
-        using var animator = await GifAnimator.CreateAsync(gif, Ctrl);
+        using var animator = await GifAnimator.CreateAsync(gif, Ctrl, null);
         for (int frame = 0; frame < 3; frame++)
         {
             await animator.UpdateAsync(TimeSpan.FromMilliseconds(frame * 100 + 50));
@@ -180,7 +180,7 @@ public sealed class ClosableStreamTests
     [TestMethod]
     public async Task An_apng_animates_from_slices_of_its_bytes()
     {
-        using var animator = await PngAnimator.CreateAsync(await Apng(), Ctrl);
+        using var animator = await PngAnimator.CreateAsync(await Apng(), Ctrl, null);
         Assert.AreEqual(40u, animator.PixelWidth);
         await animator.UpdateAsync(TimeSpan.FromMilliseconds(50));
         Assert.AreEqual(Greys[0].R, Centre(animator).R, "frame 0 (the default image)");

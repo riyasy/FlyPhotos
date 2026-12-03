@@ -59,6 +59,7 @@ internal static class LargeImageReader
         {
             if (img == null) return null;
             ct.ThrowIfCancellationRequested();
+            ColorManagement.Convert(img);
             level0 = new TileLevel(img.Width, img.Height);
             level0.FillAll(img.Pixels);
         }
@@ -82,7 +83,9 @@ internal static class LargeImageReader
     public static async Task<TiledHqDisplayItem?> DecodeWic(ICanvasResourceCreatorWithDpi ctrl, ImageFile file,
         CancellationToken ct)
     {
-        var decoder = await BitmapDecoder.CreateAsync(await file.GetStreamAsync());
+        var stream = await file.GetStreamAsync();
+        var color = ColorManagement.For(stream);
+        var decoder = await BitmapDecoder.CreateAsync(stream);
         var frame = await decoder.GetFrameAsync(0);
         var level0 = new TileLevel((int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight);
 
@@ -90,7 +93,7 @@ internal static class LargeImageReader
         // in one pass whenever the whole image fits in a byte[]. Strips only for the truly huge.
         if ((long)level0.Width * level0.Height * 4 <= Array.MaxLength)
         {
-            var pixels = await GetPixels(frame, new BitmapTransform());
+            var pixels = await GetPixels(frame, new BitmapTransform(), color, level0.Width);
             ct.ThrowIfCancellationRequested();
             level0.FillAll(pixels);
         }
@@ -106,7 +109,7 @@ internal static class LargeImageReader
                 {
                     Bounds = new BitmapBounds { X = 0, Y = (uint)y0, Width = (uint)level0.Width, Height = (uint)rows }
                 };
-                level0.FillTileRow(row, await GetPixels(frame, transform), y0);
+                level0.FillTileRow(row, await GetPixels(frame, transform, color, level0.Width), y0);
             }
         }
         return ToItem(ctrl, TilePyramid.Build(level0, DirectXPixelFormat.B8G8R8A8UIntNormalized, ct));
@@ -116,11 +119,15 @@ internal static class LargeImageReader
     /// Reads the pixels of the transform's bounds (the whole frame when unset) as premultiplied BGRA8,
     /// EXIF-oriented and in sRGB.
     /// </summary>
-    private static async Task<byte[]> GetPixels(BitmapFrame frame, BitmapTransform transform)
+    private static async Task<byte[]> GetPixels(BitmapFrame frame, BitmapTransform transform, ColorTransform? color,
+        int width)
     {
         var data = await frame.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-            transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
-        return data.DetachPixelData();
+            transform, ExifOrientationMode.RespectExifOrientation,
+            color == null ? ColorManagementMode.ColorManageToSRgb : ColorManagementMode.DoNotColorManage);
+        var pixels = data.DetachPixelData();
+        color?.Apply(pixels, width, pixels.Length / (width * 4));
+        return pixels;
     }
 
     /// <summary>
@@ -134,6 +141,7 @@ internal static class LargeImageReader
         using var image = new MagickImage(path);
         ct.ThrowIfCancellationRequested();
         image.AutoOrient();
+        var color = ColorManagement.Prepare(image);
         bool hasAlpha = MagickNetWrap.PrepareForExport(image);
         var level0 = new TileLevel((int)image.Width, (int)image.Height);
         using var pixels = image.GetPixelsUnsafe();
@@ -143,6 +151,7 @@ internal static class LargeImageReader
             var (y0, rows) = level0.StripFor(row);
             var strip = MagickNetWrap.ExportBgra(pixels, 0, y0, (uint)level0.Width, (uint)rows, hasAlpha);
             if (strip == null) return null;
+            color?.Apply(strip, level0.Width, rows);
             level0.FillTileRow(row, strip, y0);
         }
         return ToItem(ctrl, TilePyramid.Build(level0, DirectXPixelFormat.B8G8R8A8UIntNormalized, ct));

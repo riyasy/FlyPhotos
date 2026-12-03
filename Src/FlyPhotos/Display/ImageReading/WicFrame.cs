@@ -18,9 +18,44 @@ internal static class WicFrame
     public const uint PreviewMaxSize = 800;
 
     private static readonly BitmapTransform Identity = new();
+    private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
 
-    /// <summary>Decodes the frame at full size. The caller disposes the result.</summary>
-    public static IAsyncOperation<SoftwareBitmap> DecodeAsync(BitmapFrame frame) => Decode(frame, Identity);
+    /// <summary>Decodes the frame at full size: by WIC's colour management, or with <paramref name="color"/> set, by
+    /// that conversion instead (WIC's is off by up to 28 levels). The caller disposes the result.</summary>
+    public static async Task<SoftwareBitmap> DecodeAsync(BitmapFrame frame, ColorTransform? color = null)
+    {
+        if (color == null) return await Decode(frame, Identity);
+        SoftwareBitmap? bitmap = null;
+        try
+        {
+            bitmap = await Decode(frame, Identity, ColorManagementMode.DoNotColorManage);
+            color.Apply(bitmap);
+            return bitmap;
+        }
+        catch (Exception ex)
+        {
+            // Colour never fails a decode: the usual one runs instead.
+            bitmap?.Dispose();
+            Logger.Warn(ex, "Colour conversion failed; decoding without it");
+            return await Decode(frame, Identity);
+        }
+    }
+
+    /// <summary>Decodes the first frame of <paramref name="stream"/> and uploads it, converted by its own profile
+    /// when colour management asks for it.</summary>
+    public static Task<CanvasBitmap> LoadAsync(ICanvasResourceCreator ctrl, IRandomAccessStream stream) =>
+        LoadAsync(ctrl, stream, ColorManagement.For(stream));
+
+    /// <summary>Decodes the first frame of <paramref name="stream"/> and uploads it: by Win2D as usual, or with
+    /// <paramref name="color"/> set, converted by it.</summary>
+    public static async Task<CanvasBitmap> LoadAsync(ICanvasResourceCreator ctrl, IRandomAccessStream stream,
+        ColorTransform? color)
+    {
+        if (color == null) return await CanvasBitmap.LoadAsync(ctrl, stream);
+        var decoder = await BitmapDecoder.CreateAsync(stream);
+        using var bitmap = await DecodeAsync(await decoder.GetFrameAsync(0), color);
+        return bitmap.ToCanvasBitmap(ctrl);
+    }
 
     /// <summary>Decodes the first frame of any WIC-readable stream scaled to fit <paramref name="maxDimension"/> on
     /// its longest side, inside the decoder (the JPEG decoder scales during the IDCT), so a large source never exists
@@ -45,9 +80,10 @@ internal static class WicFrame
     }
 
     // A SoftwareBitmap, not GetPixelDataAsync: that hands back a managed LOH array per decode.
-    private static IAsyncOperation<SoftwareBitmap> Decode(BitmapFrame frame, BitmapTransform transform) =>
+    private static IAsyncOperation<SoftwareBitmap> Decode(BitmapFrame frame, BitmapTransform transform,
+        ColorManagementMode colorManagement = ColorManagementMode.ColorManageToSRgb) =>
         frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform,
-            ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
+            ExifOrientationMode.RespectExifOrientation, colorManagement);
 
     /// <summary>
     /// Uploads a decoded Bgra8 premultiplied frame to Win2D at 96 DPI, so its size in DIPs is its pixel size.

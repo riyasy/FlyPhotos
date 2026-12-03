@@ -92,13 +92,16 @@ internal sealed partial class StaticHqDisplayItem(CanvasBitmap bitmap, Origin or
 /// animator then decodes the frames from the file bytes itself.
 /// </summary>
 internal sealed partial class AnimatedHqDisplayItem(CanvasBitmap firstFrame, Origin origin, byte[] fileAsByteArray,
-    ImageFormat format) : HqDisplayItem(firstFrame, origin, 0)
+    ImageFormat format, ColorTransform color) : HqDisplayItem(firstFrame, origin, 0)
 {
     /// <summary>The whole file, for the animator.</summary>
     public byte[] FileAsByteArray { get; } = fileAsByteArray;
 
     /// <summary>The format the reader decoded, which picks the animator; the file's extension may be wrong.</summary>
     public ImageFormat Format { get; } = format;
+
+    /// <summary>The colour conversion the first frame got; the animator gives every frame the same (null: none).</summary>
+    public ColorTransform Color { get; } = color;
 }
 
 /// <summary>

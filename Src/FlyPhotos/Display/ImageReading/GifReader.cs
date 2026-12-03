@@ -58,12 +58,13 @@ internal static class GifReader
     public static async Task<HqDisplayItem> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file)
     {
         var stream = await file.GetStreamAsync();
+        var color = ColorManagement.FromSrgb; // WIC reads no GIF profile, so reading one would be a wasted decoder
 
         // One decoder, one stream read.
         // Frame 0 is decoded from the decoder we already have, into a SoftwareBitmap that Win2D
         // uploads directly, with no managed copy of the pixels.
         var decoder = await BitmapDecoder.CreateAsync(BitmapDecoder.GifDecoderId, stream);
-        using var softwareBitmap = await WicFrame.DecodeAsync(await decoder.GetFrameAsync(0));
+        using var softwareBitmap = await WicFrame.DecodeAsync(await decoder.GetFrameAsync(0), color);
 
         // An animation's raw bytes for the animator (a memcpy, far cheaper than a second decode): read after the
         // decoder is done with the shared stream, and before the GPU bitmap, so a failed read leaves none behind.
@@ -71,7 +72,7 @@ internal static class GifReader
         var firstFrame = softwareBitmap.ToCanvasBitmap(ctrl);
 
         return bytes != null
-            ? new AnimatedHqDisplayItem(firstFrame, Origin.Disk, bytes, ImageFormat.Gif)
+            ? new AnimatedHqDisplayItem(firstFrame, Origin.Disk, bytes, ImageFormat.Gif, color)
             : new StaticHqDisplayItem(firstFrame, Origin.Disk);
     }
 }

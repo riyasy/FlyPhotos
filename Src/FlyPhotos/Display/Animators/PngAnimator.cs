@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Windows.Foundation;
 using Windows.Storage.Streams;
+using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Infra.Interop;
 using FlyPhotos.Infra.Utils;
 using Microsoft.Graphics.Canvas;
@@ -162,6 +163,9 @@ public partial class PngAnimator : IAnimator
     /// <summary>The Win2D canvas context used to create GPU resources and load bitmaps.</summary>
     private readonly ICanvasResourceCreatorWithDpi _canvas;
 
+    /// <summary>The first frame's colour conversion, given to every frame (null: none, as Win2D loads it).</summary>
+    private readonly ColorTransform _color;
+
     /// <summary>
     ///     Off-screen render target where frames are incrementally composited.
     ///     Exposed as <see cref="Surface" /> for the Win2D render loop.
@@ -244,9 +248,11 @@ public partial class PngAnimator : IAnimator
     private PngAnimator(
         ICanvasResourceCreatorWithDpi canvas,
         Parser.ApngData apngData,
-        List<ApngFrameMetadata> metadata)
+        List<ApngFrameMetadata> metadata,
+        ColorTransform color)
     {
         _canvas = canvas;
+        _color = color;
         _globalChunks = apngData.GlobalChunks;
         _frameMetadata = metadata;
         _totalAnimationDuration = TimeSpan.FromMilliseconds(metadata.Sum(m => m.Delay.TotalMilliseconds));
@@ -286,8 +292,10 @@ public partial class PngAnimator : IAnimator
     ///     display item's array.
     /// </param>
     /// <param name="canvas">The Win2D <see cref="ICanvasResourceCreatorWithDpi" /> context.</param>
+    /// <param name="color">The first frame's colour conversion, for every frame.</param>
     /// <returns>A fully initialised <see cref="PngAnimator" /> ready for <see cref="UpdateAsync" /> calls.</returns>
-    public static async Task<PngAnimator> CreateAsync(byte[] apngData, ICanvasResourceCreatorWithDpi canvas)
+    internal static async Task<PngAnimator> CreateAsync(byte[] apngData, ICanvasResourceCreatorWithDpi canvas,
+        ColorTransform color)
     {
         var parsedData = await Task.Run(() => Parser.ParseApng(apngData));
 
@@ -305,7 +313,7 @@ public partial class PngAnimator : IAnimator
             FrameDataChunks = fc.FrameDataChunks
         }).ToList();
 
-        var animator = new PngAnimator(canvas, parsedData, metadata);
+        var animator = new PngAnimator(canvas, parsedData, metadata, color);
 
         // When the default image is the first animation frame, render it eagerly here
         // so the surface is populated before the first UpdateAsync call arrives.
@@ -397,7 +405,7 @@ public partial class PngAnimator : IAnimator
         using var patchBitmap = await Parser.ReconstructAndLoadCanvasBitmapAsync(
             _reusableStream, _reusableWriter, _ihdrBuffer, _crcBuffer, _globalChunks,
             metadata.FrameDataChunks, (uint)metadata.Bounds.Width, (uint)metadata.Bounds.Height,
-            _canvas.Device);
+            _canvas.Device, _color);
 
         // If this frame specifies dispose-to-previous, snapshot the full compositor surface
         // now � before we draw � so it can be restored on the next iteration's disposal step.
@@ -639,10 +647,11 @@ public partial class PngAnimator : IAnimator
         /// <param name="wPx">Frame width in pixels.</param>
         /// <param name="hPx">Frame height in pixels.</param>
         /// <param name="dev">Win2D device used to create the resulting <see cref="CanvasBitmap" />.</param>
+        /// <param name="color">The colour conversion for the frame; null: Win2D's usual load.</param>
         public static async Task<CanvasBitmap> ReconstructAndLoadCanvasBitmapAsync(
             MemoryStream ms, BinaryWriter w, byte[] ihdr, byte[] crcBuf,
             IEnumerable<PngChunk> globals, IEnumerable<PngChunk> data,
-            uint wPx, uint hPx, CanvasDevice dev)
+            uint wPx, uint hPx, CanvasDevice dev, ColorTransform color)
         {
             ms.SetLength(0);
             w.Write(PngSig);
@@ -658,7 +667,7 @@ public partial class PngAnimator : IAnimator
             w.Flush();
             // Closed before the next frame reuses the buffer.
             using var png = ClosableStream.Open(ms);
-            return await CanvasBitmap.LoadAsync(dev, png.Stream);
+            return await WicFrame.LoadAsync(dev, png.Stream, color);
         }
 
         /// <summary>

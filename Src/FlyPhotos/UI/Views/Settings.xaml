@@ -707,6 +707,19 @@
                             x:Uid="RawDecodeTeachingTip"
                             IsLightDismissEnabled="True" />
 
+                        <controls:SettingsExpander
+                            x:Name="SettingsCardColorManagement"
+                            x:Uid="SettingsCardColorManagement"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE790;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonColorManagement" />
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard x:Name="SettingsCardMonitorProfile" x:Uid="SettingsCardMonitorProfile">
+                                    <ToggleSwitch x:Name="ButtonUseMonitorProfile" IsEnabled="{x:Bind ButtonColorManagement.IsOn, Mode=OneWay}" />
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
+
                         <controls:SettingsCard
                             x:Name="SettingsCardAllowMultiInstance"
                             x:Uid="SettingsCardAllowMultiInstance"

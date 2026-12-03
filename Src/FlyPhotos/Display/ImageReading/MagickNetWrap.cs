@@ -115,11 +115,13 @@ internal static class MagickNetWrap
         // --- 1. Decode at full resolution ---
         using var image = new MagickImage(path);
         image.AutoOrient();
+        var color = ColorManagement.Prepare(image);
 
         // --- 2. Premultiply alpha inside Magick, then export raw BGRA pixels.
         // This avoids the two SoftwareBitmap copies that straight→premultiplied
         // conversion would otherwise require (saves ~2× full-res frame in managed memory).
         var pixelBytes = PrepareAndExportBgra(image);
+        color?.Apply(pixelBytes, (int)image.Width, (int)image.Height);
 
         // --- 3. Upload directly to Win2D — no SoftwareBitmap intermediaries needed ---
         var bitmap2 = CanvasBitmap.CreateFromBytes(
@@ -197,7 +199,7 @@ internal static class MagickNetWrap
             if (previewData == null) return (false, null);
 
             using var stream = ClosableStream.Open(previewData);
-            var bitmap = await CanvasBitmap.LoadAsync(resourceCreator, stream.Stream);
+            var bitmap = await WicFrame.LoadAsync(resourceCreator, stream.Stream);
             return (true, bitmap);
         }
         catch

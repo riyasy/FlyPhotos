@@ -527,10 +527,8 @@ internal partial class PhotoDisplayController
 
     // --- RAW decode settings changed ---
 
-    // Drops cached RAW HQ bitmaps so the new decoder settings take effect, and re-decodes them.
-    // Called from the UI thread when a RAW decode setting (DecodeRawData / decoder priority) changes. A RAW HQ on
-    // screen stays (the canvas holds its own lease) until the re-decoded one replaces it (UpgradeCurrent).
-    public void InvalidateRawHqCache() => _cache.InvalidateHqForRawFiles();
+    // UI thread, after a RAW or colour setting change: the affected photos' HQs are decoded again with it.
+    public void InvalidateHq(Func<Photo, bool> affected) => _cache.InvalidateHq(affected);
 
     // UI thread: a cache window size changed; the cache re-plans now rather than at the next navigation.
     public void CacheSizeChanged() => _cache.Replan();

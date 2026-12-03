@@ -95,6 +95,7 @@ public enum Setting
     AutoHideMouseToggle,
     ImageScalingQualityChange,
     RawDecodingChange,
+    ColorManagementChange,
     KeyBindingsChanged,
     Slideshow,
     EdgeNavArrowsShowHide,

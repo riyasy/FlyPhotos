@@ -91,6 +91,10 @@ internal static partial class NativeHeifBridge
         /// The height of the primary image as reported by the HEIF file.
         /// </summary>
         public int primaryImageHeight;
+        /// <summary>ICC profile bytes, right after the pixels in the same allocation (0: none).</summary>
+        public int iccSize;
+        /// <summary>nclx colour primaries and transfer characteristics (ISO/IEC 23091-2); 0 without an nclx profile.</summary>
+        public ushort nclxPrimaries, nclxTransfer;
     }
 
     private const string DllName = "FlyNativeLibHeif.dll";
@@ -277,6 +281,10 @@ public static class NativeHeifWrapper
             return null;
         }
         return new NativeImage(NativeImage.Owner.Heif, DirectXPixelFormat.R8G8B8A8UIntNormalized, buffer.data,
-            buffer.dataSize, buffer.width, buffer.height, buffer.primaryImageWidth, buffer.primaryImageHeight);
+            buffer.dataSize, buffer.width, buffer.height, buffer.primaryImageWidth, buffer.primaryImageHeight)
+        {
+            IccLength = buffer.iccSize,
+            Nclx = (buffer.nclxPrimaries, buffer.nclxTransfer)
+        };
     }
 }

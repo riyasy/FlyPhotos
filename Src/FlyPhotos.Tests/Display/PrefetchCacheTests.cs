@@ -443,6 +443,20 @@ public sealed class PrefetchCacheTests
     }
 
     [TestMethod]
+    public void A_colour_setting_change_reloads_every_hq()
+    {
+        using var rig = new Rig(script: _ => Reply.Item);
+        rig.Start(5);
+        var withHq = Enumerable.Range(0, rig.List.Keys.Count).Where(i => rig.At(i).Slots.Hq != null).ToList();
+        var oldHqs = withHq.Select(i => rig.At(i).Slots.Hq!).ToList();
+        Assert.IsNotEmpty(oldHqs);
+        rig.Cache.InvalidateHq(_ => true);
+        rig.Settle();
+        Assert.IsTrue(oldHqs.All(h => h.IsFreed));
+        Assert.IsTrue(withHq.All(i => rig.At(i).Slots.Hq is { IsFreed: false }), "decoded again");
+    }
+
+    [TestMethod]
     public void A_raw_setting_change_reloads_raw_hqs_and_drops_raw_decodes_in_flight()
     {
         if (!new Photo(@"c:\x\a.cr2").IsRaw) Assert.Inconclusive("no RAW codec registers .cr2 on this machine");
@@ -451,7 +465,7 @@ public sealed class PrefetchCacheTests
         rig.Start(5);
         var oldHq = rig.At(5).Slots.Hq!;
         var inFlight = rig.Only(DecodeKind.Hq, 6);
-        rig.Cache.InvalidateHqForRawFiles();
+        rig.Cache.InvalidateHq(p => p.IsRaw);
         rig.Settle();
         Assert.IsTrue(oldHq.IsFreed);
         Assert.IsNotNull(rig.At(5).Slots.Hq);

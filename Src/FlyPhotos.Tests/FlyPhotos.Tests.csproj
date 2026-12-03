@@ -26,7 +26,7 @@
   <!-- HEIC/AVIF fixtures; make_fixtures.py next to them regenerates them. The native decoders come with the app's
        External\<platform> content. -->
   <ItemGroup>
-    <None Update="TestData\**\*.heic;TestData\**\*.avif" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="TestData\**\*.heic;TestData\**\*.avif;TestData\Color\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

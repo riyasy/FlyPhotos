@@ -3,6 +3,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using Microsoft.Graphics.Canvas;
+using Windows.Foundation;
 using Windows.Graphics.DirectX;
 using Windows.Storage.Streams;
 using WinRT;
@@ -17,6 +18,7 @@ internal static unsafe partial class PixelUpload
 {
     private static readonly StrategyBasedComWrappers Wrappers = new();
     private static readonly Guid IID_IBuffer = new("905A0FE0-BC53-11DF-8C49-001E4FC686DA");
+    private static readonly Guid IID_IMemoryBufferByteAccess = new("5b0d3235-4dba-4d44-865e-8f1d0e4fd04d");
 
     public static CanvasBitmap CreateBitmap(ICanvasResourceCreator ctrl, ReadOnlySpan<byte> pixels, int width, int height,
         DirectXPixelFormat format)
@@ -33,6 +35,26 @@ internal static unsafe partial class PixelUpload
                 // Win2D has copied the pixels; a late read now fails instead of reading freed memory.
                 source.Close();
             }
+        }
+    }
+
+    /// <summary>The bytes behind a locked <c>SoftwareBitmap</c> buffer; valid while <paramref name="reference"/> is open.</summary>
+    public static byte* Bytes(IMemoryBufferReference reference)
+    {
+        Marshal.ThrowExceptionForHR(Marshal.QueryInterface(((IWinRTObject)reference).NativeObject.ThisPtr,
+            in IID_IMemoryBufferByteAccess, out nint access));
+        try
+        {
+            byte* data;
+            uint capacity;
+            // IMemoryBufferByteAccess::GetBuffer, the first slot after IUnknown's.
+            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, byte**, uint*, int>)(*(nint**)access)[3])(
+                access, &data, &capacity));
+            return data;
+        }
+        finally
+        {
+            Marshal.Release(access);
         }
     }
 

@@ -29,10 +29,11 @@ internal static class NativeAvifReader
         using var heifImage = NativeHeifWrapper.DecodePrimaryImageFromMemory(fileData, out bool isAnimated)
                               ?? throw new InvalidDataException("No primary image could be decoded");
 
+        var color = ColorManagement.Convert(heifImage);
         var firstFrameBitmap = heifImage.ToBitmap(canvas);
 
         if (isAnimated)
-            return new AnimatedHqDisplayItem(firstFrameBitmap, Origin.Disk, fileData, ImageFormat.Avif);
+            return new AnimatedHqDisplayItem(firstFrameBitmap, Origin.Disk, fileData, ImageFormat.Avif, color);
         return new StaticHqDisplayItem(firstFrameBitmap, Origin.Disk);
     }
 }

@@ -150,10 +150,10 @@ internal sealed class CanvasController : ICanvasController
             var bytes = item.FileAsByteArray;
             IAnimator animator = item.Format switch
             {
-                ImageFormat.Avif => await AvifAnimator.CreateAsync(bytes, _canvas),
-                ImageFormat.Gif => await GifAnimator.CreateAsync(bytes, _canvas),
-                ImageFormat.Webp => await WebpAnimator.CreateAsync(bytes, _canvas),
-                ImageFormat.Png => await PngAnimator.CreateAsync(bytes, _canvas),
+                ImageFormat.Avif => await AvifAnimator.CreateAsync(bytes, _canvas, item.Color),
+                ImageFormat.Gif => await GifAnimator.CreateAsync(bytes, _canvas, item.Color),
+                ImageFormat.Webp => await WebpAnimator.CreateAsync(bytes, _canvas, item.Color),
+                ImageFormat.Png => await PngAnimator.CreateAsync(bytes, _canvas, item.Color),
                 _ => throw new ArgumentOutOfRangeException(nameof(item), item.Format, null)
             };
             try
