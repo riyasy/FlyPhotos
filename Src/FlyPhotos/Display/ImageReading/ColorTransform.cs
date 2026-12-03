@@ -18,6 +18,11 @@ internal sealed class RgbSpace
         [0.436066, 0.385147, 0.143066, 0.222488, 0.716873, 0.060608, 0.013916, 0.097076, 0.714096],
         [SrgbCurve, SrgbCurve, SrgbCurve]);
 
+    /// <summary>Adobe RGB (1998), for camera files that name it in EXIF instead of carrying a profile.</summary>
+    public static readonly RgbSpace AdobeRgb = new(
+        [0.609741, 0.205276, 0.149185, 0.311111, 0.625671, 0.063217, 0.019470, 0.060867, 0.744568],
+        [AdobeCurve, AdobeCurve, AdobeCurve]);
+
     // D50 colorants as skcms states them; for nclx, which names primaries rather than carrying a profile.
     private static readonly RgbSpace DisplayP3 = new(
         [0.515102, 0.291965, 0.157153, 0.241196, 0.692246, 0.0665579, -0.00104941, 0.0418818, 0.784378],
@@ -41,12 +46,7 @@ internal sealed class RgbSpace
     {
         try
         {
-            if (icc.Length is < 132 or > NativeColorProfiles.MaxProfileSize || BinaryPrimitives.ReadUInt32BigEndian(icc) > icc.Length ||
-                !icc.Slice(36, 4).SequenceEqual("acsp"u8) || !icc.Slice(16, 4).SequenceEqual("RGB "u8))
-                return null;
-            var deviceClass = icc.Slice(12, 4);
-            if (!deviceClass.SequenceEqual("mntr"u8) && !deviceClass.SequenceEqual("scnr"u8) && !deviceClass.SequenceEqual("spac"u8))
-                return null;
+            if (!IsRgbProfile(icc)) return null;
 
             var colorants = new double[9];
             var curves = new Func<double, double>[3];
@@ -72,6 +72,20 @@ internal sealed class RgbSpace
         {
             return null; // a malformed profile is treated as none
         }
+    }
+
+    /// <summary>Whether the bytes are an SDR RGB display, input or colour-space profile of any kind (LUT-based too, for
+    /// Windows' engine). HDR, a cicp tag naming PQ or HLG, is not. Never throws.</summary>
+    public static bool IsRgbProfile(ReadOnlySpan<byte> icc)
+    {
+        if (icc.Length is < 132 or > NativeWic.MaxProfileSize || BinaryPrimitives.ReadUInt32BigEndian(icc) > icc.Length ||
+            !icc.Slice(36, 4).SequenceEqual("acsp"u8) || !icc.Slice(16, 4).SequenceEqual("RGB "u8))
+            return false;
+        var deviceClass = icc.Slice(12, 4);
+        if (!deviceClass.SequenceEqual("mntr"u8) && !deviceClass.SequenceEqual("scnr"u8) && !deviceClass.SequenceEqual("spac"u8))
+            return false;
+        var cicp = Tag(icc, "cicp"u8);
+        return cicp.Length < 12 || cicp[9] is not (16 or 18);
     }
 
     /// <summary>The space an AVIF/HEIF nclx profile names; null for an HDR transfer (PQ, HLG). Other primaries count
@@ -144,6 +158,7 @@ internal sealed class RgbSpace
     }
 
     private static double SrgbCurve(double x) => x <= 0.04045 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4);
+    private static double AdobeCurve(double x) => Math.Pow(x, 563 / 256.0);
 
     /// <summary>A <c>curv</c> or <c>para</c> tone curve, or null for anything else.</summary>
     private static Func<double, double>? Curve(ReadOnlySpan<byte> t)
@@ -232,6 +247,9 @@ internal sealed unsafe class ColorTransform
     private readonly float[] _r, _g, _b;
     private readonly float[] _m = new float[9];
     private readonly byte[] _er, _eg, _eb;
+    private readonly WcsTransform? _wcs; // a LUT profile on either side: Windows' engine instead of the tables
+
+    private ColorTransform(WcsTransform wcs) => (_wcs, _r, _g, _b, _er, _eg, _eb) = (wcs, [], [], [], [], [], []);
 
     private ColorTransform(RgbSpace source, RgbSpace target)
     {
@@ -248,6 +266,10 @@ internal sealed unsafe class ColorTransform
     /// <summary>The conversion from <paramref name="source"/> to <paramref name="target"/>; null when they are the same.</summary>
     public static ColorTransform? Create(RgbSpace source, RgbSpace target) =>
         source.SameAs(target) ? null : new ColorTransform(source, target);
+
+    /// <summary>The conversion between two ICC profiles by Windows' engine; null when it can't read them.</summary>
+    public static ColorTransform? Create(ReadOnlySpan<byte> source, ReadOnlySpan<byte> target) =>
+        WcsTransform.Create(source, target) is { } wcs ? new ColorTransform(wcs) : null;
 
     /// <summary>Converts premultiplied BGRA8 pixels in place, row bands in parallel; with <paramref name="straightRgba"/>,
     /// RGBA8 with straight alpha (libheif, rawler).</summary>
@@ -283,6 +305,11 @@ internal sealed unsafe class ColorTransform
 
     private void ApplyRows(byte* rows, int width, int count, int stride, bool straightRgba)
     {
+        if (_wcs != null)
+        {
+            _wcs.Translate(rows, width, count, stride, straightRgba);
+            return;
+        }
         float m0 = _m[0], m1 = _m[1], m2 = _m[2], m3 = _m[3], m4 = _m[4], m5 = _m[5], m6 = _m[6], m7 = _m[7], m8 = _m[8];
         int ri = straightRgba ? 0 : 2, bi = 2 - ri;
         fixed (float* r = _r, g = _g, b = _b)

@@ -238,7 +238,8 @@ internal sealed class FolderWatcher : IDisposable
             if (ready != null || removed.Count > 0 || renamed.Count > 0)
                 changes = new FolderChanges(ready ?? [], removed, renamed, Rescan: false);
 
-            if (_pendingAdds.Count > 0 || _pendingRemoves.Count > 0) ArmTimer();
+            // An OnError during the probe found the timer armed, so its rescan is armed here.
+            if (_rescan || _pendingAdds.Count > 0 || _pendingRemoves.Count > 0) ArmTimer();
         }
 
         if (changes != null) Changed?.Invoke(this, changes);

@@ -166,6 +166,10 @@ public partial class PngAnimator : IAnimator
     /// <summary>The first frame's colour conversion, given to every frame (null: none, as Win2D loads it).</summary>
     private readonly ColorTransform _color;
 
+    /// <summary>With <see cref="_color" />, every frame is converted in memory and written here: one texture, not one
+    /// per frame.</summary>
+    private readonly CanvasRenderTarget _patch;
+
     /// <summary>
     ///     Off-screen render target where frames are incrementally composited.
     ///     Exposed as <see cref="Surface" /> for the Win2D render loop.
@@ -272,6 +276,7 @@ public partial class PngAnimator : IAnimator
         PixelHeight = apngData.CanvasHeight;
         _compositedSurface = new CanvasRenderTarget(_canvas, PixelWidth, PixelHeight, 96);
         _previousFrameBackup = new CanvasRenderTarget(_canvas, PixelWidth, PixelHeight, 96);
+        if (color != null) _patch = new CanvasRenderTarget(_canvas, PixelWidth, PixelHeight, 96);
 
         // When the default image is NOT the first animation frame, the compositor surface
         // starts empty and frame 0 will be rendered on the first UpdateAsync call.
@@ -399,13 +404,13 @@ public partial class PngAnimator : IAnimator
         var metadata = _frameMetadata[frameIndex];
 
         // Reconstruct a minimal valid PNG from the frame's raw chunk data and decode it.
-        // CanvasBitmap.LoadAsync allocates a new GPU texture per frame � unavoidable without
-        // a decoded frame cache. _reusableStream and _reusableWriter avoid the per-frame
+        // _reusableStream and _reusableWriter avoid the per-frame
         // stream and writer allocations that would otherwise occur here.
-        using var patchBitmap = await Parser.ReconstructAndLoadCanvasBitmapAsync(
+        var patchBitmap = await Parser.ReconstructAndLoadCanvasBitmapAsync(
             _reusableStream, _reusableWriter, _ihdrBuffer, _crcBuffer, _globalChunks,
             metadata.FrameDataChunks, (uint)metadata.Bounds.Width, (uint)metadata.Bounds.Height,
-            _canvas.Device, _color);
+            _canvas.Device, _color, _patch);
+        using var ownedPatch = patchBitmap == _patch ? null : patchBitmap; // a texture of this frame's own
 
         // If this frame specifies dispose-to-previous, snapshot the full compositor surface
         // now � before we draw � so it can be restored on the next iteration's disposal step.
@@ -443,7 +448,7 @@ public partial class PngAnimator : IAnimator
             }
 
             // Step 2 � Draw the current frame patch using its specified blend operation.
-            var patchSourceRect = new Rect(0, 0, patchBitmap.SizeInPixels.Width, patchBitmap.SizeInPixels.Height);
+            var patchSourceRect = new Rect(0, 0, metadata.Bounds.Width, metadata.Bounds.Height);
 
             if (metadata.BlendOp == APNG_BLEND_OP_SOURCE)
             {
@@ -479,6 +484,7 @@ public partial class PngAnimator : IAnimator
         _reusableStream?.Dispose();
         _compositedSurface?.Dispose();
         _previousFrameBackup?.Dispose();
+        _patch?.Dispose();
         GC.SuppressFinalize(this);
     }
 
@@ -560,6 +566,7 @@ public partial class PngAnimator : IAnimator
 
         /// <summary>Standard 8-byte PNG file signature, per PNG spec �5.2.</summary>
         private static readonly byte[] PngSig = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
 
         /// <summary>
         ///     Parses the APNG chunk structure and returns an <see cref="ApngData" /> with all structural
@@ -648,10 +655,12 @@ public partial class PngAnimator : IAnimator
         /// <param name="hPx">Frame height in pixels.</param>
         /// <param name="dev">Win2D device used to create the resulting <see cref="CanvasBitmap" />.</param>
         /// <param name="color">The colour conversion for the frame; null: Win2D's usual load.</param>
+        /// <param name="patch">With <paramref name="color" />: the texture the frame is written to, top-left, and returned;
+        /// any other result is the caller's to dispose.</param>
         public static async Task<CanvasBitmap> ReconstructAndLoadCanvasBitmapAsync(
             MemoryStream ms, BinaryWriter w, byte[] ihdr, byte[] crcBuf,
             IEnumerable<PngChunk> globals, IEnumerable<PngChunk> data,
-            uint wPx, uint hPx, CanvasDevice dev, ColorTransform color)
+            uint wPx, uint hPx, CanvasDevice dev, ColorTransform color, CanvasRenderTarget patch)
         {
             ms.SetLength(0);
             w.Write(PngSig);
@@ -667,7 +676,28 @@ public partial class PngAnimator : IAnimator
             w.Flush();
             // Closed before the next frame reuses the buffer.
             using var png = ClosableStream.Open(ms);
-            return await WicFrame.LoadAsync(dev, png.Stream, color);
+            if (color != null)
+            {
+                try
+                {
+                    using var frame = NativeWic.Decode(png.Stream);
+                    if (frame != null)
+                    {
+                        color.Apply(frame.Pixels, frame.Width, frame.Height);
+                        // A frame larger than the canvas (a malformed file) gets its own texture, drawn clipped like any.
+                        if (frame.Width > patch.SizeInPixels.Width || frame.Height > patch.SizeInPixels.Height) return frame.ToBitmap(dev);
+                        PixelUpload.SetPixels(patch, frame.Pixels, frame.Width, frame.Height);
+                        return patch;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // Colour never fails a frame: it loads unconverted instead.
+                    Logger.Warn(ex, "APNG frame conversion failed");
+                }
+                png.Stream.Seek(0);
+            }
+            return await CanvasBitmap.LoadAsync(dev, png.Stream);
         }
 
         /// <summary>

@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
+using FlyPhotos.Infra.Interop;
 using Microsoft.Graphics.Canvas;
 
 namespace FlyPhotos.Display.ImageReading;
@@ -43,8 +44,36 @@ internal static class WicFrame
 
     /// <summary>Decodes the first frame of <paramref name="stream"/> and uploads it, converted by its own profile
     /// when colour management asks for it.</summary>
-    public static Task<CanvasBitmap> LoadAsync(ICanvasResourceCreator ctrl, IRandomAccessStream stream) =>
-        LoadAsync(ctrl, stream, ColorManagement.For(stream));
+    public static async Task<CanvasBitmap> LoadAsync(ICanvasResourceCreator ctrl, IRandomAccessStream stream)
+    {
+        var color = ColorManagement.For(stream);
+        if (color == null) return await CanvasBitmap.LoadAsync(ctrl, stream);
+        using var native = DecodeNative(stream, 0, color);
+        return native?.ToBitmap(ctrl) ?? await LoadAsync(ctrl, stream, color);
+    }
+
+    /// <summary>Page <paramref name="index"/> converted by <paramref name="color"/> in memory of our own, so the pixels
+    /// exist once (no SoftwareBitmap). Null when it can't: decode the usual way. Leaves the stream at its start.</summary>
+    public static NativeImage? DecodeNative(IRandomAccessStream stream, uint index, ColorTransform color)
+    {
+        NativeImage? image = null;
+        try
+        {
+            image = NativeWic.Decode(stream, index);
+            if (image != null) color.Apply(image.Pixels, image.Width, image.Height);
+            return image;
+        }
+        catch (Exception ex)
+        {
+            image?.Dispose();
+            Logger.Warn(ex, "Native decode failed; decoding through WinRT");
+            return null;
+        }
+        finally
+        {
+            stream.Seek(0);
+        }
+    }
 
     /// <summary>Decodes the first frame of <paramref name="stream"/> and uploads it: by Win2D as usual, or with
     /// <paramref name="color"/> set, converted by it.</summary>

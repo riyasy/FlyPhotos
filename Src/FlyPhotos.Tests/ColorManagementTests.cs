@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Infra.Configuration;
@@ -171,6 +172,7 @@ public sealed class ColorManagementTests
     [DataRow("p3-v4.jpg", 2)]
     [DataRow("p3-v2.jpg", 2)]
     [DataRow("adobe-v2.jpg", 2)]
+    [DataRow("adobe-exif.jpg", 2)] // a camera's Adobe RGB mode: no profile, EXIF uncalibrated + Interop R03
     [DataRow("rec2020-v4.jpg", 2)]
     [DataRow("prophoto-v4.jpg", 14)] // ProPhoto in 8 bits: every exact method, GPU Best too, lands here (study §4)
     [DataRow("p3-v4.png", 2)]
@@ -250,12 +252,34 @@ public sealed class ColorManagementTests
         CollectionAssert.AreNotEqual(Bytes(plain), actual, "converted");
     }
 
+    /// <summary>Converted APNG frames share one patch texture: each frame, the later ones too, shows converted.</summary>
+    [TestMethod]
+    public async Task Every_apng_frame_is_converted()
+    {
+        var toP3 = ColorTransform.Create(RgbSpace.Srgb, Space("DisplayP3-v4.icc"))!;
+        Windows.UI.Color[] colours = [Windows.UI.Color.FromArgb(255, 230, 120, 40), Windows.UI.Color.FromArgb(255, 40, 120, 230)];
+        var bytes = await Display.ClosableStreamTests.Apng(colours[0], colours[1]); // 40 × 30, 100 ms a frame
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        using var animator = await FlyPhotos.Display.Animators.PngAnimator.CreateAsync(bytes, ctrl, toP3);
+        using var surface = new CanvasRenderTarget(TestGpu.Device, 40, 30, 96);
+        for (int i = 0; i < colours.Length; i++)
+        {
+            await animator.UpdateAsync(TimeSpan.FromMilliseconds(50 + 100 * i));
+            using (var ds = surface.CreateDrawingSession()) ds.DrawImage(animator.Surface);
+            var px = surface.GetPixelBytes();
+            var expected = new byte[] { colours[i].B, colours[i].G, colours[i].R, 255 };
+            toP3.Apply(expected, 1, 1);
+            int o = (15 * 40 + 20) * 4;
+            AssertNear((expected[2], expected[1], expected[0]), (px[o + 2], px[o + 1], px[o]), 1, $"frame {i}");
+        }
+    }
+
     /// <summary>nclx names primaries; the spaces stand in for the profiles of the same name.</summary>
     [TestMethod]
     public async Task The_nclx_spaces_match_their_profiles()
     {
         using var image = new ImageFile(Path.Combine(Dir, "rec2020-v4.jpg"));
-        var rec2020 = RgbSpace.FromIcc(FlyPhotos.Infra.Interop.NativeColorProfiles.FromImage(await image.GetStreamAsync())!)!;
+        var rec2020 = RgbSpace.FromIcc(FlyPhotos.Infra.Interop.NativeWic.FromImage(await image.GetStreamAsync()).Icc!)!;
         AssertColorants(Space("DisplayP3-v4.icc"), RgbSpace.FromNclx(12, 13)!);
         AssertColorants(rec2020, RgbSpace.FromNclx(9, 1)!);
         Assert.AreSame(RgbSpace.Srgb, RgbSpace.FromNclx(1, 13));
@@ -268,6 +292,10 @@ public sealed class ColorManagementTests
             for (int i = 0; i < 9; i++) Assert.AreEqual(expected.ToXyz()[i], actual.ToXyz()[i], 0.002, $"colorant {i}");
         }
     }
+
+    [TestMethod]
+    public void The_builtin_adobe_rgb_matches_its_profile() =>
+        Assert.IsTrue(RgbSpace.AdobeRgb.SameAs(Space("AdobeCompat-v2.icc")));
 
     /// <summary>libheif and rawler hand over RGBA with straight alpha: the same colour, in the other channel order.</summary>
     [TestMethod]
@@ -310,6 +338,7 @@ public sealed class ColorManagementTests
     [DataRow("untagged.jpg")]
     [DataRow("srgb-v4.jpg")]
     [DataRow("untagged.webp")]
+    [DataRow("uncalibrated.jpg")] // EXIF uncalibrated without Interop R03 names no space
     [DataRow("not-an-image.jpg")]
     public async Task An_srgb_untagged_or_unreadable_file_takes_the_usual_path(string file)
     {
@@ -355,7 +384,200 @@ public sealed class ColorManagementTests
         }
     }
 
+    // --- LUT profiles (Windows' engine) and the monitor target ---
+
+    [TestMethod]
+    public void An_hdr_profile_is_not_converted()
+    {
+        var icc = File.ReadAllBytes(Path.Combine(Dir, "DisplayP3-v4.icc"));
+        Assert.IsTrue(RgbSpace.IsRgbProfile(icc));
+        int tag = icc.AsSpan().IndexOf("wtpt"u8), data = (int)BinaryPrimitives.ReadUInt32BigEndian(icc.AsSpan(tag + 4));
+        "cicp"u8.CopyTo(icc.AsSpan(tag)); // a cicp tag: BT.2020 primaries, PQ transfer
+        icc[data + 8] = 9;
+        icc[data + 9] = 16;
+        Assert.IsFalse(RgbSpace.IsRgbProfile(icc));
+        Assert.IsNull(RgbSpace.FromIcc(icc));
+    }
+
+    /// <summary>Windows' engine against ours on matrix profiles: the same conversion within its precision (worst
+    /// in dark, out-of-gamut colours), and the alpha bytes untouched.</summary>
+    [TestMethod]
+    public void Windows_engine_converts_like_ours()
+    {
+        var wcs = ColorTransform.Create(File.ReadAllBytes(Path.Combine(Dir, "DisplayP3-v4.icc")), SystemSrgb())!;
+        var ours = ColorTransform.Create(Space("DisplayP3-v4.icc"), RgbSpace.Srgb)!;
+        foreach (bool rgba in new[] { false, true })
+        {
+            var px = new byte[18 * 18 * 18 * 4 + 4];
+            int n = 0;
+            for (int r = 0; r < 256; r += 15)
+                for (int g = 0; g < 256; g += 15)
+                    for (int b = 0; b < 256; b += 15, n += 4)
+                        (px[n], px[n + 1], px[n + 2], px[n + 3]) = ((byte)b, (byte)g, (byte)r, 255);
+            (px[n], px[n + 1], px[n + 2], px[n + 3]) = (20, 60, 100, 128); // partial alpha
+            var theirs = (byte[])px.Clone();
+            wcs.Apply(theirs, px.Length / 4, 1, rgba);
+            ours.Apply(px, px.Length / 4, 1, rgba);
+            long sum = 0;
+            for (int i = 0; i < px.Length; i++)
+            {
+                Assert.AreEqual(px[i], theirs[i], i % 4 == 3 ? 0 : 24, $"rgba={rgba} byte {i}");
+                sum += Math.Abs(px[i] - theirs[i]);
+            }
+            Assert.IsTrue(sum < px.Length, $"rgba={rgba}: mean difference under 1");
+        }
+    }
+
+    /// <summary>Over 1 MP the bands run in parallel on one WCS transform: the result is the same as row by row,
+    /// and transparent pixels stay all zero.</summary>
+    [TestMethod]
+    public void Windows_engine_runs_in_parallel_bands()
+    {
+        var wcs = ColorTransform.Create(File.ReadAllBytes(Path.Combine(Dir, "DisplayP3-v4.icc")), SystemSrgb())!;
+        const int width = 1100, height = 1000;
+        var px = new byte[width * height * 4];
+        for (int i = 0; i < px.Length; i += 4)
+            (px[i], px[i + 1], px[i + 2], px[i + 3]) = ((byte)(i * 7), (byte)(i * 13), (byte)(i * 3), (byte)(i % 3 == 0 ? 0 : 255));
+        for (int i = 0; i < px.Length; i += 4) if (px[i + 3] == 0) (px[i], px[i + 1], px[i + 2]) = (0, 0, 0);
+        var rows = (byte[])px.Clone();
+        wcs.Apply(px, width, height);
+        for (int y = 0; y < height; y++) wcs.Apply(rows.AsSpan(y * width * 4, width * 4), width, 1);
+        CollectionAssert.AreEqual(rows, px);
+        for (int i = 0; i < px.Length; i += 4)
+            if (px[i + 3] == 0) Assert.AreEqual(0, px[i] | px[i + 1] | px[i + 2], $"pixel {i / 4}");
+    }
+
+    [TestMethod]
+    public async Task A_lut_profile_is_converted_by_windows()
+    {
+        var lut = LutProfile(Space("DisplayP3-v4.icc"));
+        Assert.IsTrue(RgbSpace.IsRgbProfile(lut) && RgbSpace.FromIcc(lut) == null, "only Windows' engine reads it");
+        var path = Path.Combine(Path.GetTempPath(), $"fly_lut_{Guid.NewGuid():N}.png");
+        using (var image = new ImageMagick.MagickImage(Path.Combine(Dir, "p3-v4.png")))
+        {
+            image.RemoveProfile("icc"); // so the new one is attached, not converted to
+            image.SetProfile(new ImageMagick.ColorProfile(lut));
+            await image.WriteAsync(path);
+        }
+        try
+        {
+            var patches = await HqPatches(path);
+            // Windows' precision in a dark channel at the gamut edge (unconverted, red would be 234,51,35).
+            for (int i = 0; i < PatchSrgb.Length; i++) AssertNear(PatchSrgb[i], patches[i], 26, $"patch {i}");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>A Display P3 monitor: untagged pixels arrive as the P3 file's own values, and the P3 file needs no
+    /// conversion. A LUT-only monitor profile, which Windows' engine rejects too, leaves sRGB.</summary>
+    [TestMethod]
+    public async Task A_monitor_profile_is_the_target()
+    {
+        AppConfig.Settings = new AppSettings();
+        var p3Values = await HqPatches("p3-v4.jpg"); // off: the file's P3 values, unconverted
+        AppConfig.Settings = new AppSettings { ColorManagement = true, UseMonitorProfile = true };
+        ColorManagement.SetTarget(File.ReadAllBytes(Path.Combine(Dir, "DisplayP3-v4.icc")));
+        try
+        {
+            var patches = await HqPatches("untagged.jpg");
+            for (int i = 0; i < PatchSrgb.Length; i++) AssertNear(p3Values[i], patches[i], 2, $"patch {i}");
+            using var image = new ImageFile(Path.Combine(Dir, "p3-v4.jpg"));
+            Assert.IsNull(ColorManagement.For(await image.GetStreamAsync()), "already in the target space");
+
+            var lutOnly = LutProfile(Space("DisplayP3-v4.icc"));
+            "mntr"u8.CopyTo(lutOnly.AsSpan(12));
+            ColorManagement.SetTarget(lutOnly);
+            Assert.IsNull(ColorManagement.FromSrgb, "sRGB");
+        }
+        finally
+        {
+            ColorManagement.SetTarget(null);
+        }
+    }
+
+    /// <summary>WIC converts CMYK by its profile in every colour mode; the monitor target takes that sRGB on.</summary>
+    [TestMethod]
+    [DataRow(".jpg")]
+    [DataRow(".tif")] // WIC's CMYK TIFF red differs from its JPEG's at the gamut edge, so only the monitor step is checked
+    public async Task A_cmyk_file_reaches_the_monitor_profile(string extension)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"fly_cmyk_{Guid.NewGuid():N}{extension}");
+        using (var red = new ImageMagick.MagickImage(ImageMagick.MagickColors.Red, 320, 64))
+        {
+            red.SetProfile(ImageMagick.ColorProfiles.SRGB);
+            red.TransformColorSpace(ImageMagick.ColorProfiles.SRGB, ImageMagick.ColorProfiles.USWebCoatedSWOP);
+            red.Quality = 100;
+            await red.WriteAsync(path);
+        }
+        try
+        {
+            var srgb = (await HqPatches(path))[0];
+            if (extension == ".jpg") AssertNear((237, 28, 36), srgb, 3, "SWOP red as sRGB");
+            AppConfig.Settings = new AppSettings { ColorManagement = true, UseMonitorProfile = true };
+            ColorManagement.SetTarget(File.ReadAllBytes(Path.Combine(Dir, "DisplayP3-v4.icc")));
+            var expected = new byte[] { srgb.B, srgb.G, srgb.R, 255 };
+            ColorTransform.Create(RgbSpace.Srgb, Space("DisplayP3-v4.icc"))!.Apply(expected, 1, 1);
+            AssertNear((expected[2], expected[1], expected[0]), (await HqPatches(path))[0], 1, "on to the P3 monitor");
+        }
+        finally
+        {
+            ColorManagement.SetTarget(null);
+            File.Delete(path);
+        }
+    }
+
     // --- Helpers ---
+
+    private static byte[] SystemSrgb() =>
+        File.ReadAllBytes(Path.Combine(Environment.SystemDirectory, @"spool\drivers\color\sRGB Color Space Profile.icm"));
+
+    /// <summary>A LUT-only input profile of <paramref name="space"/>: one A2B0 table (lut16, XYZ PCS) and no
+    /// matrix/TRC tags, so only Windows' engine reads it. The matrix sits in a 2-point grid, where it is exact.</summary>
+    private static byte[] LutProfile(RgbSpace space)
+    {
+        var (toXyz, decode) = (space.ToXyz(), space.DecodeLuts());
+        const double pcsMax = 65535 / 32768.0; // lut16 XYZ: 0..1 encodes 0..1.99997
+        var a2b = new List<byte>();
+        void U16(double v) => a2b.AddRange(BitConverter.GetBytes(BinaryPrimitives.ReverseEndianness((ushort)Math.Round(Math.Clamp(v, 0, 1) * 65535))));
+        a2b.AddRange([.. "mft2"u8, 0, 0, 0, 0, 3, 3, 2, 0]); // 3 in, 3 out, 2 grid points
+        for (int i = 0; i < 9; i++) a2b.AddRange(i % 4 == 0 ? [0, 1, 0, 0] : new byte[4]); // identity matrix
+        a2b.AddRange([1, 0, 0, 2]); // 256 input entries, 2 output entries
+        for (int c = 0; c < 3; c++) for (int i = 0; i < 256; i++) U16(decode[c][i]);
+        for (int k = 0; k < 8; k++)
+            for (int c = 0; c < 3; c++)
+                U16((toXyz[c * 3] * ((k >> 2) & 1) + toXyz[c * 3 + 1] * ((k >> 1) & 1) + toXyz[c * 3 + 2] * (k & 1)) / pcsMax);
+        for (int c = 0; c < 3; c++) { U16(0); U16(1); }
+
+        // ICC v2 with the tags every profile needs: desc (empty), cprt, wtpt (D50).
+        byte[] xyzD50 = [.. "XYZ "u8, 0, 0, 0, 0, 0, 0, 0xF6, 0xD6, 0, 1, 0, 0, 0, 0, 0xD3, 0x2D];
+        (string, byte[])[] tags = [("desc", [.. "desc"u8, 0, 0, 0, 0, 0, 0, 0, 1, .. new byte[1 + 4 + 4 + 2 + 1 + 67]]),
+            ("cprt", [.. "text"u8, 0, 0, 0, 0, 0]), ("wtpt", xyzD50), ("A2B0", a2b.ToArray())];
+        var icc = new List<byte>(new byte[132 + tags.Length * 12]);
+        var table = new List<(int, int)>();
+        foreach (var (_, data) in tags)
+        {
+            table.Add((icc.Count, data.Length));
+            icc.AddRange(data);
+            while (icc.Count % 4 != 0) icc.Add(0);
+        }
+        var bytes = icc.ToArray();
+        BinaryPrimitives.WriteUInt32BigEndian(bytes, (uint)bytes.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(8), 0x02100000);
+        "scnrRGB XYZ "u8.CopyTo(bytes.AsSpan(12));
+        "acsp"u8.CopyTo(bytes.AsSpan(36));
+        xyzD50.AsSpan(8).CopyTo(bytes.AsSpan(68));
+        BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(128), (uint)tags.Length);
+        for (int i = 0; i < tags.Length; i++)
+        {
+            System.Text.Encoding.ASCII.GetBytes(tags[i].Item1).CopyTo(bytes, 132 + i * 12);
+            BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(136 + i * 12), (uint)table[i].Item1);
+            BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(140 + i * 12), (uint)table[i].Item2);
+        }
+        return bytes;
+    }
 
     private static byte[] Bytes(Windows.Graphics.Imaging.SoftwareBitmap b)
     {

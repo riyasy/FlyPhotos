@@ -38,6 +38,23 @@ internal static unsafe partial class PixelUpload
         }
     }
 
+    /// <summary>Writes packed pixels into the top-left of <paramref name="target"/>, read where they are.</summary>
+    public static void SetPixels(CanvasBitmap target, ReadOnlySpan<byte> pixels, int width, int height)
+    {
+        fixed (byte* data = pixels)
+        {
+            var source = new SpanBuffer(data, (uint)pixels.Length);
+            try
+            {
+                target.SetPixelBytes(source.Wrap(), 0, 0, width, height);
+            }
+            finally
+            {
+                source.Close();
+            }
+        }
+    }
+
     /// <summary>The bytes behind a locked <c>SoftwareBitmap</c> buffer; valid while <paramref name="reference"/> is open.</summary>
     public static byte* Bytes(IMemoryBufferReference reference)
     {

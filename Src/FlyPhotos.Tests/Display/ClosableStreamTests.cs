@@ -127,9 +127,9 @@ public sealed class ClosableStreamTests
     }
 
     // An APNG of two full-canvas frames, the first also the default image, from WIC-encoded PNGs.
-    private static async Task<byte[]> Apng()
+    internal static async Task<byte[]> Apng(Color first, Color second)
     {
-        var frames = new[] { await EncodeSingle(Greys[0]), await EncodeSingle(Greys[1]) };
+        var frames = new[] { await EncodeSingle(first), await EncodeSingle(second) };
         var output = new MemoryStream();
         output.Write(frames[0], 0, 8); // signature
         var (ihdr, idat0) = (Chunks(frames[0]).First(c => c.Type == "IHDR"), Chunks(frames[0]).Where(c => c.Type == "IDAT"));
@@ -180,7 +180,7 @@ public sealed class ClosableStreamTests
     [TestMethod]
     public async Task An_apng_animates_from_slices_of_its_bytes()
     {
-        using var animator = await PngAnimator.CreateAsync(await Apng(), Ctrl, null);
+        using var animator = await PngAnimator.CreateAsync(await Apng(Greys[0], Greys[1]), Ctrl, null);
         Assert.AreEqual(40u, animator.PixelWidth);
         await animator.UpdateAsync(TimeSpan.FromMilliseconds(50));
         Assert.AreEqual(Greys[0].R, Centre(animator).R, "frame 0 (the default image)");
