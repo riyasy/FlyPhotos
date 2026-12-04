@@ -51,6 +51,9 @@ public:
      */
     int GetLoopDurationMs() const;
 
+    /// @brief Whether the frames carry alpha.
+    bool HasAlpha() const { return track && heif_track_has_alpha_channel(track); }
+
     /**
      * @brief Decodes the next sequence frame from the track into the provided memory buffer.
      * @param out_bgra_buffer Pointer to a pre-allocated byte array of size (Width * Height * 4).

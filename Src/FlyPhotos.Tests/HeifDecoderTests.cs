@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using FlyPhotos.Infra.Interop;
+using FlyPhotos.Tests.Display.Harness;
 
 namespace FlyPhotos.Tests;
 
@@ -63,6 +64,7 @@ public sealed class HeifDecoderTests
         using var img = NativeHeifWrapper.DecodePrimaryImage(Fixture(file), out bool animated);
         Assert.IsFalse(animated);
         AssertQuadrants(img);
+        Assert.IsFalse(img.StraightAlpha);
     }
 
     [TestMethod]
@@ -73,6 +75,16 @@ public sealed class HeifDecoderTests
         using var img = NativeHeifWrapper.DecodePrimaryImage(Fixture(file));
         AssertPixel(img.Pixels, 32, 8, 16, Red, alpha: 255);
         AssertPixel(img.Pixels, 32, 24, 16, Blue, alpha: 128); // premultiplied would be ~0,0,128
+    }
+
+    [TestMethod]
+    [DataRow("alpha.heic")]
+    [DataRow("alpha.avif")]
+    public void Straight_alpha_is_premultiplied_for_win2d(string file)
+    {
+        using var img = NativeHeifWrapper.DecodePrimaryImage(Fixture(file));
+        using var bitmap = img.ToBitmap(TestGpu.Device);
+        AssertPixel(bitmap.GetPixelBytes(), 32, 24, 16, [0, 0, 128], alpha: 128);
     }
 
     [TestMethod]
@@ -254,6 +266,15 @@ public sealed class HeifDecoderTests
     }
 
     [TestMethod]
+    [DataRow("animated_rgb.avif", false)]
+    [DataRow("colors-animated-12bpc-keyframes-0-2-3.avif", true)]
+    public void Animation_reports_an_alpha_track(string file, bool alpha)
+    {
+        using var anim = new Animation(File.ReadAllBytes(Fixture(file)));
+        Assert.AreEqual(alpha, NativeAvifBridge.AvifHasAlpha(anim.Handle));
+    }
+
+    [TestMethod]
     public void Reset_after_the_end_restarts_at_the_first_frame()
     {
         using var anim = new Animation(File.ReadAllBytes(Fixture("animated_rgb_once.avif")));
@@ -303,6 +324,7 @@ public sealed class HeifDecoderTests
     public void Animation_calls_with_a_null_handle_are_harmless()
     {
         Assert.IsFalse(NativeAvifBridge.IsAvifAnimated(IntPtr.Zero));
+        Assert.IsFalse(NativeAvifBridge.AvifHasAlpha(IntPtr.Zero));
         Assert.AreEqual(0, NativeAvifBridge.GetAvifCanvasWidth(IntPtr.Zero));
         Assert.AreEqual(0, NativeAvifBridge.GetAvifCanvasHeight(IntPtr.Zero));
         Assert.AreEqual(0, NativeAvifBridge.GetAvifLoopDurationMs(IntPtr.Zero));

@@ -24,7 +24,7 @@ internal static class RawlerWrapper
         using var image = NativeImage.FromRust(ptr, width, height);
         try
         {
-            if (image != null) color?.Apply(image.Pixels, width, height, straightRgba: true);
+            if (image != null) color?.Apply(image.Pixels, width, height, ColorTransform.Layout.StraightRgba);
             return image?.ToBitmap(ctrl);
         }
         catch (Exception)

@@ -109,7 +109,9 @@ internal static class ColorManagement
         var color = image.Icc.IsEmpty
             ? To(RgbSpace.FromNclx(image.Nclx.Primaries, image.Nclx.Transfer))
             : To(RgbSpace.FromIcc(image.Icc), image.Icc);
-        color?.Apply(image.Pixels, image.Width, image.Height, straightRgba: true);
+        if (color == null) return null;
+        color.Apply(image.Pixels, image.Width, image.Height, ColorTransform.Layout.StraightRgba);
+        image.StraightAlpha = false; // premultiplied by the conversion
         return color;
     }
 

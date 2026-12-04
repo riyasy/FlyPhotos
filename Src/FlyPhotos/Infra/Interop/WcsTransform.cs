@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Runtime.InteropServices;
+using FlyPhotos.Display.ImageReading;
 
 namespace FlyPhotos.Infra.Interop;
 
@@ -45,15 +46,16 @@ internal sealed unsafe partial class WcsTransform : SafeHandle
         }
     }
 
-    /// <summary>Converts rows of premultiplied BGRA8 (or straight RGBA8) in place. WCS reads premultiplied values as
+    /// <summary>Converts rows in place, laid out as <paramref name="layout"/> says. WCS reads premultiplied values as
     /// colour, so partly transparent pixels are un-premultiplied around it; it leaves the fourth byte alone.</summary>
-    public void Translate(byte* rows, int width, int count, int stride, bool straightRgba)
+    public void Translate(byte* rows, int width, int count, int stride, ColorTransform.Layout layout)
     {
-        if (!straightRgba) Unpremultiply(rows, width, count, stride);
-        uint format = straightRgba ? BM_xBGRQUADS : BM_xRGBQUADS;
+        if (layout == ColorTransform.Layout.PremultipliedBgra) Unpremultiply(rows, width, count, stride);
+        uint format = layout == ColorTransform.Layout.StraightRgba ? BM_xBGRQUADS : BM_xRGBQUADS;
         if (!TranslateBitmapBits(this, rows,format, (uint)width, (uint)count, (uint)stride, rows, format, (uint)stride, 0, 0))
             Marshal.ThrowExceptionForHR(Marshal.GetHRForLastWin32Error());
-        if (!straightRgba) Premultiply(rows, width, count, stride);
+        // A transparent pixel is converted too (WCS maps black to the profile's black), so it goes back to all zero.
+        PixelUpload.Premultiply(rows, width, count, stride);
     }
 
     private static void Unpremultiply(byte* rows, int width, int count, int stride)
@@ -64,18 +66,6 @@ internal sealed unsafe partial class WcsTransform : SafeHandle
             for (int x = 0; x < width; x++, p += 4)
                 if (p[3] is > 0 and < 255 and var a)
                     for (int c = 0; c < 3; c++) p[c] = (byte)Math.Min(255, (p[c] * 255 + a / 2) / a);
-        }
-    }
-
-    // A transparent pixel is converted too (WCS maps black to the profile's black), so it goes back to all zero.
-    private static void Premultiply(byte* rows, int width, int count, int stride)
-    {
-        for (int y = 0; y < count; y++)
-        {
-            byte* p = rows + (long)y * stride;
-            for (int x = 0; x < width; x++, p += 4)
-                if (p[3] < 255 && p[3] is var a)
-                    for (int c = 0; c < 3; c++) p[c] = (byte)((p[c] * a + 127) / 255);
         }
     }
 

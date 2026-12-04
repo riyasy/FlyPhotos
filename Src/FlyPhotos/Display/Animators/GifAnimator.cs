@@ -376,7 +376,7 @@ public partial class GifAnimator : IAnimator
 
         // Single copy: WIC unmanaged buffer → _pixelBuffer via pre-pinned IBuffer wrapper.
         softwareBitmap.CopyToBuffer(_pinnedBuffer);
-        _color?.Apply(_pixelBuffer.AsSpan(0, requiredBytes), frameW, frameH);
+        _color?.Apply(_pixelBuffer.AsSpan(0, requiredBytes), frameW, frameH, ColorTransform.Layout.StraightBgra);
         _reusablePatchTexture.SetPixelBytes(_pinnedBuffer, 0, 0, frameW, frameH);
 
         // If this frame specifies disposal method 3 (restore-to-previous), snapshot the

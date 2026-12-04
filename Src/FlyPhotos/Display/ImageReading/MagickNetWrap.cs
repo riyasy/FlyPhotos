@@ -65,7 +65,7 @@ internal static class MagickNetWrap
         {
             // Small image: pixels are already decoded in memory.
             // Hand the premultiplied BGRA buffer straight to Win2D, no encode/decode round-trip.
-            var pixelBytes = PrepareAndExportBgra(image);
+            var pixelBytes = PrepareAndExportBgra(image, premultiply: true);
             bitmap = CanvasBitmap.CreateFromBytes(
                 resourceCreator, pixelBytes,
                 (int)image.Width, (int)image.Height,
@@ -120,8 +120,9 @@ internal static class MagickNetWrap
         // --- 2. Premultiply alpha inside Magick, then export raw BGRA pixels.
         // This avoids the two SoftwareBitmap copies that straight→premultiplied
         // conversion would otherwise require (saves ~2× full-res frame in managed memory).
-        var pixelBytes = PrepareAndExportBgra(image);
-        color?.Apply(pixelBytes, (int)image.Width, (int)image.Height);
+        // Converted pixels stay straight until the conversion premultiplies them, at full precision.
+        var pixelBytes = PrepareAndExportBgra(image, premultiply: color == null);
+        color?.Apply(pixelBytes, (int)image.Width, (int)image.Height, ColorTransform.Layout.StraightBgra);
 
         // --- 3. Upload directly to Win2D — no SoftwareBitmap intermediaries needed ---
         var bitmap2 = CanvasBitmap.CreateFromBytes(
@@ -134,24 +135,25 @@ internal static class MagickNetWrap
     /// <summary>
     /// Readies a decoded image for the BGRA export: converts it to sRGB unless it is already sRGB-compatible
     /// (CMYK and Lab would otherwise export their raw channels as B, G and R; the old <c>MagickFormat.Bgra</c>
-    /// coder did the same conversion), and premultiplies alpha inside Magick when the image has alpha. Returns
+    /// coder did the same conversion), and premultiplies alpha inside Magick when the image has alpha (unless the caller's
+    /// conversion will). Returns
     /// whether it has. An opaque image is deliberately not given an alpha channel (which would grow the pixel
     /// cache by a third), and no <c>Depth = 8</c> pass is needed: the export scales to 8 bits.
     /// </summary>
-    internal static bool PrepareForExport(MagickImage image)
+    internal static bool PrepareForExport(MagickImage image, bool premultiply = true)
     {
         if (image.ColorSpace is not (ColorSpace.sRGB or ColorSpace.RGB or ColorSpace.scRGB or ColorSpace.Gray
             or ColorSpace.LinearGray))
             image.ColorSpace = ColorSpace.sRGB;
         if (!image.HasAlpha) return false;
-        image.Alpha(AlphaAction.Associate);
+        if (premultiply) image.Alpha(AlphaAction.Associate);
         return true;
     }
 
     /// <summary>Runs <see cref="PrepareForExport"/> (which changes the image) and exports it whole as BGRA8.</summary>
-    private static byte[] PrepareAndExportBgra(MagickImage image)
+    private static byte[] PrepareAndExportBgra(MagickImage image, bool premultiply)
     {
-        bool hasAlpha = PrepareForExport(image);
+        bool hasAlpha = PrepareForExport(image, premultiply);
         using var pixels = image.GetPixelsUnsafe();
         return ExportBgra(pixels, 0, 0, image.Width, image.Height, hasAlpha)
                ?? throw new InvalidOperationException("Magick pixel export failed");

@@ -8,6 +8,11 @@
 #include <libheif/heif_sequences.h>
 
 
+// libheif hands alpha back as the file stores it, straight unless the file says premultiplied.
+static uint8_t HasStraightAlpha(const heif_image_handle* handle) {
+    return heif_image_handle_has_alpha_channel(handle) && !heif_image_handle_is_premultiplied_alpha(handle);
+}
+
 HeifReader::HeifReader() {
     // The heif_initializer_ member handles initialization automatically.
 }
@@ -43,6 +48,7 @@ HeifError HeifReader::ExtractThumbnail(const std::string& input_filename, PixelB
     // 3. Set the primary image dimensions in the output buffer for the caller.
     out_buffer.primaryImageWidth = heif_image_handle_get_width(primary_image_handle);
     out_buffer.primaryImageHeight = heif_image_handle_get_height(primary_image_handle);
+    out_buffer.straightAlpha = HasStraightAlpha(primary_image_handle);
 
     // 4. Try to find and retrieve an embedded thumbnail handle.
     heif_item_id thumbnail_id;
@@ -208,6 +214,7 @@ HeifError HeifReader::ExtractImageToBuffer(heif_image_handle* image_handle, Pixe
     size_t icc_size = heif_image_handle_get_raw_color_profile_size(image_handle);
     if (icc_size > (4u << 20)) icc_size = 0; // larger is malformed; the managed side caps it the same way
     FillPixelBufferFromImage(image, width, height, out_buffer, icc_size);
+    out_buffer.straightAlpha = HasStraightAlpha(image_handle);
     if (out_buffer.data && icc_size > 0 &&
         heif_image_handle_get_raw_color_profile(image_handle, out_buffer.data + out_buffer.dataSize).code == heif_error_Ok)
         out_buffer.iccSize = static_cast<int>(icc_size);

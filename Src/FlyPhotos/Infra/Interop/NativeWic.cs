@@ -22,7 +22,7 @@ internal static unsafe partial class NativeWic
     /// <summary>Larger profiles are treated as malformed.</summary>
     public const int MaxProfileSize = 4 << 20;
     private static readonly Guid IID_IStream = new("0000000c-0000-0000-C000-000000000046");
-    private static readonly Guid PixelFormat32bppPBGRA = new("6fddc324-4e03-4bfe-b185-3d77768dc910");
+    private static readonly Guid PixelFormat32bppBGRA = new("6fddc324-4e03-4bfe-b185-3d77768dc90f");
 
     /// <summary>The WIC factory, made once: it is free-threaded and lives as long as the process.</summary>
     private static readonly nint Factory = CreateFactory();
@@ -32,8 +32,9 @@ internal static unsafe partial class NativeWic
     public static (byte[]? Icc, bool AdobeRgb) FromImage(IRandomAccessStream stream, uint index = 0) =>
         OnFrame(stream, index, &Profile);
 
-    /// <summary>Page <paramref name="index"/> as premultiplied BGRA8 in memory of our own, EXIF-oriented, with no
-    /// colour management: no SoftwareBitmap, so the pixels exist once. Null for CMYK or no codec. Moves the stream.</summary>
+    /// <summary>Page <paramref name="index"/> as BGRA8 with straight alpha in memory of our own, EXIF-oriented, with no
+    /// colour management, for a conversion that premultiplies (<c>Layout.StraightBgra</c>): no SoftwareBitmap, so the
+    /// pixels exist once. Null for CMYK or no codec. Moves the stream.</summary>
     public static NativeImage? Decode(IRandomAccessStream stream, uint index = 0) => OnFrame(stream, index, &Pixels);
 
     /// <summary>Whether the RAW at <paramref name="path"/> was shot in the camera's Adobe RGB mode, which its embedded
@@ -101,7 +102,7 @@ internal static unsafe partial class NativeWic
     private static (byte[]? Icc, bool AdobeRgb) Profile(nint frame) =>
         FirstIccProfile(frame) is { } icc ? (icc, false) : (null, ExifSaysAdobeRgb(frame));
 
-    // Through a flip/rotator (EXIF orientation) and a converter to PBGRA; IWICBitmapSource is GetSize (slot 3),
+    // Through a flip/rotator (EXIF orientation) and a converter to BGRA; IWICBitmapSource is GetSize (slot 3),
     // GetPixelFormat (4) and CopyPixels (7), and both helpers' Initialize is slot 8.
     private static NativeImage? Pixels(nint frame)
     {
@@ -122,9 +123,9 @@ internal static unsafe partial class NativeWic
             }
             // IWICImagingFactory::CreateFormatConverter (slot 10): no dither, palette or alpha threshold.
             Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint*, int>)VTable(Factory)[10])(Factory, &converter));
-            var pbgra = PixelFormat32bppPBGRA;
+            var bgra = PixelFormat32bppBGRA;
             Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, Guid*, int, nint, double, int, int>)VTable(converter)[8])(
-                converter, source, &pbgra, 0, 0, 0.0, 0));
+                converter, source, &bgra, 0, 0, 0.0, 0));
             uint width, height;
             Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, uint*, uint*, int>)VTable(converter)[3])(converter, &width, &height));
             long length = (long)width * height * 4;
@@ -145,13 +146,13 @@ internal static unsafe partial class NativeWic
         }
     }
 
-    // GUID_WICPixelFormat32bppCMYK, 64bppCMYK, 40bppCMYKAlpha and 80bppCMYKAlpha differ from PBGRA in the last byte only.
+    // GUID_WICPixelFormat32bppCMYK, 64bppCMYK, 40bppCMYKAlpha and 80bppCMYKAlpha differ from BGRA in the last byte only.
     private static bool IsCmyk(Guid format)
     {
-        Span<byte> f = stackalloc byte[16], pbgra = stackalloc byte[16];
+        Span<byte> f = stackalloc byte[16], bgra = stackalloc byte[16];
         format.TryWriteBytes(f);
-        PixelFormat32bppPBGRA.TryWriteBytes(pbgra);
-        return f[..15].SequenceEqual(pbgra[..15]) && f[15] is 0x1c or 0x1f or 0x2c or 0x2d;
+        PixelFormat32bppBGRA.TryWriteBytes(bgra);
+        return f[..15].SequenceEqual(bgra[..15]) && f[15] is 0x1c or 0x1f or 0x2c or 0x2d;
     }
 
     // EXIF orientation 1–8 as WIC flip/rotate options, which flip and then rotate clockwise.

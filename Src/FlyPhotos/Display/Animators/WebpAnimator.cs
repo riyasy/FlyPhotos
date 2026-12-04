@@ -426,7 +426,7 @@ public partial class WebpAnimator : IAnimator
         // from offset 0 for exactly (frameW * frameH * 4) bytes based on the bitmap's own
         // dimensions, so no sub-range slice is needed.
         softwareBitmap.CopyToBuffer(_pinnedBuffer);
-        _color?.Apply(_pixelBuffer.AsSpan(0, requiredBytes), frameW, frameH);
+        _color?.Apply(_pixelBuffer.AsSpan(0, requiredBytes), frameW, frameH, ColorTransform.Layout.StraightBgra);
         _reusablePatchTexture.SetPixelBytes(_pixelBuffer, 0, 0, frameW, frameH);
 
         using var ds = _compositedSurface.CreateDrawingSession();

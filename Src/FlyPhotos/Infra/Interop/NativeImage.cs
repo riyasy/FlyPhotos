@@ -56,8 +56,15 @@ public sealed unsafe class NativeImage : IDisposable
     /// <summary>libheif: the nclx colour primaries and transfer characteristics, (0, 0) without an nclx profile.</summary>
     public (ushort Primaries, ushort Transfer) Nclx { get; init; }
 
+    /// <summary>libheif: the alpha is still straight; a colour conversion premultiplies it, else the upload does.</summary>
+    internal bool StraightAlpha { get; set; }
+
     /// <summary>The pixels on the GPU; this image can be disposed as soon as it returns.</summary>
-    public CanvasBitmap ToBitmap(ICanvasResourceCreator ctrl) => PixelUpload.CreateBitmap(ctrl, Pixels, Width, Height, Format);
+    public CanvasBitmap ToBitmap(ICanvasResourceCreator ctrl)
+    {
+        if (StraightAlpha) fixed (byte* p = Pixels) PixelUpload.Premultiply(p, Width, Height, Width * 4);
+        return PixelUpload.CreateBitmap(ctrl, Pixels, Width, Height, Format);
+    }
 
     public void Dispose()
     {

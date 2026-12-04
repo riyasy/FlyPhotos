@@ -683,7 +683,7 @@ public partial class PngAnimator : IAnimator
                     using var frame = NativeWic.Decode(png.Stream);
                     if (frame != null)
                     {
-                        color.Apply(frame.Pixels, frame.Width, frame.Height);
+                        color.Apply(frame.Pixels, frame.Width, frame.Height, ColorTransform.Layout.StraightBgra);
                         // A frame larger than the canvas (a malformed file) gets its own texture, drawn clipped like any.
                         if (frame.Width > patch.SizeInPixels.Width || frame.Height > patch.SizeInPixels.Height) return frame.ToBitmap(dev);
                         PixelUpload.SetPixels(patch, frame.Pixels, frame.Width, frame.Height);

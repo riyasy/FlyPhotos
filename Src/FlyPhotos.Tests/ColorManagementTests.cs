@@ -147,6 +147,21 @@ public sealed class ColorManagementTests
         CollectionAssert.AreEqual(new byte[4], clear);
     }
 
+    /// <summary>Straight in, premultiplied out, at full precision: a P3 green whose red lands near 0 in sRGB, where
+    /// un-premultiplying would have cost ~7 levels (P19). Colour under alpha 0 comes out 0.</summary>
+    [TestMethod]
+    public void Straight_bgra_comes_out_premultiplied_at_full_precision()
+    {
+        var p3 = ColorTransform.Create(Space("DisplayP3-v4.icc"), RgbSpace.Srgb)!;
+        byte[] opaque = [76, 251, 117, 255], half = [76, 251, 117, 128], clear = [76, 251, 117, 0];
+        p3.Apply(opaque, 1, 1);
+        p3.Apply(half, 1, 1, ColorTransform.Layout.StraightBgra);
+        p3.Apply(clear, 1, 1, ColorTransform.Layout.StraightBgra);
+        Assert.AreEqual(128, half[3]);
+        for (int c = 0; c < 3; c++) Assert.AreEqual(opaque[c] * 128 / 255.0, half[c], 1, $"channel {c}");
+        CollectionAssert.AreEqual(new byte[4], clear);
+    }
+
     /// <summary>Several parallel bands, and a stride wider than the row: padding is never written.</summary>
     [TestMethod]
     public void Every_row_is_converted_and_the_padding_is_left_alone()
@@ -166,12 +181,14 @@ public sealed class ColorManagementTests
         }
     }
 
-    /// <summary>Opaque runs, partial and zero alpha, row tails and straight RGBA: four at a time as one by one.</summary>
+    /// <summary>Opaque runs, partial and zero alpha, row tails, every layout: four at a time as one by one.</summary>
     [TestMethod]
-    [DataRow(37, false)]
-    [DataRow(37, true)]
-    public void The_vector_path_matches_the_scalar_one(int width, bool straightRgba)
+    [DataRow(37, (int)ColorTransform.Layout.PremultipliedBgra)]
+    [DataRow(37, (int)ColorTransform.Layout.StraightBgra)]
+    [DataRow(37, (int)ColorTransform.Layout.StraightRgba)]
+    public void The_vector_path_matches_the_scalar_one(int width, int layoutIndex) // the enum is internal
     {
+        var layout = (ColorTransform.Layout)layoutIndex;
         const int height = 9;
         var rng = new Random(86);
         var px = new byte[width * height * 4];
@@ -184,8 +201,8 @@ public sealed class ColorManagementTests
         }
         var p3 = ColorTransform.Create(Space("DisplayP3-v4.icc"), RgbSpace.Srgb)!;
         var scalar = (byte[])px.Clone();
-        p3.Apply(scalar, 1, width * height, straightRgba); // rows under four pixels never take the vector path
-        p3.Apply(px, width, height, straightRgba);
+        p3.Apply(scalar, 1, width * height, layout); // rows under four pixels never take the vector path
+        p3.Apply(px, width, height, layout);
         for (int i = 0; i < px.Length; i++) Assert.AreEqual(scalar[i], px[i], 1, $"byte {i}");
     }
 
@@ -199,7 +216,7 @@ public sealed class ColorManagementTests
     [DataRow("rec2020-v4.jpg", 2)]
     [DataRow("prophoto-v4.jpg", 14)] // ProPhoto in 8 bits: every exact method, GPU Best too, lands here (study §4)
     [DataRow("p3-v4.png", 2)]
-    [DataRow("p3-v4-alpha.png", 16)] // alpha 128 halves the precision of premultiplied values
+    [DataRow("p3-v4-alpha.png", 4)] // un-premultiplying the sample at alpha 128 costs ±2
     [DataRow("p3-v4.tif", 2)]
     [DataRow("p3-v4.webp", 21)] // lossy: the encode is the floor (study §9.2)
     [DataRow("p3-v4.avif", 6)] // lossy, and libheif's YCbCr → RGB
@@ -320,16 +337,18 @@ public sealed class ColorManagementTests
     public void The_builtin_adobe_rgb_matches_its_profile() =>
         Assert.IsTrue(RgbSpace.AdobeRgb.SameAs(Space("AdobeCompat-v2.icc")));
 
-    /// <summary>libheif and rawler hand over RGBA with straight alpha: the same colour, in the other channel order.</summary>
+    /// <summary>libheif and rawler hand over RGBA with straight alpha: the same colour in the other channel order,
+    /// premultiplied for Win2D.</summary>
     [TestMethod]
-    public void Straight_rgba_converts_like_premultiplied_bgra()
+    public void Straight_rgba_converts_like_bgra_and_comes_out_premultiplied()
     {
         var p3 = ColorTransform.Create(Space("DisplayP3-v4.icc"), RgbSpace.Srgb)!;
         byte[] bgra = [40, 120, 230, 255];
         byte[] rgba = [230, 120, 40, 128];
         Apply(p3, bgra, 1, 1);
-        p3.Apply(rgba, 1, 1, straightRgba: true);
-        CollectionAssert.AreEqual(new byte[] { bgra[2], bgra[1], bgra[0], 128 }, rgba);
+        p3.Apply(rgba, 1, 1, ColorTransform.Layout.StraightRgba);
+        static byte Half(byte c) => (byte)((c * 128 + 127) / 255);
+        CollectionAssert.AreEqual(new byte[] { Half(bgra[2]), Half(bgra[1]), Half(bgra[0]), 128 }, rgba);
     }
 
     [TestMethod]
@@ -499,7 +518,7 @@ public sealed class ColorManagementTests
     {
         var wcs = ColorTransform.Create(File.ReadAllBytes(Path.Combine(Dir, "DisplayP3-v4.icc")), SystemSrgb())!;
         var ours = ColorTransform.Create(Space("DisplayP3-v4.icc"), RgbSpace.Srgb)!;
-        foreach (bool rgba in new[] { false, true })
+        foreach (var layout in Enum.GetValues<ColorTransform.Layout>())
         {
             var px = new byte[18 * 18 * 18 * 4 + 4];
             int n = 0;
@@ -509,15 +528,15 @@ public sealed class ColorManagementTests
                         (px[n], px[n + 1], px[n + 2], px[n + 3]) = ((byte)b, (byte)g, (byte)r, 255);
             (px[n], px[n + 1], px[n + 2], px[n + 3]) = (20, 60, 100, 128); // partial alpha
             var theirs = (byte[])px.Clone();
-            wcs.Apply(theirs, px.Length / 4, 1, rgba);
-            ours.Apply(px, px.Length / 4, 1, rgba);
+            wcs.Apply(theirs, px.Length / 4, 1, layout);
+            ours.Apply(px, px.Length / 4, 1, layout);
             long sum = 0;
             for (int i = 0; i < px.Length; i++)
             {
-                Assert.AreEqual(px[i], theirs[i], i % 4 == 3 ? 0 : 24, $"rgba={rgba} byte {i}");
+                Assert.AreEqual(px[i], theirs[i], i % 4 == 3 ? 0 : 24, $"{layout} byte {i}");
                 sum += Math.Abs(px[i] - theirs[i]);
             }
-            Assert.IsTrue(sum < px.Length, $"rgba={rgba}: mean difference under 1");
+            Assert.IsTrue(sum < px.Length, $"{layout}: mean difference under 1");
         }
     }
 

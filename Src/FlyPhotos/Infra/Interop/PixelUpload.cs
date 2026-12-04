@@ -38,6 +38,19 @@ internal static unsafe partial class PixelUpload
         }
     }
 
+    /// <summary>Straight alpha to premultiplied, as Win2D reads every bitmap; alpha 0 comes out all zero.
+    /// Either channel order: alpha is the fourth byte in both.</summary>
+    public static void Premultiply(byte* rows, int width, int count, int stride)
+    {
+        for (int y = 0; y < count; y++)
+        {
+            byte* p = rows + (long)y * stride;
+            for (int x = 0; x < width; x++, p += 4)
+                if (p[3] < 255 && p[3] is var a)
+                    for (int c = 0; c < 3; c++) p[c] = (byte)((p[c] * a + 127) / 255);
+        }
+    }
+
     /// <summary>Writes packed pixels into the top-left of <paramref name="target"/>, read where they are.</summary>
     public static void SetPixels(CanvasBitmap target, ReadOnlySpan<byte> pixels, int width, int height)
     {

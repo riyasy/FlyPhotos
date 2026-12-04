@@ -8,7 +8,7 @@ using FlyPhotos.Infra.Interop;
 namespace FlyPhotos.Display.ImageReading;
 
 /// <summary>
-/// Converts premultiplied BGRA8 between colour spaces in place, in parallel row bands. Two engines: our own for
+/// Converts 8-bit pixels between colour spaces in place, in parallel row bands. Two engines: our own for
 /// matrix/TRC profiles (exact), Windows' (WCS) when either side is a LUT profile.
 /// </summary>
 internal abstract unsafe class ColorTransform
@@ -30,39 +30,50 @@ internal abstract unsafe class ColorTransform
     public static ColorTransform? Create(ReadOnlySpan<byte> source, ReadOnlySpan<byte> target) =>
         WcsTransform.Create(source, target) is { } wcs ? new Wcs(wcs) : null;
 
-    /// <summary>Converts premultiplied BGRA8 pixels in place, row bands in parallel; with <paramref name="straightRgba"/>,
-    /// RGBA8 with straight alpha (libheif, rawler).</summary>
-    public void Apply(byte* pixels, int width, int height, int stride, bool straightRgba = false)
+    /// <summary>How the pixels handed to <c>Apply</c> are laid out.</summary>
+    public enum Layout
+    {
+        /// <summary>BGRA8, premultiplied: converted un-premultiplied, so partly transparent pixels lose some precision.</summary>
+        PremultipliedBgra,
+        /// <summary>BGRA8 with straight alpha, premultiplied on the way out, ready for Win2D.</summary>
+        StraightBgra,
+        /// <summary>RGBA8 with straight alpha, premultiplied on the way out (libheif, rawler).</summary>
+        StraightRgba,
+    }
+
+    /// <summary>Converts pixels in place, row bands in parallel.</summary>
+    public void Apply(byte* pixels, int width, int height, int stride, Layout layout = Layout.PremultipliedBgra)
     {
         if ((long)width * height <= SerialPixels) // animation frames, icons: one thread, no allocation
         {
-            ApplyRows(pixels, width, height, stride, straightRgba);
+            ApplyRows(pixels, width, height, stride, layout);
             return;
         }
         nint start = (nint)pixels;
         Parallel.For(0, (height + BandRows - 1) / BandRows, band =>
         {
             int y0 = band * BandRows;
-            ApplyRows((byte*)start + (long)y0 * stride, width, Math.Min(BandRows, height - y0), stride, straightRgba);
+            ApplyRows((byte*)start + (long)y0 * stride, width, Math.Min(BandRows, height - y0), stride, layout);
         });
     }
 
-    /// <summary>Converts packed pixels in place, laid out as for <see cref="Apply(byte*, int, int, int, bool)"/>.</summary>
-    public void Apply(Span<byte> pixels, int width, int height, bool straightRgba = false)
+    /// <summary>Converts packed pixels in place.</summary>
+    public void Apply(Span<byte> pixels, int width, int height, Layout layout = Layout.PremultipliedBgra)
     {
-        fixed (byte* p = pixels) Apply(p, width, height, width * 4, straightRgba);
+        fixed (byte* p = pixels) Apply(p, width, height, width * 4, layout);
     }
 
-    /// <summary>Converts a premultiplied BGRA8 <see cref="SoftwareBitmap"/> in place.</summary>
+    /// <summary>Converts a BGRA8 <see cref="SoftwareBitmap"/> in place; a straight one comes out premultiplied.</summary>
     public void Apply(SoftwareBitmap bitmap)
     {
         using var buffer = bitmap.LockBuffer(BitmapBufferAccessMode.ReadWrite);
         using var reference = buffer.CreateReference();
         var plane = buffer.GetPlaneDescription(0);
-        Apply(PixelUpload.Bytes(reference) + plane.StartIndex, plane.Width, plane.Height, plane.Stride);
+        Apply(PixelUpload.Bytes(reference) + plane.StartIndex, plane.Width, plane.Height, plane.Stride,
+            bitmap.BitmapAlphaMode == BitmapAlphaMode.Straight ? Layout.StraightBgra : Layout.PremultipliedBgra);
     }
 
-    protected abstract void ApplyRows(byte* rows, int width, int count, int stride, bool straightRgba);
+    protected abstract void ApplyRows(byte* rows, int width, int count, int stride, Layout layout);
 
     /// <summary>Ours: table to linear, 3×3 matrix, table back. Four opaque pixels at a time in Vector128 (SSE4.2 or NEON,
     /// the AOT baselines; AVX2 would never run, study.md §10).</summary>
@@ -84,11 +95,12 @@ internal abstract unsafe class ColorTransform
             (_er, _eg, _eb) = (encode[0], encode[1], encode[2]);
         }
 
-        protected override void ApplyRows(byte* rows, int width, int count, int stride, bool straightRgba)
+        protected override void ApplyRows(byte* rows, int width, int count, int stride, Layout layout)
         {
             float m0 = _m[0], m1 = _m[1], m2 = _m[2], m3 = _m[3], m4 = _m[4], m5 = _m[5], m6 = _m[6], m7 = _m[7], m8 = _m[8];
             Vector128<float> v0 = Vector128.Create(m0), v1 = Vector128.Create(m1), v2 = Vector128.Create(m2), v3 = Vector128.Create(m3),
                 v4 = Vector128.Create(m4), v5 = Vector128.Create(m5), v6 = Vector128.Create(m6), v7 = Vector128.Create(m7), v8 = Vector128.Create(m8);
+            bool straightRgba = layout == Layout.StraightRgba, straightIn = layout != Layout.PremultipliedBgra;
             int ri = straightRgba ? 0 : 2, bi = 2 - ri, vectorEnd = Vector128.IsHardwareAccelerated ? width - 3 : 0;
             fixed (float* r = _r, g = _g, b = _b)
             fixed (byte* er = _er, eg = _eg, eb = _eb)
@@ -99,7 +111,7 @@ internal abstract unsafe class ColorTransform
                     for (int x = 0; x < width; x++, p += 4)
                     {
                         // Four opaque pixels: gather to linear, matrix in vectors, index back pixel by pixel.
-                        if (x < vectorEnd && (straightRgba || (p[3] & p[7] & p[11] & p[15]) == 255))
+                        if (x < vectorEnd && (p[3] & p[7] & p[11] & p[15]) == 255)
                         {
                             var vr = Vector128.Create(r[p[ri]], r[p[ri + 4]], r[p[ri + 8]], r[p[ri + 12]]);
                             var vg = Vector128.Create(g[p[1]], g[p[5]], g[p[9]], g[p[13]]);
@@ -112,11 +124,14 @@ internal abstract unsafe class ColorTransform
                             p += 12;
                             continue;
                         }
-                        // Straight alpha leaves colour unscaled, so every pixel takes the opaque path.
-                        int a = straightRgba ? 255 : p[3];
-                        if (a == 0) continue;
+                        int a = p[3];
+                        if (a == 0)
+                        {
+                            (p[0], p[1], p[2]) = ((byte)0, (byte)0, (byte)0); // straight colour under alpha 0
+                            continue;
+                        }
                         float lr, lg, lb;
-                        if (a == 255) (lb, lg, lr) = (b[p[bi]], g[p[1]], r[p[ri]]);
+                        if (a == 255 || straightIn) (lb, lg, lr) = (b[p[bi]], g[p[1]], r[p[ri]]);
                         else
                         {
                             // Partial alpha: un-premultiply, convert, premultiply again.
@@ -150,7 +165,7 @@ internal abstract unsafe class ColorTransform
     /// <summary>Windows' engine, for a LUT profile on either side.</summary>
     private sealed class Wcs(WcsTransform wcs) : ColorTransform
     {
-        protected override void ApplyRows(byte* rows, int width, int count, int stride, bool straightRgba) =>
-            wcs.Translate(rows, width, count, stride, straightRgba);
+        protected override void ApplyRows(byte* rows, int width, int count, int stride, Layout layout) =>
+            wcs.Translate(rows, width, count, stride, layout);
     }
 }

@@ -29,7 +29,7 @@ internal static class WicFrame
         SoftwareBitmap? bitmap = null;
         try
         {
-            bitmap = await Decode(frame, Identity, ColorManagementMode.DoNotColorManage);
+            bitmap = await DecodeUnmanagedAsync(frame);
             color.Apply(bitmap);
             return bitmap;
         }
@@ -42,9 +42,10 @@ internal static class WicFrame
         }
     }
 
-    /// <summary>Decodes the frame at full size with no colour management, for a caller that converts it itself.</summary>
+    /// <summary>Decodes the frame at full size with no colour management and straight alpha, for a caller that converts
+    /// it itself (<c>Layout.StraightBgra</c>, which premultiplies): converting premultiplied 8-bit loses precision.</summary>
     public static IAsyncOperation<SoftwareBitmap> DecodeUnmanagedAsync(BitmapFrame frame) =>
-        Decode(frame, Identity, ColorManagementMode.DoNotColorManage);
+        Decode(frame, Identity, ColorManagementMode.DoNotColorManage, BitmapAlphaMode.Straight);
 
     /// <summary>Decodes the first frame of <paramref name="stream"/> and uploads it, converted by its own profile
     /// when colour management asks for it.</summary>
@@ -64,7 +65,7 @@ internal static class WicFrame
         try
         {
             image = NativeWic.Decode(stream, index);
-            if (image != null) color.Apply(image.Pixels, image.Width, image.Height);
+            if (image != null) color.Apply(image.Pixels, image.Width, image.Height, ColorTransform.Layout.StraightBgra);
             return image;
         }
         catch (Exception ex)
@@ -114,16 +115,30 @@ internal static class WicFrame
 
     // A SoftwareBitmap, not GetPixelDataAsync: that hands back a managed LOH array per decode.
     private static IAsyncOperation<SoftwareBitmap> Decode(BitmapFrame frame, BitmapTransform transform,
-        ColorManagementMode colorManagement = ColorManagementMode.ColorManageToSRgb) =>
-        frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform,
+        ColorManagementMode colorManagement = ColorManagementMode.ColorManageToSRgb,
+        BitmapAlphaMode alpha = BitmapAlphaMode.Premultiplied) =>
+        frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, alpha, transform,
             ExifOrientationMode.RespectExifOrientation, colorManagement);
 
     /// <summary>
-    /// Uploads a decoded Bgra8 premultiplied frame to Win2D at 96 DPI, so its size in DIPs is its pixel size.
+    /// Uploads a decoded Bgra8 frame to Win2D at 96 DPI, so its size in DIPs is its pixel size.
     /// CreateFromSoftwareBitmap would otherwise take the file's DPI (72, 300, ...), which changes the layout.
     /// </summary>
-    public static CanvasBitmap ToCanvasBitmap(this SoftwareBitmap softwareBitmap, ICanvasResourceCreator resourceCreator)
+    public static unsafe CanvasBitmap ToCanvasBitmap(this SoftwareBitmap softwareBitmap, ICanvasResourceCreator resourceCreator)
     {
+        if (softwareBitmap.BitmapAlphaMode == BitmapAlphaMode.Straight)
+        {
+            // Decoded straight and converted, which premultiplied it in place; Win2D won't take a straight bitmap.
+            using var buffer = softwareBitmap.LockBuffer(BitmapBufferAccessMode.ReadWrite);
+            using var reference = buffer.CreateReference();
+            var plane = buffer.GetPlaneDescription(0);
+            byte* pixels = PixelUpload.Bytes(reference) + plane.StartIndex;
+            int row = plane.Width * 4;
+            for (int y = 1; y < plane.Height && plane.Stride != row; y++) // Win2D takes packed rows
+                System.Buffer.MemoryCopy(pixels + (long)y * plane.Stride, pixels + (long)y * row, row, row);
+            return PixelUpload.CreateBitmap(resourceCreator, new ReadOnlySpan<byte>(pixels, row * plane.Height), plane.Width,
+                plane.Height, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized);
+        }
         softwareBitmap.DpiX = 96;
         softwareBitmap.DpiY = 96;
         return CanvasBitmap.CreateFromSoftwareBitmap(resourceCreator, softwareBitmap);

@@ -89,6 +89,9 @@ public partial class AvifAnimator : IAnimator
     /// <summary>The first frame's colour conversion, given to every frame (null: none).</summary>
     private readonly ColorTransform _color;
 
+    /// <summary>The frames' alpha is straight and needs premultiplying for Win2D.</summary>
+    private readonly bool _straightAlpha;
+
     /// <summary>
     ///     Off-screen render target where each decoded frame is stamped.
     ///     Exposed as <see cref="Surface" /> for the Win2D render loop.
@@ -176,6 +179,7 @@ public partial class AvifAnimator : IAnimator
         _nativeHandle = handle;
         _fileDataPin = fileDataPin;
         _color = color;
+        _straightAlpha = NativeAvifBridge.AvifHasAlpha(handle);
 
         PixelWidth = (uint)NativeAvifBridge.GetAvifCanvasWidth(handle);
         PixelHeight = (uint)NativeAvifBridge.GetAvifCanvasHeight(handle);
@@ -349,8 +353,13 @@ public partial class AvifAnimator : IAnimator
         return ms;
     }
 
-    /// <summary>Converts the decoded frame's colour like the first frame's; on the decode thread, never the W2D one.</summary>
-    private void ConvertFrame() => _color?.Apply(_pixelBuffer, (int)PixelWidth, (int)PixelHeight, straightRgba: true);
+    /// <summary>Converts the decoded frame's colour like the first frame's, which premultiplies it, or else just
+    /// premultiplies it; on the decode thread, never the W2D one.</summary>
+    private unsafe void ConvertFrame()
+    {
+        if (_color != null) _color.Apply(_pixelBuffer, (int)PixelWidth, (int)PixelHeight, ColorTransform.Layout.StraightRgba);
+        else if (_straightAlpha) PixelUpload.Premultiply((byte*)_pixelBufferPtr, (int)PixelWidth, (int)PixelHeight, (int)PixelWidth * 4);
+    }
 
     // -------------------------------------------------------------------------
     // Rendering
