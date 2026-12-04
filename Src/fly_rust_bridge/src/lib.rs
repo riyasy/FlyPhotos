@@ -205,8 +205,11 @@ pub extern "C" fn rawler_get_embedded_preview_from_raw(
                 Err(_) => (0, 0),
             };
 
-            let dynamic_img = rawler::analyze::extract_thumbnail_pixels(path, &params).ok()?;
-            
+            // The preview before the thumbnail: a Pentax DNG's thumbnail is 160x120. No full decode here:
+            // with neither, the C# side falls back to rawler_render_raw or the next decoder.
+            let dynamic_img = decoder.preview_image(&rawsource, &params).ok().flatten()
+                .or_else(|| decoder.thumbnail_image(&rawsource, &params).ok().flatten())?;
+
             // Convert any internal format to an RGBA byte buffer efficiently
             let rgba = dynamic_img.into_rgba8();
             let img_w = rgba.width() as c_int;
