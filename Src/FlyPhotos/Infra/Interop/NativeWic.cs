@@ -102,8 +102,9 @@ internal static unsafe partial class NativeWic
     private static (byte[]? Icc, bool AdobeRgb) Profile(nint frame) =>
         FirstIccProfile(frame) is { } icc ? (icc, false) : (null, ExifSaysAdobeRgb(frame));
 
-    // Through a flip/rotator (EXIF orientation) and a converter to BGRA; IWICBitmapSource is GetSize (slot 3),
-    // GetPixelFormat (4) and CopyPixels (7), and both helpers' Initialize is slot 8.
+    // Through a converter to BGRA, then a flip/rotator (EXIF orientation) read in one call: a converter over a
+    // rotator reads it in strips, and each strip of a quarter turn decodes the whole frame again.
+    // IWICBitmapSource is GetSize (slot 3), GetPixelFormat (4) and CopyPixels (7); both helpers' Initialize is slot 8.
     private static NativeImage? Pixels(nint frame)
     {
         Guid format;
@@ -113,26 +114,26 @@ internal static unsafe partial class NativeWic
         byte* pixels = null;
         try
         {
-            nint source = frame;
-            if (Orientation(frame) is var options and not 0)
-            {
-                // IWICImagingFactory::CreateBitmapFlipRotator (slot 13).
-                Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint*, int>)VTable(Factory)[13])(Factory, &rotator));
-                Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, int, int>)VTable(rotator)[8])(rotator, frame, options));
-                source = rotator;
-            }
             // IWICImagingFactory::CreateFormatConverter (slot 10): no dither, palette or alpha threshold.
             Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint*, int>)VTable(Factory)[10])(Factory, &converter));
             var bgra = PixelFormat32bppBGRA;
             Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, Guid*, int, nint, double, int, int>)VTable(converter)[8])(
-                converter, source, &bgra, 0, 0, 0.0, 0));
+                converter, frame, &bgra, 0, 0, 0.0, 0));
+            nint source = converter;
+            if (Orientation(frame) is var options and not 0)
+            {
+                // IWICImagingFactory::CreateBitmapFlipRotator (slot 13).
+                Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint*, int>)VTable(Factory)[13])(Factory, &rotator));
+                Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, int, int>)VTable(rotator)[8])(rotator, converter, options));
+                source = rotator;
+            }
             uint width, height;
-            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, uint*, uint*, int>)VTable(converter)[3])(converter, &width, &height));
+            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, uint*, uint*, int>)VTable(source)[3])(source, &width, &height));
             long length = (long)width * height * 4;
             if (length > int.MaxValue) return null; // over 2 GB: too big for one buffer, the WinRT route decides
             pixels = (byte*)NativeMemory.Alloc((nuint)length);
-            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, void*, uint, uint, byte*, int>)VTable(converter)[7])(
-                converter, null, width * 4, (uint)length, pixels));
+            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, void*, uint, uint, byte*, int>)VTable(source)[7])(
+                source, null, width * 4, (uint)length, pixels));
             var image = new NativeImage(NativeImage.Owner.Wic, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized,
                 (nint)pixels, (int)length, (int)width, (int)height, (int)width, (int)height);
             pixels = null;
