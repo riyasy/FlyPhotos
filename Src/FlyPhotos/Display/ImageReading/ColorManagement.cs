@@ -37,8 +37,9 @@ internal static class ColorManagement
     /// <summary>What HQ images are converted to; set on the UI thread, read by the decoders.</summary>
     private static volatile Target _target = new(RgbSpace.Srgb, null, null);
 
-    // UI thread. The monitor profile file behind _target and its write time; default when the target isn't one.
-    private static (string? Path, DateTime Written) _monitorFile;
+    // UI thread. The monitor profile file behind _target and its write time; default when the target isn't one, null
+    // when the target was set from bytes, so the next monitor target always applies.
+    private static (string? Path, DateTime Written)? _monitorFile;
 
     /// <summary>The conversion for pixels that are sRGB by definition (RAW renders, icons), or null.</summary>
     public static ColorTransform? FromSrgb => AppConfig.Settings.ColorManagement ? _target.FromSrgb : null;
@@ -140,22 +141,24 @@ internal static class ColorManagement
     }
 
     /// <summary>UI thread: targets <paramref name="monitor"/>'s profile when the settings ask for it, else sRGB. sRGB
-    /// while Windows manages colour itself (ACM, HDR): it converts app output too, so the profile would apply twice.</summary>
-    public static void SetTarget(nint monitor, bool windowsManagesColor)
+    /// while Windows manages colour itself (ACM, HDR): it converts app output too, so the profile would apply twice.
+    /// Returns whether the target changed: the profile file swapped or rewritten, as a colour-mode switch in the display
+    /// maker's app (ASUS Splendid…) does, or a switch between it and sRGB.</summary>
+    public static bool SetTarget(nint monitor, bool windowsManagesColor)
     {
         bool useMonitor = UsesMonitorProfile && !windowsManagesColor;
-        _monitorFile = useMonitor ? MonitorFile(monitor) : default;
-        SetTarget(useMonitor ? MonitorProfile(_monitorFile.Path) : null);
+        var file = useMonitor ? MonitorFile(monitor) : default;
+        if (file == _monitorFile) return false;
+        SetTarget(useMonitor ? MonitorProfile(file.Path) : null);
+        _monitorFile = file;
+        return true;
     }
-
-    /// <summary>UI thread: the monitor's profile file was swapped or rewritten since the target was set. A colour-mode
-    /// switch in the display maker's app (ASUS Splendid…) does that, and Windows raises no event for it.</summary>
-    public static bool MonitorProfileChanged(nint monitor) => MonitorFile(monitor) != _monitorFile;
 
     /// <summary>Targets the matrix/TRC profile <paramref name="icc"/>; sRGB when null or not one. A LUT-only display
     /// profile is invalid to Windows' engine too, so it has no other taker.</summary>
     internal static void SetTarget(byte[]? icc)
     {
+        _monitorFile = null;
         var space = icc == null ? null : RgbSpace.FromIcc(icc);
         if (icc != null && space == null) Logger.Info("The monitor profile is not a matrix/TRC profile; converting to sRGB");
         _target = space == null

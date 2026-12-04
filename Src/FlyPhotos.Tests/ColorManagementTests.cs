@@ -426,6 +426,23 @@ public sealed class ColorManagementTests
         }
     }
 
+    /// <summary>A display event that changes nothing (brightness, SDR white level) re-decodes nothing.</summary>
+    [TestMethod]
+    public void Setting_the_same_target_again_is_no_change()
+    {
+        AppConfig.Settings = new AppSettings { ColorManagement = true, UseMonitorProfile = true };
+        try
+        {
+            ColorManagement.SetTarget((byte[]?)null);
+            Assert.IsTrue(ColorManagement.SetTarget(0, windowsManagesColor: false), "first target");
+            Assert.IsFalse(ColorManagement.SetTarget(0, windowsManagesColor: false), "same again");
+        }
+        finally
+        {
+            ColorManagement.SetTarget((byte[]?)null);
+        }
+    }
+
     /// <summary>Q13: a RAW's embedded preview is Adobe RGB when the camera was in that mode, by each maker's rule.
     /// FLY_RAW_COLOR_DIR: the corpus's color_management\raw (too big to commit), whose names say the mode.</summary>
     [TestMethod]

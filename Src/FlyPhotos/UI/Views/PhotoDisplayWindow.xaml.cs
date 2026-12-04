@@ -1412,23 +1412,22 @@ public sealed partial class PhotoDisplayWindow
     // On activation: the user may come back from switching the display's colour mode, which sends no event.
     private void RecheckMonitorProfile()
     {
-        if (ColorManagement.UsesMonitorProfile && !WindowsManagesColor() && ColorManagement.MonitorProfileChanged(_colorMonitor))
-            RetargetColor();
+        if (ColorManagement.UsesMonitorProfile) RetargetColor();
     }
 
-    // The HQs on hand were converted for the old target: they are decoded again.
+    // The HQs on hand were converted for the old target: decoded again, but only when it really changed, since
+    // display events also fire for brightness and SDR white level.
     private void RetargetColor()
     {
-        UpdateColorTarget();
-        _photoController.InvalidateHq(_ => true);
+        if (UpdateColorTarget()) _photoController.InvalidateHq(_ => true);
     }
 
-    // Without the monitor profile it calls no display API, so it adds nothing to startup.
-    private void UpdateColorTarget()
+    // Without the monitor profile it calls no display API, so it adds nothing to startup. Whether the target changed.
+    private bool UpdateColorTarget()
     {
         bool useMonitor = ColorManagement.UsesMonitorProfile;
         _colorMonitor = useMonitor ? CurrentMonitor() : 0;
-        ColorManagement.SetTarget(_colorMonitor, useMonitor && WindowsManagesColor());
+        return ColorManagement.SetTarget(_colorMonitor, useMonitor && WindowsManagesColor());
     }
 
     private nint CurrentMonitor() =>
@@ -1488,7 +1487,9 @@ public sealed partial class PhotoDisplayWindow
                 _photoController.InvalidateHq(p => p.IsRaw);
                 break;
             case Setting.ColorManagementChange:
-                RetargetColor();
+                // Turning it on or off changes every decode, whatever the target.
+                UpdateColorTarget();
+                _photoController.InvalidateHq(_ => true);
                 break;
             case Setting.CacheSizeChange:
                 _photoController.CacheSizeChanged();
