@@ -98,7 +98,7 @@ internal static class PngReader
 
         stream.Seek(0);
         var color = ColorManagement.For(stream);
-        var firstFrame = await WicFrame.LoadAsync(ctrl, stream, color);
+        var firstFrame = await WicFrame.LoadConvertedAsync(ctrl, stream, color);
         return bytes != null
             ? new AnimatedHqDisplayItem(firstFrame, Origin.Disk, bytes, ImageFormat.Png, color)
             : new StaticHqDisplayItem(firstFrame, Origin.Disk);

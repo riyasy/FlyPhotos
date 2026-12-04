@@ -238,13 +238,57 @@ internal static partial class Win32Methods
 
     #endregion
 
-    #region Window placement (user32.dll)
+    #region Monitor and its colour profile (user32 / gdi32)
 
     internal const uint MONITOR_DEFAULTTONEAREST = 2;
 
     /// <summary>The HMONITOR of the monitor the window is on.</summary>
     [LibraryImport("user32.dll")]
     internal static partial IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    /// <summary>The path of the ICC profile Windows uses for <paramref name="monitor"/> (an HMONITOR), or null.</summary>
+    internal static unsafe string? MonitorProfilePath(nint monitor)
+    {
+        var info = new MonitorInfoEx { Size = sizeof(MonitorInfoEx) };
+        if (!GetMonitorInfo(monitor, &info)) return null;
+        nint dc = CreateDC(info.Device, info.Device, 0, 0);
+        if (dc == 0) return null;
+        try
+        {
+            const int maxPath = 260;
+            char* path = stackalloc char[maxPath];
+            uint size = maxPath;
+            return GetICMProfile(dc, &size, path) ? new string(path) : null;
+        }
+        finally
+        {
+            DeleteDC(dc);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct MonitorInfoEx
+    {
+        public int Size;
+        public RECT Monitor, Work;
+        public uint Flags;
+        public fixed char Device[32];
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool GetMonitorInfo(nint monitor, MonitorInfoEx* info);
+
+    [LibraryImport("gdi32.dll", EntryPoint = "CreateDCW")]
+    private static unsafe partial nint CreateDC(char* driver, char* device, nint output, nint initData);
+
+    [LibraryImport("gdi32.dll", EntryPoint = "GetICMProfileW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool GetICMProfile(nint dc, uint* size, char* path);
+
+    #endregion
+
+    #region Window placement (user32.dll)
 
     /// <summary>Retrieves the dimensions of a window's client area.</summary>
     [LibraryImport("user32.dll")]

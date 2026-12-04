@@ -8,7 +8,7 @@ namespace FlyPhotos.Infra.Interop;
 
 /// <summary>
 /// Native WIC through raw vtables, for what WinRT's BitmapDecoder doesn't expose: an image's ICC profile
-/// (<c>GetColorContexts</c>) and its pixels in memory of our own. Also the monitor's profile (GDI <c>GetICMProfile</c>).
+/// (<c>GetColorContexts</c>) and its pixels in memory of our own.
 /// </summary>
 internal static unsafe partial class NativeWic
 {
@@ -133,26 +133,6 @@ internal static unsafe partial class NativeWic
         }
     }
 
-    /// <summary>The path of the ICC profile Windows uses for <paramref name="monitor"/> (an HMONITOR), or null.</summary>
-    public static string? MonitorProfilePath(nint monitor)
-    {
-        var info = new MonitorInfoEx { Size = sizeof(MonitorInfoEx) };
-        if (!GetMonitorInfo(monitor, &info)) return null;
-        nint dc = CreateDC(info.Device, info.Device, 0, 0);
-        if (dc == 0) return null;
-        try
-        {
-            const int maxPath = 260;
-            char* path = stackalloc char[maxPath];
-            uint size = maxPath;
-            return GetICMProfile(dc, &size, path) ? new string(path) : null;
-        }
-        finally
-        {
-            Win32Methods.DeleteDC(dc);
-        }
-    }
-
     // IWICBitmapFrameDecode::GetColorContexts (slot 9) asks for the count first, then fills contexts we create.
     private static byte[]? FirstIccProfile(nint frame)
     {
@@ -264,15 +244,6 @@ internal static unsafe partial class NativeWic
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct MonitorInfoEx
-    {
-        public int Size;
-        public Win32Methods.RECT Monitor, Work;
-        public uint Flags;
-        public fixed char Device[32];
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     private struct PropVariant
     {
         public ushort Type, Reserved1, Reserved2, Reserved3;
@@ -288,15 +259,4 @@ internal static unsafe partial class NativeWic
 
     [LibraryImport("shcore.dll")]
     private static partial int CreateStreamOverRandomAccessStream(nint randomAccessStream, Guid* riid, nint* stream);
-
-    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetMonitorInfo(nint monitor, MonitorInfoEx* info);
-
-    [LibraryImport("gdi32.dll", EntryPoint = "CreateDCW")]
-    private static partial nint CreateDC(char* driver, char* device, nint output, nint initData);
-
-    [LibraryImport("gdi32.dll", EntryPoint = "GetICMProfileW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetICMProfile(nint dc, uint* size, char* path);
 }

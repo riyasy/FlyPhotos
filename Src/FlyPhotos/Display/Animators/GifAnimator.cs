@@ -372,10 +372,11 @@ public partial class GifAnimator : IAnimator
 
         using var softwareBitmap = _color == null
             ? await frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied)
-            : await WicFrame.DecodeAsync(frame, _color);
+            : await WicFrame.DecodeUnmanagedAsync(frame);
 
         // Single copy: WIC unmanaged buffer → _pixelBuffer via pre-pinned IBuffer wrapper.
         softwareBitmap.CopyToBuffer(_pinnedBuffer);
+        _color?.Apply(_pixelBuffer.AsSpan(0, requiredBytes), frameW, frameH);
         _reusablePatchTexture.SetPixelBytes(_pinnedBuffer, 0, 0, frameW, frameH);
 
         // If this frame specifies disposal method 3 (restore-to-previous), snapshot the

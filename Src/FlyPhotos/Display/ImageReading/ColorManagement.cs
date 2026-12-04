@@ -37,6 +37,9 @@ internal static class ColorManagement
     /// <summary>What HQ images are converted to; set on the UI thread, read by the decoders.</summary>
     private static volatile Target _target = new(RgbSpace.Srgb, null, null);
 
+    // UI thread. The monitor profile file behind _target and its write time; default when the target isn't one.
+    private static (string? Path, DateTime Written) _monitorFile;
+
     /// <summary>The conversion for pixels that are sRGB by definition (RAW renders, icons), or null.</summary>
     public static ColorTransform? FromSrgb => AppConfig.Settings.ColorManagement ? _target.FromSrgb : null;
 
@@ -101,8 +104,16 @@ internal static class ColorManagement
 
     /// <summary>UI thread: targets <paramref name="monitor"/>'s profile when the settings ask for it, else sRGB. sRGB
     /// while Windows manages colour itself (ACM, HDR): it converts app output too, so the profile would apply twice.</summary>
-    public static void SetTarget(nint monitor, bool windowsManagesColor) =>
-        SetTarget(UsesMonitorProfile && !windowsManagesColor ? MonitorProfile(monitor) : null);
+    public static void SetTarget(nint monitor, bool windowsManagesColor)
+    {
+        bool useMonitor = UsesMonitorProfile && !windowsManagesColor;
+        _monitorFile = useMonitor ? MonitorFile(monitor) : default;
+        SetTarget(useMonitor ? MonitorProfile(_monitorFile.Path) : null);
+    }
+
+    /// <summary>UI thread: the monitor's profile file was swapped or rewritten since the target was set. A colour-mode
+    /// switch in the display maker's app (ASUS Splendid…) does that, and Windows raises no event for it.</summary>
+    public static bool MonitorProfileChanged(nint monitor) => MonitorFile(monitor) != _monitorFile;
 
     /// <summary>Targets the matrix/TRC profile <paramref name="icc"/>; sRGB when null or not one. A LUT-only display
     /// profile is invalid to Windows' engine too, so it has no other taker.</summary>
@@ -124,11 +135,17 @@ internal static class ColorManagement
         return RgbSpace.IsRgbProfile(icc) && (target.Icc ?? SrgbIcc.Value) is { } targetIcc ? ColorTransform.Create(icc, targetIcc) : null;
     }
 
-    private static byte[]? MonitorProfile(nint monitor)
+    private static (string? Path, DateTime Written) MonitorFile(nint monitor)
+    {
+        var path = Win32Methods.MonitorProfilePath(monitor);
+        try { return (path, path == null ? default : File.GetLastWriteTimeUtc(path)); }
+        catch (Exception) { return (path, default); }
+    }
+
+    private static byte[]? MonitorProfile(string? path)
     {
         try
         {
-            var path = NativeWic.MonitorProfilePath(monitor);
             Logger.Info("Monitor profile {0}", path);
             return path == null ? null : File.ReadAllBytes(path);
         }

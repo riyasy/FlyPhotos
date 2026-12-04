@@ -114,7 +114,7 @@ internal static class WicReader
         }
 
         // RAW codecs render to sRGB.
-        var rawBitmap = await WicFrame.LoadAsync(ctrl, stream, ColorManagement.FromSrgb);
+        var rawBitmap = await WicFrame.LoadConvertedAsync(ctrl, stream, ColorManagement.FromSrgb);
         return new StaticHqDisplayItem(rawBitmap, Origin.Disk, rawRotation);
     }
 

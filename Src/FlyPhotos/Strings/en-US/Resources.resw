@@ -451,7 +451,7 @@ Settings &gt; Apps &gt; Default apps.</value>
     <value>Color management</value>
   </data>
   <data name="SettingsCardMonitorProfile.Description" xml:space="preserve">
-    <value>Convert photos to the color profile of the monitor the window is on instead of sRGB, for calibrated or wide-gamut monitors. Ignored while Windows manages color itself (HDR, Auto Color Management).</value>
+    <value>Convert photos to the color profile of the monitor the window is on instead of sRGB, for calibrated or wide-gamut monitors. Ignored while Windows manages color itself (HDR, Auto Color Management). After changing the monitor's profile or color mode, switch to another window and back to apply it.</value>
   </data>
   <data name="SettingsCardMonitorProfile.Header" xml:space="preserve">
     <value>Use monitor profile</value>

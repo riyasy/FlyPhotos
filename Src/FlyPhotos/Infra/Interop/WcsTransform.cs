@@ -51,7 +51,7 @@ internal sealed unsafe partial class WcsTransform : SafeHandle
     {
         if (!straightRgba) Unpremultiply(rows, width, count, stride);
         uint format = straightRgba ? BM_xBGRQUADS : BM_xRGBQUADS;
-        if (!TranslateBitmapBits(handle, rows, format, (uint)width, (uint)count, (uint)stride, rows, format, (uint)stride, 0, 0))
+        if (!TranslateBitmapBits(this, rows,format, (uint)width, (uint)count, (uint)stride, rows, format, (uint)stride, 0, 0))
             Marshal.ThrowExceptionForHR(Marshal.GetHRForLastWin32Error());
         if (!straightRgba) Premultiply(rows, width, count, stride);
     }
@@ -110,8 +110,9 @@ internal sealed unsafe partial class WcsTransform : SafeHandle
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool DeleteColorTransform(nint transform);
 
+    // The SafeHandle, not its value: the marshaller holds it, so no finalizer can free it mid-call.
     [LibraryImport("mscms.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool TranslateBitmapBits(nint transform, byte* source, uint sourceFormat, uint width, uint height,
+    private static partial bool TranslateBitmapBits(WcsTransform transform, byte* source, uint sourceFormat, uint width, uint height,
         uint sourceStride, byte* target, uint targetFormat, uint targetStride, nint callback, nint data);
 }

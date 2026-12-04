@@ -658,7 +658,11 @@ public sealed partial class PhotoDisplayWindow
     /// </summary>
     private async void PhotoDisplayWindow_Activated(object sender, WindowActivatedEventArgs args)
     {
-        if (args.WindowActivationState != WindowActivationState.Deactivated) return;
+        if (args.WindowActivationState != WindowActivationState.Deactivated)
+        {
+            RecheckMonitorProfile();
+            return;
+        }
         // Minimizing deactivates too. The settings window is left out: changing a setting is no reason to stop.
         if (AppConfig.Settings.SlideshowPauseOnFocusLoss && _settingWindow == null) _slideshow.Pause();
         if (_burstKey != VirtualKey.None) await EndBurstAsync();
@@ -1402,7 +1406,19 @@ public sealed partial class PhotoDisplayWindow
     // The monitor profile in use belongs to the monitor the window is on: a move to another one decodes the HQs again.
     private void AppWindow_Changed(AppWindow sender, AppWindowChangedEventArgs args)
     {
-        if (!args.DidPositionChange || !ColorManagement.UsesMonitorProfile || CurrentMonitor() == _colorMonitor) return;
+        if (args.DidPositionChange && ColorManagement.UsesMonitorProfile && CurrentMonitor() != _colorMonitor) RetargetColor();
+    }
+
+    // On activation: the user may come back from switching the display's colour mode, which sends no event.
+    private void RecheckMonitorProfile()
+    {
+        if (ColorManagement.UsesMonitorProfile && !WindowsManagesColor() && ColorManagement.MonitorProfileChanged(_colorMonitor))
+            RetargetColor();
+    }
+
+    // The HQs on hand were converted for the old target: they are decoded again.
+    private void RetargetColor()
+    {
         UpdateColorTarget();
         _photoController.InvalidateHq(_ => true);
     }
@@ -1442,9 +1458,7 @@ public sealed partial class PhotoDisplayWindow
     private void Display_AdvancedColorInfoChanged(Microsoft.Graphics.Display.DisplayInformation sender, object args) =>
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (!ColorManagement.UsesMonitorProfile) return;
-            UpdateColorTarget();
-            _photoController.InvalidateHq(_ => true);
+            if (ColorManagement.UsesMonitorProfile) RetargetColor();
         });
 
     // A setting changed in the settings window (already stored in AppConfig.Settings): passes it on to whatever
@@ -1474,8 +1488,7 @@ public sealed partial class PhotoDisplayWindow
                 _photoController.InvalidateHq(p => p.IsRaw);
                 break;
             case Setting.ColorManagementChange:
-                UpdateColorTarget();
-                _photoController.InvalidateHq(_ => true);
+                RetargetColor();
                 break;
             case Setting.CacheSizeChange:
                 _photoController.CacheSizeChanged();

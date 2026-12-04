@@ -418,7 +418,7 @@ public partial class WebpAnimator : IAnimator
 
         using var softwareBitmap = _color == null
             ? await frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied)
-            : await WicFrame.DecodeAsync(frame, _color);
+            : await WicFrame.DecodeUnmanagedAsync(frame);
 
         // CopyToBuffer writes WIC pixels directly into _pixelBuffer via the pre-pinned
         // IBuffer wrapper — no intermediate byte[] allocation, no BlockCopy.
@@ -426,6 +426,7 @@ public partial class WebpAnimator : IAnimator
         // from offset 0 for exactly (frameW * frameH * 4) bytes based on the bitmap's own
         // dimensions, so no sub-range slice is needed.
         softwareBitmap.CopyToBuffer(_pinnedBuffer);
+        _color?.Apply(_pixelBuffer.AsSpan(0, requiredBytes), frameW, frameH);
         _reusablePatchTexture.SetPixelBytes(_pixelBuffer, 0, 0, frameW, frameH);
 
         using var ds = _compositedSurface.CreateDrawingSession();

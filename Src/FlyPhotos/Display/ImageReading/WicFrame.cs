@@ -42,6 +42,10 @@ internal static class WicFrame
         }
     }
 
+    /// <summary>Decodes the frame at full size with no colour management, for a caller that converts it itself.</summary>
+    public static IAsyncOperation<SoftwareBitmap> DecodeUnmanagedAsync(BitmapFrame frame) =>
+        Decode(frame, Identity, ColorManagementMode.DoNotColorManage);
+
     /// <summary>Decodes the first frame of <paramref name="stream"/> and uploads it, converted by its own profile
     /// when colour management asks for it.</summary>
     public static async Task<CanvasBitmap> LoadAsync(ICanvasResourceCreator ctrl, IRandomAccessStream stream)
@@ -49,7 +53,7 @@ internal static class WicFrame
         var color = ColorManagement.For(stream);
         if (color == null) return await CanvasBitmap.LoadAsync(ctrl, stream);
         using var native = DecodeNative(stream, 0, color);
-        return native?.ToBitmap(ctrl) ?? await LoadAsync(ctrl, stream, color);
+        return native?.ToBitmap(ctrl) ?? await LoadConvertedAsync(ctrl, stream, color);
     }
 
     /// <summary>Page <paramref name="index"/> converted by <paramref name="color"/> in memory of our own, so the pixels
@@ -76,8 +80,8 @@ internal static class WicFrame
     }
 
     /// <summary>Decodes the first frame of <paramref name="stream"/> and uploads it: by Win2D as usual, or with
-    /// <paramref name="color"/> set, converted by it.</summary>
-    public static async Task<CanvasBitmap> LoadAsync(ICanvasResourceCreator ctrl, IRandomAccessStream stream,
+    /// <paramref name="color"/> set, converted by it. The file's own profile is not read.</summary>
+    public static async Task<CanvasBitmap> LoadConvertedAsync(ICanvasResourceCreator ctrl, IRandomAccessStream stream,
         ColorTransform? color)
     {
         if (color == null) return await CanvasBitmap.LoadAsync(ctrl, stream);
