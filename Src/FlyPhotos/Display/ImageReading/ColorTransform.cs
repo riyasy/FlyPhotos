@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Runtime.Intrinsics;
 using System.Threading.Tasks;
 using Windows.Graphics.Imaging;
 using FlyPhotos.Infra.Interop;
@@ -63,8 +64,8 @@ internal abstract unsafe class ColorTransform
 
     protected abstract void ApplyRows(byte* rows, int width, int count, int stride, bool straightRgba);
 
-    /// <summary>Ours: table to linear, 3×3 matrix, table back. Scalar because Native AOT targets SSE4.2, so AVX2 would
-    /// never run (docs/work/086-color-management/study.md §10).</summary>
+    /// <summary>Ours: table to linear, 3×3 matrix, table back. Four opaque pixels at a time in Vector128 (SSE4.2 or NEON,
+    /// the AOT baselines; AVX2 would never run, study.md §10).</summary>
     private sealed class Matrix : ColorTransform
     {
         private readonly float[] _r, _g, _b;
@@ -86,7 +87,9 @@ internal abstract unsafe class ColorTransform
         protected override void ApplyRows(byte* rows, int width, int count, int stride, bool straightRgba)
         {
             float m0 = _m[0], m1 = _m[1], m2 = _m[2], m3 = _m[3], m4 = _m[4], m5 = _m[5], m6 = _m[6], m7 = _m[7], m8 = _m[8];
-            int ri = straightRgba ? 0 : 2, bi = 2 - ri;
+            Vector128<float> v0 = Vector128.Create(m0), v1 = Vector128.Create(m1), v2 = Vector128.Create(m2), v3 = Vector128.Create(m3),
+                v4 = Vector128.Create(m4), v5 = Vector128.Create(m5), v6 = Vector128.Create(m6), v7 = Vector128.Create(m7), v8 = Vector128.Create(m8);
+            int ri = straightRgba ? 0 : 2, bi = 2 - ri, vectorEnd = Vector128.IsHardwareAccelerated ? width - 3 : 0;
             fixed (float* r = _r, g = _g, b = _b)
             fixed (byte* er = _er, eg = _eg, eb = _eb)
             {
@@ -95,6 +98,20 @@ internal abstract unsafe class ColorTransform
                     byte* p = rows + (long)y * stride;
                     for (int x = 0; x < width; x++, p += 4)
                     {
+                        // Four opaque pixels: gather to linear, matrix in vectors, index back pixel by pixel.
+                        if (x < vectorEnd && (straightRgba || (p[3] & p[7] & p[11] & p[15]) == 255))
+                        {
+                            var vr = Vector128.Create(r[p[ri]], r[p[ri + 4]], r[p[ri + 8]], r[p[ri + 12]]);
+                            var vg = Vector128.Create(g[p[1]], g[p[5]], g[p[9]], g[p[13]]);
+                            var vb = Vector128.Create(b[p[bi]], b[p[bi + 4]], b[p[bi + 8]], b[p[bi + 12]]);
+                            var ir = Index(v0 * vr + v1 * vg + v2 * vb);
+                            var ig = Index(v3 * vr + v4 * vg + v5 * vb);
+                            var ib = Index(v6 * vr + v7 * vg + v8 * vb);
+                            for (int k = 0; k < 4; k++) (p[k * 4 + bi], p[k * 4 + 1], p[k * 4 + ri]) = (eb[ib[k]], eg[ig[k]], er[ir[k]]);
+                            x += 3;
+                            p += 12;
+                            continue;
+                        }
                         // Straight alpha leaves colour unscaled, so every pixel takes the opaque path.
                         int a = straightRgba ? 255 : p[3];
                         if (a == 0) continue;
@@ -124,6 +141,10 @@ internal abstract unsafe class ColorTransform
             int i = (int)(linear * (LinearSteps - 1) + 0.5f);
             return (uint)i < LinearSteps ? i : i < 0 ? 0 : LinearSteps - 1;
         }
+
+        // The same slots for four values, clamped before the cast, so it matches the scalar one exactly.
+        private static Vector128<int> Index(Vector128<float> linear) => Vector128.ConvertToInt32Native(
+            Vector128.ClampNative(linear * (LinearSteps - 1) + Vector128.Create(0.5f), Vector128<float>.Zero, Vector128.Create(LinearSteps - 1f)));
     }
 
     /// <summary>Windows' engine, for a LUT profile on either side.</summary>

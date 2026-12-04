@@ -166,6 +166,29 @@ public sealed class ColorManagementTests
         }
     }
 
+    /// <summary>Opaque runs, partial and zero alpha, row tails and straight RGBA: four at a time as one by one.</summary>
+    [TestMethod]
+    [DataRow(37, false)]
+    [DataRow(37, true)]
+    public void The_vector_path_matches_the_scalar_one(int width, bool straightRgba)
+    {
+        const int height = 9;
+        var rng = new Random(86);
+        var px = new byte[width * height * 4];
+        rng.NextBytes(px);
+        for (int n = 0; n < px.Length / 4; n++)
+        {
+            int a = n % 7 == 5 ? 0 : n % 11 == 3 ? rng.Next(1, 255) : 255;
+            for (int c = 0; c < 3; c++) px[n * 4 + c] = (byte)(px[n * 4 + c] * a / 255);
+            px[n * 4 + 3] = (byte)a;
+        }
+        var p3 = ColorTransform.Create(Space("DisplayP3-v4.icc"), RgbSpace.Srgb)!;
+        var scalar = (byte[])px.Clone();
+        p3.Apply(scalar, 1, width * height, straightRgba); // rows under four pixels never take the vector path
+        p3.Apply(px, width, height, straightRgba);
+        for (int i = 0; i < px.Length; i++) Assert.AreEqual(scalar[i], px[i], 1, $"byte {i}");
+    }
+
     // --- Readers, end to end ---
 
     [TestMethod]
