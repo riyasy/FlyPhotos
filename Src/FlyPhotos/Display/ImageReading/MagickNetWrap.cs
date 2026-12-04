@@ -199,7 +199,7 @@ internal static class MagickNetWrap
             if (previewData == null) return (false, null);
 
             using var stream = ClosableStream.Open(previewData);
-            var bitmap = await WicFrame.LoadAsync(resourceCreator, stream.Stream);
+            var bitmap = await WicFrame.LoadConvertedAsync(resourceCreator, stream.Stream, ColorManagement.ForRawPreview(stream.Stream, path));
             return (true, bitmap);
         }
         catch

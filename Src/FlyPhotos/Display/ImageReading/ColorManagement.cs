@@ -51,9 +51,7 @@ internal static class ColorManagement
         try
         {
             var (icc, adobeRgb) = NativeWic.FromImage(stream, frame);
-            if (icc == null) return To(adobeRgb ? RgbSpace.AdobeRgb : RgbSpace.Srgb);
-            // WIC applies a CMYK profile itself in every colour mode, so those pixels arrive as sRGB.
-            return icc.Length >= 20 && icc.AsSpan(16, 4).SequenceEqual("CMYK"u8) ? _target.FromSrgb : To(RgbSpace.FromIcc(icc), icc);
+            return ByProfile(icc, adobeRgb);
         }
         catch (Exception ex)
         {
@@ -63,6 +61,43 @@ internal static class ColorManagement
         finally
         {
             stream.Seek(0);
+        }
+    }
+
+    /// <summary>The conversion the embedded preview of the RAW at <paramref name="path"/> needs: by its own profile or
+    /// EXIF mark when it has one, else as <see cref="ForRawPreview(string)"/>. Never throws; leaves the preview at its start.</summary>
+    public static ColorTransform? ForRawPreview(IRandomAccessStream preview, string path)
+    {
+        if (!AppConfig.Settings.ColorManagement) return null;
+        try
+        {
+            var (icc, adobeRgb) = NativeWic.FromImage(preview);
+            if (icc != null || adobeRgb) return ByProfile(icc, adobeRgb);
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn(ex, "Could not read the RAW preview's own colour profile");
+        }
+        finally
+        {
+            preview.Seek(0);
+        }
+        return ForRawPreview(path);
+    }
+
+    /// <summary>The conversion a RAW's embedded preview with no profile of its own needs: it is in the camera's colour
+    /// space, which only the RAW records. Never throws.</summary>
+    public static ColorTransform? ForRawPreview(string path)
+    {
+        if (!AppConfig.Settings.ColorManagement) return null;
+        try
+        {
+            return To(NativeWic.RawSaysAdobeRgb(path) ? RgbSpace.AdobeRgb : RgbSpace.Srgb);
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn(ex, "Could not read the RAW's colour space; taking its preview as sRGB");
+            return _target.FromSrgb;
         }
     }
 
@@ -124,6 +159,13 @@ internal static class ColorManagement
         _target = space == null
             ? new Target(RgbSpace.Srgb, null, null)
             : new Target(space, icc, ColorTransform.Create(RgbSpace.Srgb, space));
+    }
+
+    private static ColorTransform? ByProfile(byte[]? icc, bool adobeRgb)
+    {
+        if (icc == null) return To(adobeRgb ? RgbSpace.AdobeRgb : RgbSpace.Srgb);
+        // WIC applies a CMYK profile itself in every colour mode, so those pixels arrive as sRGB.
+        return icc.Length >= 20 && icc.AsSpan(16, 4).SequenceEqual("CMYK"u8) ? _target.FromSrgb : To(RgbSpace.FromIcc(icc), icc);
     }
 
     // sRGB-tagged files are common: they reuse the cached transform.

@@ -37,12 +37,13 @@ internal static class RawlerWrapper
     /// Shared internal logic to extract the embedded JPEG preview and related metadata from a RAW file.
     /// </summary>
     private static (bool success, CanvasBitmap? bitmap, int rotation, int primaryWidth, int primaryHeight)
-        LoadEmbeddedPreview(ICanvasResourceCreatorWithDpi ctrl, string inputPath, ColorTransform? color = null)
+        LoadEmbeddedPreview(ICanvasResourceCreatorWithDpi ctrl, string inputPath, bool colorManaged = false)
     {
         nint ptr = NativeRustBridge.rawler_get_embedded_preview_from_raw(
             inputPath, out var width, out var height,
             out var rotation, out var primaryWidth, out var primaryHeight);
 
+        var color = colorManaged && ptr != 0 ? ColorManagement.ForRawPreview(inputPath) : null;
         var bitmap = CreateBitmapAndFree(ctrl, ptr, width, height, color);
 
         return bitmap != null
@@ -68,13 +69,10 @@ internal static class RawlerWrapper
     /// </summary>
     public static HqDisplayItem? GetHq(ICanvasResourceCreatorWithDpi ctrl, string inputPath)
     {
-        // Rawler renders, and treats camera previews, as sRGB.
-        var color = ColorManagement.FromSrgb;
-
         // Skip full decode when the user has opted for preview-only mode.
         if (!AppConfig.Settings.DecodeRawData)
         {
-            var (success, bitmap, rotation1, _, _) = LoadEmbeddedPreview(ctrl, inputPath, color);
+            var (success, bitmap, rotation1, _, _) = LoadEmbeddedPreview(ctrl, inputPath, colorManaged: true);
             if (success && bitmap != null)
                 return new StaticHqDisplayItem(bitmap, Origin.Disk, rotation1);
 
@@ -82,7 +80,8 @@ internal static class RawlerWrapper
         }
 
         nint ptr = NativeRustBridge.rawler_render_raw(inputPath, out var width, out var height, out var rotation2);
-        var canvasBitmap = CreateBitmapAndFree(ctrl, ptr, width, height, color);
+        // Rawler renders to sRGB.
+        var canvasBitmap = CreateBitmapAndFree(ctrl, ptr, width, height, ColorManagement.FromSrgb);
         return canvasBitmap != null ? new StaticHqDisplayItem(canvasBitmap, Origin.Disk, rotation2) : null;
     }
 }

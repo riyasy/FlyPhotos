@@ -384,6 +384,76 @@ public sealed class ColorManagementTests
         }
     }
 
+    /// <summary>Q13: a RAW's embedded preview is Adobe RGB when the camera was in that mode, by each maker's rule.
+    /// FLY_RAW_COLOR_DIR: the corpus's color_management\raw (too big to commit), whose names say the mode.</summary>
+    [TestMethod]
+    public void A_raw_preview_takes_the_cameras_colour_space()
+    {
+        var dir = Environment.GetEnvironmentVariable("FLY_RAW_COLOR_DIR");
+        if (dir == null) Assert.Inconclusive("FLY_RAW_COLOR_DIR not set");
+        var raws = Directory.GetFiles(dir).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".nef" or ".arw" or ".cr2" or ".cr3" or ".rw2" or ".raf" or ".orf" or ".dng" or ".pef" or ".rwl").ToArray();
+        static bool Adobe(string raw) => Path.GetFileName(raw).Contains("_adobe_");
+        Assert.IsTrue(raws.Any(Adobe) && !raws.All(Adobe));
+        foreach (var raw in raws) Assert.AreEqual(Adobe(raw), ColorManagement.ForRawPreview(raw) != null, raw);
+    }
+
+    /// <summary>Q13 end to end: an Adobe-mode RAW's preview HQ comes out more saturated through each RAW reader, an
+    /// sRGB-mode one unchanged. FLY_RAW_COLOR_DIR as above.</summary>
+    [TestMethod]
+    [DataRow("wic")]
+    [DataRow("rawler")]
+    public async Task A_raw_preview_hq_is_converted_by_the_cameras_colour_space(string reader)
+    {
+        var dir = Environment.GetEnvironmentVariable("FLY_RAW_COLOR_DIR");
+        if (dir == null) Assert.Inconclusive("FLY_RAW_COLOR_DIR not set");
+        foreach (var (file, adobe) in new[] { ("a6400_adobe_landscape.arw", true), ("a6400_srgb_landscape.arw", false) })
+        {
+            var path = Path.Combine(dir, file);
+            AppConfig.Settings = new AppSettings { DecodeRawData = false };
+            var off = await PreviewChroma(path, reader);
+            AppConfig.Settings = new AppSettings { ColorManagement = true, DecodeRawData = false };
+            var on = await PreviewChroma(path, reader);
+            if (adobe) Assert.IsTrue(on > off * 1.15, $"{file}: chroma {off:F1} off, {on:F1} on");
+            else Assert.AreEqual(off, on, $"{file}: unchanged");
+        }
+    }
+
+    // Mean max-min over a sample of the preview's pixels; channel order doesn't matter to it.
+    private static async Task<double> PreviewChroma(string path, string reader)
+    {
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        using var image = new ImageFile(path);
+        HqDisplayItem item = reader == "wic" ? await WicReader.GetHq(ctrl, image, isRaw: true) : RawlerWrapper.GetHq(ctrl, path)!;
+        try
+        {
+            var px = item.Bitmap.GetPixelBytes();
+            long sum = 0, n = 0;
+            for (int i = 0; i + 3 < px.Length; i += 4 * 97, n++)
+                sum += Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])) - Math.Min(px[i], Math.Min(px[i + 1], px[i + 2]));
+            return sum / (double)n;
+        }
+        finally
+        {
+            item.Release();
+        }
+    }
+
+    [TestMethod]
+    public async Task A_raw_preview_with_a_profile_of_its_own_is_converted_by_it()
+    {
+        const string noRaw = @"C:\no\such.nef"; // the RAW rule then says sRGB
+        using var p3 = new ImageFile(Path.Combine(Dir, "p3-v4.jpg"));
+        var preview = await p3.GetStreamAsync();
+        Assert.IsNotNull(ColorManagement.ForRawPreview(preview, noRaw));
+        Assert.AreEqual(0ul, preview.Position, "the preview is back at the start");
+        using var untagged = new ImageFile(Path.Combine(Dir, "untagged.jpg"));
+        Assert.IsNull(ColorManagement.ForRawPreview(await untagged.GetStreamAsync(), noRaw));
+
+        AppConfig.Settings = new AppSettings();
+        Assert.IsNull(ColorManagement.ForRawPreview(preview, noRaw), "colour management off");
+        Assert.IsNull(ColorManagement.ForRawPreview(noRaw), "colour management off");
+    }
+
     // --- LUT profiles (Windows' engine) and the monitor target ---
 
     [TestMethod]

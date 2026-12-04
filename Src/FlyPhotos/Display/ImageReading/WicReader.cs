@@ -91,7 +91,7 @@ internal static class WicReader
                 if (IsMsRawCodec(decoder))
                     rotation = await GetRotationFromMetaData(decoder.BitmapProperties);
 
-                var canvasBitmap = await WicFrame.LoadAsync(ctrl, preview);
+                var canvasBitmap = await WicFrame.LoadConvertedAsync(ctrl, preview, ColorManagement.ForRawPreview(preview, file.Path));
                 return new StaticHqDisplayItem(canvasBitmap, Origin.Disk, rotation);
             }
             catch (Exception)
