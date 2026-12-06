@@ -1348,4 +1348,13 @@ High Quality Cubic – تحجيم بأعلى جودة للصور.</value>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>الإيقاف المؤقت عند التبديل إلى نافذة أخرى أو تصغير FlyPhotos.</value>
   </data>
+  <data name="ButtonLockZoomToolTip.Content" xml:space="preserve">
+    <value>تثبيت التكبير</value>
+  </data>
+  <data name="ShortcutName_LockZoom" xml:space="preserve">
+    <value>تثبيت التكبير</value>
+  </data>
+  <data name="ShortcutDesc_LockZoom" xml:space="preserve">
+    <value>الاحتفاظ بالتكبير والموضع عند التنقل بين الصور</value>
+  </data>
 </root>

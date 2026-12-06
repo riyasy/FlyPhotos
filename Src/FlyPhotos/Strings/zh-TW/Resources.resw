@@ -1348,4 +1348,13 @@ High Quality Cubic – 適合相片的最高品質縮放。</value>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>切換到其他視窗或將 FlyPhotos 最小化時暫停。</value>
   </data>
+  <data name="ButtonLockZoomToolTip.Content" xml:space="preserve">
+    <value>鎖定縮放</value>
+  </data>
+  <data name="ShortcutName_LockZoom" xml:space="preserve">
+    <value>鎖定縮放</value>
+  </data>
+  <data name="ShortcutDesc_LockZoom" xml:space="preserve">
+    <value>切換相片時保持縮放比例與顯示位置</value>
+  </data>
 </root>

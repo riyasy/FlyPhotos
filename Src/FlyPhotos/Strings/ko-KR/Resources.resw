@@ -1347,4 +1347,13 @@ High Quality Cubic – 사진에 가장 적합한 최고 품질의 크기 조절
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>다른 창으로 전환하거나 FlyPhotos를 최소화하면 일시 중지합니다.</value>
   </data>
+  <data name="ButtonLockZoomToolTip.Content" xml:space="preserve">
+    <value>확대/축소 잠금</value>
+  </data>
+  <data name="ShortcutName_LockZoom" xml:space="preserve">
+    <value>확대/축소 잠금</value>
+  </data>
+  <data name="ShortcutDesc_LockZoom" xml:space="preserve">
+    <value>사진을 전환할 때 확대/축소와 위치를 유지합니다</value>
+  </data>
 </root>

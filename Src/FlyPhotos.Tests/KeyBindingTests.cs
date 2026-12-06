@@ -25,6 +25,7 @@ public sealed class KeyBindingTests
         Assert.AreEqual(CommandId.FirstPhoto, routes[K(VirtualKey.Home)]);
         Assert.AreEqual(CommandId.LastPhoto, routes[K(VirtualKey.End)]);
         Assert.AreEqual(CommandId.ZoomIn, routes[K(VirtualKey.Up)]);
+        Assert.AreEqual(CommandId.LockZoom, routes[K(VirtualKey.Z)]);
         Assert.AreEqual(CommandId.PanRight, routes[K(VirtualKey.Right, ctrl: true)]);
         Assert.AreEqual(CommandId.NextFolder, routes[K(VirtualKey.PageDown, ctrl: true)]);
     }

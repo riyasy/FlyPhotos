@@ -208,7 +208,8 @@ public enum CommandId
     OpenWithApp1, OpenWithApp2, OpenWithApp3, OpenWithApp4, OpenWithPanel,
     MoreActionsMenu,
     NextFolder, PrevFolder,
-    Slideshow, PauseSlideshow
+    Slideshow, PauseSlideshow,
+    LockZoom
 }
 
 /// <summary>
@@ -433,6 +434,7 @@ internal static class ShortcutCatalog
             Row(CommandId.StepZoomOut, "\uE71F", Repeat, K(VirtualKey.PageDown)),
             Row(CommandId.ActualSize, "\uE799", None, K(VirtualKey.A)),
             Row(CommandId.FitToWindow, "\uE9A6", None, K(VirtualKey.F)),
+            Row(CommandId.LockZoom, "\uE72E", None, K(VirtualKey.Z)),
             Row(CommandId.PanUp, "\uE7C2", Repeat, K(VirtualKey.Up, ctrl: true)),
             Row(CommandId.PanDown, "\uE7C2", Repeat, K(VirtualKey.Down, ctrl: true)),
             Row(CommandId.PanLeft, "\uE7C2", Repeat, K(VirtualKey.Left, ctrl: true)),

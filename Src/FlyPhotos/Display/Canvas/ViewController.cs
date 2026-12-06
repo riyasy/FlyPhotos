@@ -92,6 +92,11 @@ internal sealed class ViewController
     /// </summary>
     private PerPhotoViewStore.RestoredView? _remembered;
 
+    private readonly record struct LockedView(float ZoomOverFit, Point CentreOnImage,
+        (double W, double H) OnScreenSize, float Scale, (double W, double H) Canvas);
+
+    private LockedView? _lockedView;
+
     /// <summary>When the shrug started, while it runs.</summary>
     private double? _shrugStartMs;
 
@@ -100,6 +105,17 @@ internal sealed class ViewController
 
     /// <summary>The view started or stopped following the fit.</summary>
     public event Action<bool> FitToScreenStateChanged;
+
+    public bool ZoomLocked
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (!value) _lockedView = null;
+        }
+    }
 
     /// <summary>
     /// A slideshow's view: each new photo opens at its default view, whatever the navigation setting, and the fit goes
@@ -209,7 +225,11 @@ internal sealed class ViewController
         DisplayLevel level = DisplayLevel.Hq)
     {
         var placeholder = level == DisplayLevel.PlaceHolder;
-        if (arrival == ViewArrival.NewPhoto) RememberViewOnScreen(); // while the view still shows the old photo
+        if (arrival == ViewArrival.NewPhoto)
+        {
+            RememberViewOnScreen(); // while the view still shows the old photo
+            UpdateLockedViewOnLeave();
+        }
 
         var perPhoto = ViewRules.ImagePixelsPerPhotoPixel(imageSize, exifRotation, photoSize);
         var exifDelta = exifRotation - _exifRotation;
@@ -313,6 +333,12 @@ internal sealed class ViewController
         _view = _view with { ImageRect = Layout(imageSize) };
         _remembered = null;
 
+        if (ZoomLocked && !SlideshowFit)
+        {
+            ApplyLockedView(imageSize, exifRotation, exifDelta, arrival, level);
+            return;
+        }
+
         switch (NavigationRule)
         {
             case PanZoomBehaviourOnNavigation.RememberPerPhoto:
@@ -391,6 +417,50 @@ internal sealed class ViewController
         ViewRules.SameScale(_view.Scale, ViewRules.DefaultScale(CanvasSize, _view.ImageSize, _exifRotation))
         && ViewRules.NormalizeDegrees(_view.Rotation) == ViewRules.NormalizeDegrees(_exifRotation)
         && ViewRules.IsCentred(_view.Pos, CanvasSize);
+
+    private void ApplyLockedView(Size imageSize, int exifRotation, int exifDelta, ViewArrival arrival, DisplayLevel level)
+    {
+        if (level == DisplayLevel.PlaceHolder)
+        {
+            ShowDefault(exifRotation, openZoom: false);
+            return;
+        }
+        _view = _view with { Rotation = arrival == ViewArrival.NewPhoto ? exifRotation : _view.Rotation + exifDelta };
+        if (_lockedView is not { } locked)
+        {
+            ShowDefault(exifRotation, openZoom: false);
+            return;
+        }
+        var size = ViewRules.OnScreenSize(imageSize, _view.Rotation);
+        var sameTarget = Math.Abs(locked.OnScreenSize.W - size.Width) < 0.5
+                         && Math.Abs(locked.OnScreenSize.H - size.Height) < 0.5
+                         && Math.Abs(locked.Canvas.W - CanvasSize.Width) < 0.5
+                         && Math.Abs(locked.Canvas.H - CanvasSize.Height) < 0.5;
+        PlaceAt(sameTarget ? locked.Scale : FitScale() * locked.ZoomOverFit, locked.CentreOnImage);
+        _fitted = false;
+        _userChangedView = false;
+    }
+
+    private void UpdateLockedViewOnLeave()
+    {
+        if (!ZoomLocked || SlideshowFit || _onPlaceholder) return;
+        StopMotion();
+        if (_fitted || (!_userChangedView && _lockedView == null && IsDefaultView()))
+        {
+            _lockedView = null;
+            return;
+        }
+        if (_lockedView is { } kept && !_userChangedView
+            && Math.Abs(kept.Canvas.W - CanvasSize.Width) < 0.5
+            && Math.Abs(kept.Canvas.H - CanvasSize.Height) < 0.5)
+            return;
+
+        var fit = FitScale();
+        if (fit <= 0) return;
+        _lockedView = new LockedView(_view.Scale / fit, CentreOnImage(),
+            ViewRules.OnScreenSize(_view.ImageSize, _view.Rotation), _view.Scale,
+            (CanvasSize.Width, CanvasSize.Height));
+    }
 
     // ---------------------------------------------------------------- window
 
@@ -481,6 +551,7 @@ internal sealed class ViewController
     /// <summary>Fits the image to the window (upscaling a small one), animated or at once.</summary>
     public void Fit(bool animate)
     {
+        _lockedView = null;
         if (!animate)
         {
             RefitNow();

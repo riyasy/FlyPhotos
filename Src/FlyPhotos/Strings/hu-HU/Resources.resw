@@ -1347,4 +1347,13 @@ High Quality Cubic – A legjobb minőségű méretezés fotókhoz.</value>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>Szüneteltetés, ha másik ablakra vált, vagy minimalizálja a FlyPhotost.</value>
   </data>
+  <data name="ButtonLockZoomToolTip.Content" xml:space="preserve">
+    <value>Nagyítás zárolása</value>
+  </data>
+  <data name="ShortcutName_LockZoom" xml:space="preserve">
+    <value>Nagyítás zárolása</value>
+  </data>
+  <data name="ShortcutDesc_LockZoom" xml:space="preserve">
+    <value>Nagyítás és pozíció megtartása a képek közötti váltáskor</value>
+  </data>
 </root>

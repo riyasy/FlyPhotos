@@ -1348,4 +1348,13 @@ High Quality Cubic – Масштабирование наивысшего ка�
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>Приостанавливать, когда вы переключаетесь на другое окно или сворачиваете FlyPhotos.</value>
   </data>
+  <data name="ButtonLockZoomToolTip.Content" xml:space="preserve">
+    <value>Закрепить масштаб</value>
+  </data>
+  <data name="ShortcutName_LockZoom" xml:space="preserve">
+    <value>Закрепить масштаб</value>
+  </data>
+  <data name="ShortcutDesc_LockZoom" xml:space="preserve">
+    <value>Сохранять масштаб и положение при переключении между фото</value>
+  </data>
 </root>
