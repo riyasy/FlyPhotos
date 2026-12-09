@@ -444,6 +444,18 @@ Einstellungen &gt; Apps &gt; Standard-Apps.</value>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Kamera-RAW decodieren</value>
   </data>
+  <data name="SettingsCardColorManagement.Description" xml:space="preserve">
+    <value>Fotos in den Farben ihres eingebetteten Profils anzeigen (Adobe RGB, Display P3, CMYK).</value>
+  </data>
+  <data name="SettingsCardColorManagement.Header" xml:space="preserve">
+    <value>Farbverwaltung</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Description" xml:space="preserve">
+    <value>Farben an das Profil des Bildschirms statt an sRGB anpassen – für kalibrierte Bildschirme oder solche mit großem Farbraum.</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Header" xml:space="preserve">
+    <value>Bildschirmprofil verwenden</value>
+  </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
     <value>WIC (Windows Imaging Component): Systemcodecs • Rawler: am schnellsten • ImageMagick: beste Kompatibilität</value>
   </data>

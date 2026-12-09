@@ -443,6 +443,18 @@ Válassza ki a FlyPhotos-t, és válassza a Mindig lehetőséget.</value>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Fényképezőgép RAW dekódolása</value>
   </data>
+  <data name="SettingsCardColorManagement.Description" xml:space="preserve">
+    <value>Fényképek megjelenítése a beágyazott profiljuk színeivel (Adobe RGB, Display P3, CMYK).</value>
+  </data>
+  <data name="SettingsCardColorManagement.Header" xml:space="preserve">
+    <value>Színkezelés</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Description" xml:space="preserve">
+    <value>Színek igazítása a monitor profiljához az sRGB helyett, kalibrált vagy széles színterű monitorok esetén.</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Header" xml:space="preserve">
+    <value>Monitorprofil használata</value>
+  </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
     <value>WIC (Windows Imaging Component) : Rendszerkodekek • Rawler : leggyorsabb • ImageMagick : legjobb kompatibilitás</value>
   </data>

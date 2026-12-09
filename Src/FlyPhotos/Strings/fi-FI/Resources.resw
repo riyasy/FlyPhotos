@@ -444,6 +444,18 @@ Asetukset &gt; Sovellukset &gt; Oletussovellukset.</value>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Dekoodaa kameran RAW-tiedostot</value>
   </data>
+  <data name="SettingsCardColorManagement.Description" xml:space="preserve">
+    <value>Näytä kuvat niiden upotetun profiilin väreissä (Adobe RGB, Display P3, CMYK).</value>
+  </data>
+  <data name="SettingsCardColorManagement.Header" xml:space="preserve">
+    <value>Värienhallinta</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Description" xml:space="preserve">
+    <value>Sovita värit näytön profiiliin sRGB:n sijaan kalibroiduilla tai laajan väriavaruuden näytöillä.</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Header" xml:space="preserve">
+    <value>Käytä näytön profiilia</value>
+  </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
     <value>WIC (Windows Imaging Component): järjestelmäkoodekit • Rawler: nopein • ImageMagick: paras yhteensopivuus</value>
   </data>

@@ -441,6 +441,18 @@
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>ക്യാമറ RAW ഡീകോഡ് ചെയ്യുക</value>
   </data>
+  <data name="SettingsCardColorManagement.Description" xml:space="preserve">
+    <value>ഫോട്ടോകൾ അവയിലെ എംബെഡഡ് പ്രൊഫൈലിന്റെ നിറങ്ങളിൽ കാണിക്കുക (Adobe RGB, Display P3, CMYK).</value>
+  </data>
+  <data name="SettingsCardColorManagement.Header" xml:space="preserve">
+    <value>കളർ മാനേജ്മെന്റ്</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Description" xml:space="preserve">
+    <value>sRGB-ക്ക് പകരം മോണിറ്ററിന്റെ പ്രൊഫൈലിനനുസരിച്ച് നിറങ്ങൾ ക്രമീകരിക്കുക, കാലിബ്രേറ്റ് ചെയ്ത അല്ലെങ്കിൽ വൈഡ്-ഗാമട്ട് മോണിറ്ററുകൾക്കായി.</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Header" xml:space="preserve">
+    <value>മോണിറ്റർ പ്രൊഫൈൽ ഉപയോഗിക്കുക</value>
+  </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
     <value>WIC (Windows Imaging Component): സിസ്റ്റം കോഡെക്കുകൾ • Rawler: ഏറ്റവും വേഗം • ImageMagick: മികച്ച അനുയോജ്യത</value>
   </data>

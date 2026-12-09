@@ -444,6 +444,18 @@
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Декодирование RAW</value>
   </data>
+  <data name="SettingsCardColorManagement.Description" xml:space="preserve">
+    <value>Показывать фото в цветах встроенного профиля (Adobe RGB, Display P3, CMYK).</value>
+  </data>
+  <data name="SettingsCardColorManagement.Header" xml:space="preserve">
+    <value>Управление цветом</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Description" xml:space="preserve">
+    <value>Согласовывать цвета с профилем монитора вместо sRGB — для откалиброванных мониторов или моделей с широким цветовым охватом.</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Header" xml:space="preserve">
+    <value>Использовать профиль монитора</value>
+  </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
     <value>WIC (Windows Imaging Component): системные кодеки • Rawler: быстродействие • ImageMagick: лучшая совместимость</value>
   </data>
