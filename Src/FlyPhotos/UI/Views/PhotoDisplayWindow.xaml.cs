@@ -40,11 +40,8 @@ namespace FlyPhotos.UI.Views;
 /// The main viewer window: builds the three display controllers, turns input (keys, mouse, touch, buttons) into
 /// their calls, and shows what they report (file name, zoom, cache status).
 /// <para>
-/// Wiring: <see cref="ThumbNailController"/> (the strip) and <see cref="CanvasController"/> (the photo) each draw on
-/// their own Win2D render thread; <see cref="PhotoDisplayController"/> owns the photo list and navigation, runs
-/// on the UI thread and drives both. The controller is given a <see cref="Display.ImageReading.PhotoDecoder"/> on
-/// the main canvas's device and the UI thread's synchronization context, which it uses to bring background work
-/// back to this thread.
+/// <see cref="PhotoDisplayController"/> drives the photo canvas and thumbnail strip on the UI thread.
+/// Its <see cref="Display.ImageReading.PhotoDecoder"/> uses the main canvas's device.
 /// </para>
 /// <para>
 /// Threading: everything here runs on the UI thread. The controllers raise their events on the UI thread too, except
@@ -164,7 +161,6 @@ public sealed partial class PhotoDisplayWindow
     public PhotoDisplayWindow(string firstPhotoPath, bool extLaunch)
     {
         InitializeComponent();
-        D2dCanvasThumbNail.Height = AppConfig.Settings.ThumbnailSize;
 
         Title = "FlyPhotos";
         Util.SetWindowIcon(this);
@@ -180,9 +176,10 @@ public sealed partial class PhotoDisplayWindow
         // Before the controller starts decoding, so the first HQ image is already converted for this monitor.
         UpdateColorTarget();
 
-        // The strip first (the canvas redraws it), then the canvas, then the controller that drives both. The
-        // controller starts listing the folder on its own startup thread right away.
-        _thumbNailController = new ThumbNailController(D2dCanvasThumbNail);
+        // The strip, then the canvas, then the controller that drives both. The controller starts listing the
+        // folder on its own startup thread right away.
+        _thumbNailController = new ThumbNailController(ThumbnailStrip, ThumbnailVisualHost, ThumbnailSelection,
+            () => D2dCanvas.Device);
         _canvasController = new CanvasController(D2dCanvas);
         _photoController = new PhotoDisplayController(_canvasController, _thumbNailController,
             new Display.ImageReading.PhotoDecoder(D2dCanvas),
@@ -196,7 +193,7 @@ public sealed partial class PhotoDisplayWindow
         _canvasController.OneToOneStateChanged += CanvasController_OnOneToOneStateChanged;
         _canvasController.MultiPageStateChanged += CanvasController_MultiPageStateChanged;
         _canvasController.PageChanged += CanvasController_OnPageChanged;
-        _canvasController.PhotoInstalled += _thumbNailController.RequestThumbnailRedraw;
+        _canvasController.PhotoInstalled += _thumbNailController.OnPhotoInstalled;
         _thumbNailController.ThumbnailClicked += Thumbnail_Clicked;
 
         TxtFileName.Text = Path.GetFileName(firstPhotoPath);
@@ -235,7 +232,7 @@ public sealed partial class PhotoDisplayWindow
         D2dCanvas.ManipulationDelta += D2dCanvas_ManipulationDelta;
         D2dCanvas.Tapped += D2dCanvas_Tapped;
 
-        D2dCanvasThumbNail.PointerWheelChanged += ThumbNail_PointerWheelChanged;
+        ThumbnailStrip.PointerWheelChanged += ThumbNail_PointerWheelChanged;
 
         MainLayout.Loaded += MainLayout_Loaded;
         MainLayout.KeyDown += HandleKeyDown;
@@ -256,7 +253,7 @@ public sealed partial class PhotoDisplayWindow
             () => _photoController.Brake(),
             () => AppConfig.Settings.MouseFwdBackBehavior == MouseFwdBackBehavior.StepZoom,
             () => AppConfig.Settings.SwapMouseFwdBack);
-        _opacityFader = new OpacityFader(new FrameworkElement[] { BorderButtonPanel, D2dCanvasThumbNail, BorderTxtFileName }, MainLayout, BottomPanel, AppConfig.Settings.AutoFade);
+        _opacityFader = new OpacityFader(new FrameworkElement[] { BorderButtonPanel, ThumbnailStrip, BorderTxtFileName }, MainLayout, BottomPanel, AppConfig.Settings.AutoFade);
         _inactivityFader = new InactivityFader(BorderTxtZoom);
         _folderNameFader = new InactivityFader(BorderTxtFolderName, hideDelayMs: 1500);
         _mouseAutoHider = new MouseAutoHider(MainLayout, AppConfig.Settings.AutoHideMouse, TimeSpan.FromSeconds(1));
@@ -424,7 +421,7 @@ public sealed partial class PhotoDisplayWindow
         _canvasController.OneToOneStateChanged -= CanvasController_OnOneToOneStateChanged;
         _canvasController.MultiPageStateChanged -= CanvasController_MultiPageStateChanged;
         _canvasController.PageChanged -= CanvasController_OnPageChanged;
-        _canvasController.PhotoInstalled -= _thumbNailController.RequestThumbnailRedraw;
+        _canvasController.PhotoInstalled -= _thumbNailController.OnPhotoInstalled;
 
         _thumbNailController.ThumbnailClicked -= Thumbnail_Clicked;
 
@@ -438,7 +435,7 @@ public sealed partial class PhotoDisplayWindow
         D2dCanvas.ManipulationDelta -= D2dCanvas_ManipulationDelta;
         D2dCanvas.Tapped -= D2dCanvas_Tapped;
 
-        D2dCanvasThumbNail.PointerWheelChanged -= ThumbNail_PointerWheelChanged;
+        ThumbnailStrip.PointerWheelChanged -= ThumbNail_PointerWheelChanged;
 
         MainLayout.Loaded -= MainLayout_Loaded;
         MainLayout.KeyDown -= HandleKeyDown;
@@ -1113,7 +1110,7 @@ public sealed partial class PhotoDisplayWindow
     // Scrolling over the strip always navigates.
     private async void ThumbNail_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
     {
-        var props = e.GetCurrentPoint(D2dCanvasThumbNail).Properties;
+        var props = e.GetCurrentPoint(ThumbnailStrip).Properties;
         int delta = props.MouseWheelDelta;
         bool isHorizontal = props.IsHorizontalMouseWheel;
         await HandleMouseWheelNavigation(delta, isHorizontal);
@@ -1467,10 +1464,6 @@ public sealed partial class PhotoDisplayWindow
         switch (setting)
         {
             case Setting.ThumbnailSizeSize:
-                D2dCanvasThumbNail.Height = AppConfig.Settings.ThumbnailSize;
-                // CanvasAnimatedControl has no Invalidate(); RefreshThumbnail() flags a rebuild on its loop.
-                _thumbNailController.RefreshThumbnail();
-                break;
             case Setting.ThumbnailSelectionColor:
                 _thumbNailController.RefreshThumbnail();
                 break;

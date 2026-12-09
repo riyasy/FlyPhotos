@@ -55,12 +55,11 @@ public sealed class DisplaySlotsTests
         var hq = Hq();
         var preview = Preview();
         Assert.IsFalse(slots.TryAttachHq(hq));
-        Assert.IsFalse(slots.TryAttachPreview(preview, new Thumbnail([])));
+        Assert.IsFalse(slots.TryAttachPreview(preview));
         Assert.IsTrue(hq.IsFreed);
         Assert.IsTrue(preview.IsFreed);
         Assert.IsNull(slots.Hq);
         Assert.IsNull(slots.Preview);
-        Assert.IsNull(slots.Thumbnail);
     }
 
     [TestMethod]
@@ -70,14 +69,13 @@ public sealed class DisplaySlotsTests
         var hq = Hq();
         var preview = Preview();
         slots.TryAttachHq(hq);
-        slots.TryAttachPreview(preview, new Thumbnail([]));
+        slots.TryAttachPreview(preview);
         Assert.IsTrue(preview.TryAcquire()); // someone still reads it
 
         slots.Retire();
         slots.Retire();
         Assert.IsTrue(hq.IsFreed);
         Assert.IsFalse(preview.IsFreed, "the reader's lease survives the retire");
-        Assert.IsNull(slots.Thumbnail);
         preview.Release();
         Assert.IsTrue(preview.IsFreed);
     }
@@ -88,8 +86,8 @@ public sealed class DisplaySlotsTests
         var slots = new DisplaySlots();
         var first = Preview();
         var second = Preview();
-        slots.TryAttachPreview(first, null);
-        slots.TryAttachPreview(second, null);
+        slots.TryAttachPreview(first);
+        slots.TryAttachPreview(second);
         Assert.IsTrue(first.IsFreed, "the replaced item is not leaked");
         Assert.AreSame(second, slots.Preview);
 
@@ -114,15 +112,18 @@ public sealed class DisplaySlotsTests
     }
 
     [TestMethod]
-    public void A_preview_without_a_thumbnail_keeps_the_old_thumbnail_and_detach_drops_it()
+    public void A_thumbnail_lease_keeps_the_preview_alive_until_drawing_finishes()
     {
         var slots = new DisplaySlots();
-        var thumb = new Thumbnail([1]);
-        slots.TryAttachPreview(Preview(), thumb);
-        slots.TryAttachPreview(Preview(), null);
-        Assert.AreSame(thumb, slots.Thumbnail);
+        var preview = Preview();
+        slots.TryAttachPreview(preview);
+        var leased = slots.AcquireThumbnailPreview();
+        Assert.AreSame(preview, leased);
         slots.DetachPreview()!.Release();
-        Assert.IsNull(slots.Thumbnail);
+        Assert.IsFalse(preview.IsFreed);
+        Assert.IsNull(slots.AcquireThumbnailPreview());
+        leased!.Release();
+        Assert.IsTrue(preview.IsFreed);
     }
 
     [TestMethod]
@@ -137,8 +138,8 @@ public sealed class DisplaySlotsTests
         Assert.IsTrue(undefined.TryAcquire());
 
         var slots = new DisplaySlots();
-        slots.TryAttachPreview(new PreviewDisplayItem(bitmap, Origin.ErrorScreen), null);
-        slots.TryAttachPreview(Preview(), null); // replacing an error preview frees nothing shared
+        slots.TryAttachPreview(new PreviewDisplayItem(bitmap, Origin.ErrorScreen));
+        slots.TryAttachPreview(Preview()); // replacing an error preview frees nothing shared
         Assert.AreEqual(2u, bitmap.SizeInPixels.Width, "the shared bitmap is not disposed");
     }
 
@@ -146,7 +147,7 @@ public sealed class DisplaySlotsTests
     public void The_placeholder_is_not_a_stored_level()
     {
         var slots = new DisplaySlots();
-        slots.TryAttachPreview(Preview(), null);
+        slots.TryAttachPreview(Preview());
         Assert.IsNull(slots.Get(DisplayLevel.PlaceHolder));
         Assert.IsTrue(slots.IsErrorScreen(DisplayLevel.PlaceHolder));
         Assert.IsFalse(slots.IsErrorScreen(DisplayLevel.Preview));
@@ -158,7 +159,7 @@ public sealed class DisplaySlotsTests
     {
         var slots = new DisplaySlots();
         Assert.AreEqual((100.0, 100.0), slots.GetActualSize(), "nothing loaded: a default");
-        slots.TryAttachPreview(new PreviewDisplayItem(TestGpu.Bitmap(), Origin.DiskCache, new ImageMetadata(4000, 3000)), null);
+        slots.TryAttachPreview(new PreviewDisplayItem(TestGpu.Bitmap(), Origin.DiskCache, new ImageMetadata(4000, 3000)));
         Assert.AreEqual((4000.0, 3000.0), slots.GetActualSize(), "the preview's metadata gives the full size");
 
         slots.TryAttachHq(new StaticHqDisplayItem(TestGpu.Bitmap(), Origin.ErrorScreen));
@@ -172,7 +173,7 @@ public sealed class DisplaySlotsTests
         var slots = new DisplaySlots();
         var hq = Hq();
         slots.TryAttachHq(hq);
-        slots.TryAttachPreview(new PreviewDisplayItem(TestGpu.Bitmap(), Origin.DiskCache, new ImageMetadata(10, 20)), null);
+        slots.TryAttachPreview(new PreviewDisplayItem(TestGpu.Bitmap(), Origin.DiskCache, new ImageMetadata(10, 20)));
         hq.Release(); // freed behind the slot's back: the read must not use it
         Assert.AreEqual((10.0, 20.0), slots.GetActualSize());
     }
@@ -182,7 +183,7 @@ public sealed class DisplaySlotsTests
     {
         var slots = new DisplaySlots();
         Assert.IsFalse(slots.IsKnownOversized(16384));
-        slots.TryAttachPreview(new PreviewDisplayItem(TestGpu.Bitmap(), Origin.DiskCache, new ImageMetadata(20000, 100)), null);
+        slots.TryAttachPreview(new PreviewDisplayItem(TestGpu.Bitmap(), Origin.DiskCache, new ImageMetadata(20000, 100)));
         Assert.IsTrue(slots.IsKnownOversized(16384));
         Assert.IsFalse(slots.IsKnownOversized(20000), "exactly the maximum fits");
         var other = new DisplaySlots { KnownOversized = true };

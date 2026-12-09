@@ -101,7 +101,7 @@ internal sealed class CanvasEngine
     public event Action<MultiPagePosition> PageShown;
 
     /// <summary>Another photo's image went up (not an animator replacing its first frame). W2D thread.</summary>
-    public event Action PhotoInstalled;
+    public event Action<Photo> PhotoInstalled;
 
     /// <summary>Takes over freeing display items (<see cref="DisplayItem.FreeSink"/>) until <see cref="Dispose"/>.</summary>
     public CanvasEngine(CanvasAnimatedControl canvas)
@@ -190,7 +190,7 @@ internal sealed class CanvasEngine
         _crossfade?.Start(Stopwatch.GetTimestamp());
         _requestedPageIndex = 0;
         ViewController.Install(c.Photo, c.PhotoPath, c.LayoutSize, c.Rotation, c.Level);
-        PhotoInstalled?.Invoke();
+        PhotoInstalled?.Invoke(c.Photo);
     }
 
     /// <summary>Hands a resize to the view.</summary>

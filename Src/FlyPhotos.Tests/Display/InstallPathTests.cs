@@ -69,7 +69,7 @@ public sealed class InstallPathTests
         /// <summary>The preview loads into the photo's slot; nothing is installed (an HQ may be on screen already).</summary>
         public static void PreviewLoads(Photo p, Kind k) =>
             p.Slots.TryAttachPreview(new PreviewDisplayItem(TestGpu.Bitmap(k.PrevW, k.PrevH), Origin.Disk,
-                new ImageMetadata(k.MetaW, k.MetaH)), null);
+                new ImageMetadata(k.MetaW, k.MetaH)));
 
         public void ShowPreview(Photo p, Kind k)
         {

@@ -78,7 +78,7 @@ internal sealed class Decode(FakeDecoder owner, Photo photo, DecodeKind kind, bo
                     Tcs.SetResult(Kind switch
                     {
                         DecodeKind.Hq => owner.HqFailed(),
-                        DecodeKind.PreviewLight or DecodeKind.PreviewHeavy => ((PreviewDisplayItem, Thumbnail?)?)(owner.PreviewFailed(), null),
+                        DecodeKind.PreviewLight or DecodeKind.PreviewHeavy => owner.PreviewFailed(),
                         _ => null,
                     });
                     return;
@@ -178,10 +178,10 @@ internal sealed class FakeDecoder : IPhotoDecoder
     public async Task<HqDisplayItem?> LoadHq(Photo photo, bool allowLarge, CancellationToken ct) =>
         (HqDisplayItem?)await Begin(photo, DecodeKind.Hq, allowLarge, ct).ConfigureAwait(false);
 
-    public async Task<(PreviewDisplayItem Preview, Thumbnail? Thumbnail)?> LoadPreview(Photo photo, Purpose purpose)
+    public async Task<PreviewDisplayItem?> LoadPreview(Photo photo, Purpose purpose)
     {
         var kind = purpose == Purpose.PreviewHeavy ? DecodeKind.PreviewHeavy : DecodeKind.PreviewLight;
-        return ((PreviewDisplayItem, Thumbnail?)?)await Begin(photo, kind, false, default).ConfigureAwait(false);
+        return (PreviewDisplayItem?)await Begin(photo, kind, false, default).ConfigureAwait(false);
     }
 
     public async Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, int width, int height)
@@ -231,11 +231,11 @@ internal sealed class FakeDecoder : IPhotoDecoder
         {
             case DecodeKind.FirstPreview:
                 var first = Track(Preview(PreviewOrigin), d);
-                d.Photo.Slots.TryAttachPreview(first, new Thumbnail(new byte[4]));
+                d.Photo.Slots.TryAttachPreview(first);
                 return true;
             case DecodeKind.PreviewLight or DecodeKind.PreviewHeavy:
                 var origin = d.Kind == DecodeKind.PreviewHeavy ? Origin.Disk : PreviewOrigin;
-                return ((PreviewDisplayItem, Thumbnail?)?)(Track(Preview(origin), d), new Thumbnail(new byte[4]));
+                return Track(Preview(origin), d);
             case DecodeKind.Hq when reply == Reply.Tiled:
                 var pyramid = TilePyramid.Build(new TileLevel(4, 4), DirectXPixelFormat.B8G8R8A8UIntNormalized);
                 return Track(new TiledHqDisplayItem(TestGpu.Bitmap(), Origin.Disk, pyramid), d);

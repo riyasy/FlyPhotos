@@ -476,12 +476,19 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
-            <win2d:CanvasAnimatedControl
-                x:Name="D2dCanvasThumbNail"
-                Width="Auto"
-                Height="40"
+            <Grid
+                x:Name="ThumbnailStrip"
                 HorizontalAlignment="Stretch"
-                VerticalAlignment="Bottom" />
+                VerticalAlignment="Bottom"
+                Background="Transparent">
+                <Grid x:Name="ThumbnailVisualHost" IsHitTestVisible="False" />
+                <Border
+                    x:Name="ThumbnailSelection"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Top"
+                    IsHitTestVisible="False"
+                    Visibility="Collapsed" />
+            </Grid>
         </StackPanel>
 
         <controls:ExifPanel

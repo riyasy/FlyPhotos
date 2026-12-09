@@ -4,14 +4,14 @@ using System.Threading;
 namespace FlyPhotos.Core.Model;
 
 /// <summary>
-/// The decoded images of one photo — its preview, HQ and thumbnail slots — which the prefetch cache fills and the
+/// The decoded images of one photo — its preview and HQ slots — which the prefetch cache fills and the
 /// canvas reads. Each filled slot holds one lease on its item (see <see cref="DisplayItem"/>); anything else that
 /// uses an item takes its own. Once the photo leaves the list it is retired: its items are released and anything a
 /// load still brings is released instead of stored.
 /// <para>
 /// Threading: written by the prefetch thread (and by the UI thread for the first photo, before the prefetch thread
 /// starts, and by <see cref="Retire"/> when the photo leaves the list). Read from any thread: the UI thread picks what
-/// to show, the thumbnail strip reads <see cref="Thumbnail"/> on its render thread. Writes take <see cref="_lock"/> so
+/// to show and the strip leases the preview. Writes take <see cref="_lock"/> so
 /// a store, a detach and a retire never interleave; reads take no lock and may see an item that is released the
 /// moment after, which is why a reader leases the item (<see cref="DisplayItem.TryAcquire"/>) before using it.
 /// </para>
@@ -22,9 +22,7 @@ internal sealed class DisplaySlots
     // Each non-null item carries one lease owned by the slot, ended when the item is detached, replaced or retired.
     private volatile HqDisplayItem? _hq;
     private volatile PreviewDisplayItem? _preview;
-    // Device-independent pixels, no lease: the strip's GPU copy is its own (see Thumbnail).
-    private volatile Thumbnail? _thumbnail;
-    // Guards every write to the three slots and _retired.
+    // Guards every write to the slots and _retired.
     private readonly Lock _lock = new();
     // Set once by Retire, under _lock: from then on nothing is stored, and whatever arrives is released.
     private bool _retired;
@@ -33,8 +31,15 @@ internal sealed class DisplaySlots
     public HqDisplayItem? Hq => _hq;
     /// <summary>The fast, smaller image shown until the HQ is ready, or null. Lease it to use it, as <see cref="Hq"/>.</summary>
     public PreviewDisplayItem? Preview => _preview;
-    /// <summary>The thumbnail strip's pixels, made from the preview; dropped with it.</summary>
-    public Thumbnail? Thumbnail => _thumbnail;
+    /// <summary>Leases a drawable preview for the strip. The caller releases it after drawing; null shows a placeholder.</summary>
+    public PreviewDisplayItem? AcquireThumbnailPreview()
+    {
+        var preview = _preview;
+        if (preview == null || preview.IsErrorOrUndefined() || !preview.TryAcquire()) return null;
+        if (preview.Bitmap != null) return preview;
+        preview.Release();
+        return null;
+    }
 
     /// <summary>
     /// An earlier HQ load found the image larger than the GPU's maximum bitmap size. Set by the HQ decode (thread
@@ -68,8 +73,8 @@ internal sealed class DisplaySlots
         return stored;
     }
 
-    /// <summary>Stores a loaded preview and its thumbnail (if any), as <see cref="TryAttachHq"/>.</summary>
-    public bool TryAttachPreview(PreviewDisplayItem preview, Thumbnail? thumbnail)
+    /// <summary>Stores a loaded preview, as <see cref="TryAttachHq"/>.</summary>
+    public bool TryAttachPreview(PreviewDisplayItem preview)
     {
         PreviewDisplayItem? replaced = null;
         bool stored;
@@ -79,7 +84,6 @@ internal sealed class DisplaySlots
             if (stored)
             {
                 (replaced, _preview) = (_preview, preview);
-                if (thumbnail != null) _thumbnail = thumbnail;
             }
         }
         (stored ? replaced : preview)?.Release();
@@ -100,14 +104,13 @@ internal sealed class DisplaySlots
         }
     }
 
-    /// <summary>Same as <see cref="DetachHq"/> for the preview; the thumbnail goes with it.</summary>
+    /// <summary>Same as <see cref="DetachHq"/> for the preview.</summary>
     public PreviewDisplayItem? DetachPreview()
     {
         lock (_lock)
         {
             var preview = _preview;
             _preview = null;
-            _thumbnail = null; // its GPU copy is released by ThumbNailController on the W2D thread
             return preview;
         }
     }
@@ -127,7 +130,6 @@ internal sealed class DisplaySlots
             _retired = true;
             (hq, _hq) = (_hq, null);
             (preview, _preview) = (_preview, null);
-            _thumbnail = null;
         }
         hq?.Release();
         preview?.Release();

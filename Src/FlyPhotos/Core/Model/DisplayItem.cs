@@ -200,13 +200,3 @@ internal sealed partial class MultiPageHqDisplayItem(CanvasBitmap firstFrame, Or
     /// <summary>How many pages the image has.</summary>
     public int PageCount => PageOrder.Length;
 }
-
-/// <summary>
-/// Device-independent thumbnail pixels. The GPU copy is owned by ThumbNailController on its W2D
-/// thread, so dropping a Thumbnail from any thread never races a bitmap that is being drawn.
-/// </summary>
-internal sealed partial class Thumbnail(byte[] pixels)
-{
-    /// <summary>BGRA pixels of a square Constants.ThumbnailPixelBufferSize image.</summary>
-    public byte[] Pixels { get; } = pixels;
-}

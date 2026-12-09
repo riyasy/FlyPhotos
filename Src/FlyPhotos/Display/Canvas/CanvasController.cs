@@ -47,7 +47,7 @@ internal sealed class CanvasController : ICanvasController
     public event Action PageChanged;
 
     /// <summary>Another photo's image went up (the thumbnail strip redraws on it).</summary>
-    public event Action PhotoInstalled;
+    public event Action<Photo> PhotoInstalled;
 
     /// <summary>The Win2D control the canvas draws into; its Update and Draw run on the W2D thread.</summary>
     private readonly CanvasAnimatedControl _canvas;
@@ -98,7 +98,7 @@ internal sealed class CanvasController : ICanvasController
         view.OneToOneStateChanged += oneToOne => OnUi(() => OneToOneStateChanged?.Invoke(oneToOne));
         view.ZoomChanged += QueueZoomPercent;
         _engine.PageShown += page => OnUi(() => ShowPage(page));
-        _engine.PhotoInstalled += () => OnUi(() => PhotoInstalled?.Invoke());
+        _engine.PhotoInstalled += photo => OnUi(() => PhotoInstalled?.Invoke(photo));
 
         _canvas.CreateResources += Canvas_CreateResources;
         _canvas.Update += Canvas_Update;

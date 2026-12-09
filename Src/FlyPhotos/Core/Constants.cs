@@ -78,19 +78,10 @@ internal static class Constants
     public const int CrossfadeMaxWaitMs = 1000;
         
     // Thumbnail Related
-    public const int ThumbnailPixelBufferSize = 128; // intermediate square pixel buffer stored on Photo
+    public const int ThumbnailSurfaceSize = 128; // side of a tile surface, in pixels
     public const int ThumbnailPadding = 2;
     public const float ThumbnailSelectionBorderThickness = 3.0f;
     public const float ThumbnailCornerRadius = 4.0f;
-
-    // Extra thumbnail boxes rendered beyond each visible edge so the sliding strip never exposes a
-    // transparent gap. The slide offset is clamped to this many boxes, so a fast held-key navigation
-    // can lag at most this far before the strip catches up — always covered by these rendered boxes.
-    public const int ThumbnailSlideMarginBoxes = 3;
-
-    // Edge bounce when navigating past the first/last photo: an initial strip velocity, in box-widths per
-    // second, fed into the slide spring. With the current stiffness/damping the peak is ~1/4 of a box.
-    public const float ThumbnailEdgeBounceBoxesPerSec = 15f;
 
     // Others
     public const int CheckerSize = 10;

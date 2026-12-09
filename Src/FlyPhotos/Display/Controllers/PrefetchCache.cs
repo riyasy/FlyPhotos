@@ -124,7 +124,6 @@ internal sealed class PrefetchCache : IDisposable
         // The result, written by the decode before it hands the job back. The hand-off (TryReturn's interlocked
         // exchange, then the inbox) publishes these to whichever thread reads them next.
         public PreviewDisplayItem? Preview; // a preview load's image (holds the creator's lease)
-        public Thumbnail? Thumbnail;        // the strip's pixels made from that preview
         public HqDisplayItem? Hq;           // an HQ load's image (holds the creator's lease)
         public bool Failed;                 // the decode threw
 
@@ -412,8 +411,7 @@ internal sealed class PrefetchCache : IDisposable
             {
                 case LoadKind.PreviewLight or LoadKind.PreviewHeavy:
                     var purpose = spec.Kind == LoadKind.PreviewHeavy ? Purpose.PreviewHeavy : Purpose.PreviewLight;
-                    if (await _decoder.LoadPreview(photo, purpose).ConfigureAwait(false) is { } loaded)
-                        (job.Preview, job.Thumbnail) = loaded;
+                    job.Preview = await _decoder.LoadPreview(photo, purpose).ConfigureAwait(false);
                     break;
                 case LoadKind.Hq:
                     job.Hq = await _decoder.LoadHq(photo, spec.AllowLarge, job.Cts.Token).ConfigureAwait(false);
@@ -496,7 +494,7 @@ internal sealed class PrefetchCache : IDisposable
             preview.Release();
             return;
         }
-        if (!slots.TryAttachPreview(preview, job.Thumbnail)) return; // retired: released by TryAttachPreview
+        if (!slots.TryAttachPreview(preview)) return; // retired: released by TryAttachPreview
         _loaded.Add(key);
         if (preview.Origin == Origin.Disk) _needsDiskWrite.Add(key);
         Loaded?.Invoke(key);

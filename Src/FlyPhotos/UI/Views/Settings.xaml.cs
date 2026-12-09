@@ -552,7 +552,7 @@ internal sealed partial class Settings
 
     private async void ButtonThumbnailAnimation_OnToggled(object sender, RoutedEventArgs e)
     {
-        // Read live in ThumbNailController.BeginSlide, so persisting is enough — no SettingChanged needed.
+        // Read live by ThumbNailController on each refresh, so persisting is enough — no SettingChanged needed.
         AppConfig.Settings.EnableThumbnailAnimation = ButtonThumbnailAnimation.IsOn;
         await AppConfig.SaveAsync();
     }

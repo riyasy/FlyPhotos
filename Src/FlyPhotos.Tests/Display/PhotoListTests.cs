@@ -35,6 +35,22 @@ public sealed class PhotoListTests
     }
 
     [TestMethod]
+    public void The_strip_finds_the_installed_photo_while_navigation_is_ahead()
+    {
+        var list = new PhotoList();
+        list.Initialize(new[] { @"c:\f\a.jpg", @"c:\f\b.jpg" });
+        var installed = list[list.Keys[0]];
+        var requested = new NavState(list.Keys, 1);
+
+        Assert.AreEqual(0, requested.FindPhotoPosition(installed, list.GetPhoto));
+        Assert.AreEqual(1, requested.FindPhotoPosition(list[list.Keys[1]], list.GetPhoto));
+
+        list.ApplyChanges(Removing(installed.FilePath), keepKey: list.Keys[1]);
+        var afterRemoval = new NavState(list.Keys, 0);
+        Assert.AreEqual(-1, afterRemoval.FindPhotoPosition(installed, list.GetPhoto));
+    }
+
+    [TestMethod]
     public void Keys_are_never_reused_after_removals()
     {
         var list = new PhotoList();

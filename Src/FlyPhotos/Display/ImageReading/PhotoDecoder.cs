@@ -1,13 +1,11 @@
 #nullable enable
 using System;
-using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using FlyPhotos.Core;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Services;
 using Microsoft.Graphics.Canvas;
-using Windows.Foundation;
 
 namespace FlyPhotos.Display.ImageReading;
 
@@ -35,10 +33,10 @@ internal interface IPhotoDecoder
     Task<HqDisplayItem?> LoadHq(Photo photo, bool allowLarge, CancellationToken ct);
 
     /// <summary>
-    /// The preview and its thumbnail. Null when the light pass found nothing and the preview needs a full-image decode
+    /// The preview. Null when the light pass found nothing and the preview needs a full-image decode
     /// (<see cref="Purpose.PreviewHeavy"/>).
     /// </summary>
-    Task<(PreviewDisplayItem Preview, Thumbnail? Thumbnail)?> LoadPreview(Photo photo, Purpose purpose);
+    Task<PreviewDisplayItem?> LoadPreview(Photo photo, Purpose purpose);
 
     /// <summary>Writes a preview to the disk cache under its own lease (it may be released meanwhile).</summary>
     Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, int width, int height);
@@ -80,7 +78,7 @@ internal sealed class PhotoDecoder : IPhotoDecoder
         switch (first)
         {
             case PreviewDisplayItem preview:
-                photo.Slots.TryAttachPreview(preview, MakeThumbnail(preview));
+                photo.Slots.TryAttachPreview(preview);
                 return true;
             case HqDisplayItem hq:
                 photo.Slots.TryAttachHq(hq);
@@ -100,15 +98,8 @@ internal sealed class PhotoDecoder : IPhotoDecoder
         return hq;
     });
 
-    // Thread pool. An error preview gets no thumbnail: the strip shows its loading indicator for it.
-    public Task<(PreviewDisplayItem Preview, Thumbnail? Thumbnail)?> LoadPreview(Photo photo, Purpose purpose) =>
-        Task.Run<(PreviewDisplayItem, Thumbnail?)?>(async () =>
-        {
-            var preview = await ImageReader.GetPreview(_device, photo.FilePath, purpose);
-            if (preview == null) return null;
-            var thumbnail = preview.IsErrorOrUndefined() ? null : MakeThumbnail(preview);
-            return (preview, thumbnail);
-        });
+    public Task<PreviewDisplayItem?> LoadPreview(Photo photo, Purpose purpose) =>
+        Task.Run(() => ImageReader.GetPreview(_device, photo.FilePath, purpose));
 
     public Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, int width, int height) =>
         Task.Run(() => PutInDiskCache(path, preview, width, height));
@@ -139,38 +130,5 @@ internal sealed class PhotoDecoder : IPhotoDecoder
         if (!preview.TryAcquire()) return; // already released
         try { await DiskCacherWithSqlite.Instance.PutInCache(path, preview.Bitmap, width, height, preview.Rotation); }
         finally { preview.Release(); }
-    }
-
-    /// <summary>A square, centre-cropped thumbnail of <paramref name="preview"/>; null if it can't be made.</summary>
-    private Thumbnail? MakeThumbnail(PreviewDisplayItem preview)
-    {
-        if (preview.Bitmap == null) return null;
-        try
-        {
-            var src = preview.Bitmap;
-            float srcW = src.SizeInPixels.Width;
-            float srcH = src.SizeInPixels.Height;
-            float cropSize = Math.Min(srcW, srcH);
-            int size = Constants.ThumbnailPixelBufferSize;
-            using var rt = new CanvasRenderTarget(_device, size, size, 96);
-            using (var ds = rt.CreateDrawingSession())
-            {
-                if (preview.Rotation != 0)
-                {
-                    var center = new Vector2(size / 2f, size / 2f);
-                    ds.Transform = Matrix3x2.CreateRotation(
-                        (float)(preview.Rotation * Math.PI / 180.0), center);
-                }
-                ds.DrawImage(src,
-                    new Rect(0, 0, size, size),
-                    new Rect((srcW - cropSize) / 2, (srcH - cropSize) / 2, cropSize, cropSize),
-                    1f, CanvasImageInterpolation.MultiSampleLinear);
-            }
-            return new Thumbnail(rt.GetPixelBytes());
-        }
-        catch
-        {
-            return null;
-        }
     }
 }

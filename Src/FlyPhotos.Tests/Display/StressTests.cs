@@ -184,7 +184,7 @@ public sealed class StressTests
                     for (int i = Math.Max(0, nav.Position - 10); i < Math.Min(nav.Keys.Count, nav.Position + 10); i++)
                     {
                         var photo = h.Strip.GetPhoto!(nav.Keys[i]);
-                        _ = photo?.Slots.Thumbnail;
+                        photo?.Slots.AcquireThumbnailPreview()?.Release();
                         _ = photo?.Slots.GetActualSize();
                     }
                 }

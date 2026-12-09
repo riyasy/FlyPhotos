@@ -35,10 +35,10 @@ internal interface ICanvasController : IDisposable
 /// <summary>The thumbnail strip, as <see cref="PhotoDisplayController"/> drives it.</summary>
 internal interface IThumbnailController : IDisposable
 {
-    /// <summary>Rebuilds the whole strip (on its render thread): the list or position changed. Any thread.</summary>
+    /// <summary>Refreshes the strip: the list or position changed. Any thread.</summary>
     void RequestThumbnailRedraw();
 
-    /// <summary>A thumbnail became available for <paramref name="key"/>; redraws only if it is in view. Any thread.</summary>
+    /// <summary>A preview became available for <paramref name="key"/>; refreshes only if it is in reach. Any thread.</summary>
     void RedrawThumbNailsIfNeeded(int key);
 
     /// <summary>Where the strip reads photos and the viewer's position from. Both are lock-free and read on any thread.</summary>

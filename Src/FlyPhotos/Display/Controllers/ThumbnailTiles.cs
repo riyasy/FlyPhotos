@@ -1,0 +1,242 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using FlyPhotos.Core;
+using FlyPhotos.Core.Model;
+using FlyPhotos.Display.ImageReading;
+using FlyPhotos.Display.State;
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Brushes;
+using Microsoft.Graphics.Canvas.UI.Composition;
+using Microsoft.Graphics.DirectX;
+using Microsoft.UI;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Dispatching;
+using Rect = Windows.Foundation.Rect;
+
+namespace FlyPhotos.Display.Controllers;
+
+/// <summary>
+/// The strip's tiles: one pooled composition surface per photo in reach, drawn from its preview on the photo
+/// canvas's device. UI thread only.
+/// </summary>
+internal sealed class ThumbnailTiles : IDisposable
+{
+    /// <summary>The device the tiles were drawn on was lost; everything is released. Raised on the UI thread.</summary>
+    public event Action? DeviceLost;
+
+    /// <summary>The tiles, laid out relative to the origin photo; the caller moves this visual.</summary>
+    public ContainerVisual Visual { get; }
+
+    // Lets the photo show through the strip.
+    private const float RowOpacity = 0.8f;
+    // In surface pixels; drawn once per device, so not scaled to the tile size like the previews.
+    private const float PlaceholderCornerRadius = 10;
+
+    private readonly Compositor _compositor;
+    private readonly DispatcherQueue _dispatcher;
+    // Keyed by row position so existing visuals can stay in place as the visible range moves.
+    private readonly Dictionary<int, Tile> _tiles = new();
+    private readonly Stack<Tile> _spare = new();
+    private readonly List<int> _outOfReach = new();
+    private CanvasDevice? _device;
+    private CompositionGraphicsDevice? _graphics;
+    private CompositionDrawingSurface? _placeholder;
+    private CanvasImageBrush? _brush;
+
+    public ThumbnailTiles(Compositor compositor, DispatcherQueue dispatcher)
+    {
+        _compositor = compositor;
+        _dispatcher = dispatcher;
+        Visual = compositor.CreateContainerVisual();
+        Visual.Opacity = RowOpacity;
+    }
+
+    /// <summary>
+    /// Populates the range around <paramref name="nav"/>, placing <paramref name="origin"/> at <paramref name="centreLeft"/>.
+    /// Existing tile offsets stay fixed unless <paramref name="relayout"/> is set, so the caller can slide the row as one.
+    /// </summary>
+    public void Update(CanvasDevice device, NavState nav, Func<int, Photo?> getPhoto, int origin, int boxSize,
+        float centreLeft, int reach, bool relayout)
+    {
+        try { UpdateTiles(device, nav, getPhoto, origin, boxSize, centreLeft, reach, relayout); }
+        catch (Exception ex) when (device.IsDeviceLost(ex.HResult)) { device.RaiseDeviceLost(); }
+    }
+
+    private void UpdateTiles(CanvasDevice device, NavState nav, Func<int, Photo?> getPhoto, int origin, int boxSize,
+        float centreLeft, int reach, bool relayout)
+    {
+        EnsureGraphics(device);
+        var (first, last) = KeyWindow.Range(nav.Keys.Count, nav.Position, reach);
+
+        foreach (int position in _tiles.Keys)
+            if (position < first || position > last)
+                _outOfReach.Add(position);
+        foreach (int position in _outOfReach)
+        {
+            var tile = _tiles[position];
+            _tiles.Remove(position);
+            tile.Visual.IsVisible = false;
+            tile.Preview = null;
+            _spare.Push(tile);
+        }
+        _outOfReach.Clear();
+
+        float tileSize = boxSize - 2 * Constants.ThumbnailPadding;
+        for (int position = first; position <= last; position++)
+        {
+            bool isNew = !_tiles.TryGetValue(position, out var tile);
+            if (isNew)
+            {
+                if (!_spare.TryPop(out tile))
+                {
+                    tile = new Tile(_compositor, CreateSurface());
+                    Visual.Children.InsertAtTop(tile.Visual);
+                }
+                _tiles.Add(position, tile);
+            }
+
+            if (isNew || relayout)
+            {
+                tile!.Visual.Size = new Vector2(tileSize);
+                tile.Visual.Offset = new Vector3(centreLeft + (position - origin) * boxSize, Constants.ThumbnailPadding, 0);
+            }
+
+            var photo = getPhoto(nav.Keys[position]);
+            var candidate = photo?.Slots.Preview;
+            if (!isNew && ReferenceEquals(tile!.Preview, candidate)) continue;
+
+            var preview = photo?.Slots.AcquireThumbnailPreview();
+            try
+            {
+                bool canDraw = preview != null && ReferenceEquals(preview.Bitmap.Device, _device);
+                if (canDraw) Draw(tile!.Surface, preview!, tileSize);
+                tile!.Brush.Surface = canDraw ? tile.Surface : _placeholder;
+                tile.Preview = preview ?? candidate;
+            }
+            finally { preview?.Release(); }
+            if (isNew) tile.Visual.IsVisible = true;
+        }
+
+        int capacity = 2 * reach + 1;
+        while (_tiles.Count + _spare.Count > capacity)
+        {
+            var tile = _spare.Pop();
+            Visual.Children.Remove(tile.Visual);
+            tile.Dispose();
+        }
+    }
+
+    /// <summary>Shows loading tiles until redraw because rounded corners are baked into each surface at the tile size.</summary>
+    public void Invalidate()
+    {
+        foreach (var tile in _tiles.Values)
+        {
+            tile.Preview = null;
+            tile.Brush.Surface = _placeholder;
+        }
+    }
+
+    /// <summary>Drops every tile and the graphics device; the next <see cref="Update"/> starts over.</summary>
+    public void Release()
+    {
+        Visual.Children.RemoveAll();
+        foreach (var tile in _tiles.Values) tile.Dispose();
+        foreach (var tile in _spare) tile.Dispose();
+        _tiles.Clear();
+        _spare.Clear();
+        _placeholder?.Dispose();
+        _placeholder = null;
+        _brush?.Dispose();
+        _brush = null;
+        _graphics?.Dispose();
+        _graphics = null;
+        if (_device != null)
+        {
+            _device.DeviceLost -= OnDeviceLost;
+            _device = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        Release();
+        Visual.Dispose();
+    }
+
+    private void EnsureGraphics(CanvasDevice device)
+    {
+        if (ReferenceEquals(device, _device) && _graphics != null) return;
+        Release();
+
+        _device = device;
+        device.DeviceLost += OnDeviceLost;
+        _graphics = CanvasComposition.CreateCompositionGraphicsDevice(_compositor, device);
+        _brush = new CanvasImageBrush(device) { Interpolation = CanvasImageInterpolation.MultiSampleLinear };
+        _placeholder = CreateSurface();
+        float size = Constants.ThumbnailSurfaceSize;
+        var rect = new Rect(0, 0, size, size);
+        using var ds = CanvasComposition.CreateDrawingSession(_placeholder, rect, 96);
+        ds.Clear(Colors.Transparent);
+        var loading = ImageReader.GetLoadingIndicator().Bitmap;
+        if (loading != null && ReferenceEquals(loading.Device, device))
+            ThumbnailDrawing.Draw(ds, _brush, loading, rect, PlaceholderCornerRadius, 0);
+    }
+
+    private CompositionDrawingSurface CreateSurface()
+    {
+        int size = Constants.ThumbnailSurfaceSize;
+        return _graphics!.CreateDrawingSurface(new Windows.Foundation.Size(size, size),
+            DirectXPixelFormat.B8G8R8A8UIntNormalized, DirectXAlphaMode.Premultiplied);
+    }
+
+    private void Draw(CompositionDrawingSurface surface, PreviewDisplayItem preview, float tileSize)
+    {
+        int size = Constants.ThumbnailSurfaceSize;
+        var bounds = new Rect(0, 0, size, size);
+        using (var ds = CanvasComposition.CreateDrawingSession(surface, bounds, 96))
+        {
+            ds.Clear(Colors.Transparent);
+            // Scale the radius into surface pixels so it matches the selection border when displayed.
+            float radius = Constants.ThumbnailCornerRadius * size / tileSize;
+            ThumbnailDrawing.Draw(ds, _brush!, preview.Bitmap, bounds, radius, preview.Rotation);
+        }
+        // The brush outlives the lease; holding the bitmap would keep an evicted preview on the GPU.
+        _brush!.Image = null;
+    }
+
+    private void OnDeviceLost(CanvasDevice sender, object args) => _dispatcher.TryEnqueue(() =>
+    {
+        // A queued notification from an old device must leave its replacement intact.
+        if (!ReferenceEquals(sender, _device)) return;
+        Release();
+        DeviceLost?.Invoke();
+    });
+
+    private sealed class Tile : IDisposable
+    {
+        public CompositionDrawingSurface Surface { get; }
+        public CompositionSurfaceBrush Brush { get; }
+        public SpriteVisual Visual { get; }
+        // Identity for redraw checks. Sampling the bitmap requires a fresh lease from the photo's slots.
+        public PreviewDisplayItem? Preview { get; set; }
+
+        public Tile(Compositor compositor, CompositionDrawingSurface surface)
+        {
+            Surface = surface;
+            Brush = compositor.CreateSurfaceBrush();
+            Brush.Stretch = CompositionStretch.Fill;
+            Visual = compositor.CreateSpriteVisual();
+            Visual.Brush = Brush;
+            Visual.IsVisible = false;
+        }
+
+        public void Dispose()
+        {
+            Visual.Dispose();
+            Brush.Dispose();
+            Surface.Dispose();
+        }
+    }
+}

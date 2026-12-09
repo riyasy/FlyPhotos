@@ -1,9 +1,11 @@
-using FlyPhotos.Core;
 using FlyPhotos.Core.Model;
+using FlyPhotos.Display.Controllers;
 using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Tests.Display.Harness;
 using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Brushes;
+using Windows.Foundation;
 using Windows.Graphics.Imaging;
 
 namespace FlyPhotos.Tests.Display;
@@ -76,12 +78,12 @@ public sealed class PhotoDecoderTests
     }
 
     [TestMethod]
-    public async Task A_cached_preview_opens_first_with_its_thumbnail_and_the_real_size()
+    public async Task A_cached_preview_opens_first_with_the_real_size()
     {
         var path = await Png("cached.png", 300, 100);
         var loaded = await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview);
         Assert.IsNotNull(loaded);
-        var preview = loaded.Value.Preview;
+        var preview = loaded;
         await _decoder.PutPreviewInDiskCache(path, preview, 300, 100);
         preview.Release();
 
@@ -89,7 +91,6 @@ public sealed class PhotoDecoderTests
         Assert.IsTrue(await _decoder.LoadFirstPreview(photo), "a preview on screen, the HQ still to load");
         Assert.AreEqual(Origin.DiskCache, photo.Slots.Preview!.Origin);
         Assert.AreEqual(new ImageMetadata(300, 100), photo.Slots.Preview.Metadata);
-        Assert.IsNotNull(photo.Slots.Thumbnail);
         Assert.IsNull(photo.Slots.Hq);
     }
 
@@ -97,7 +98,7 @@ public sealed class PhotoDecoderTests
     public async Task A_preview_released_before_its_disk_cache_write_is_not_written()
     {
         var path = await Png("released.png", 300, 100);
-        var preview = (await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview))!.Value.Preview;
+        var preview = (await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview))!;
         preview.Release();
         Assert.IsTrue(preview.IsFreed);
 
@@ -112,17 +113,19 @@ public sealed class PhotoDecoderTests
         // Thirds: red, green, blue. The centre square of a 300 x 100 image is the green third.
         var path = await Png("thirds.png", 300, 100, x => x < 100 ? ((byte)255, (byte)0, (byte)0)
             : x < 200 ? ((byte)0, (byte)255, (byte)0) : ((byte)0, (byte)0, (byte)255));
-        var (preview, thumbnail) = (await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview))!.Value;
-        preview.Release();
-
-        int size = Constants.ThumbnailPixelBufferSize;
-        Assert.AreEqual(size * size * 4, thumbnail!.Pixels.Length);
-        foreach (var (x, y) in new[] { (4, size / 2), (size / 2, size / 2), (size - 5, size / 2) })
+        var preview = (await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview))!;
+        try
         {
-            int i = (y * size + x) * 4; // BGRA
-            var (b, g, r) = (thumbnail.Pixels[i], thumbnail.Pixels[i + 1], thumbnail.Pixels[i + 2]);
-            Assert.IsTrue(g > 200 && r < 60 && b < 60, $"({x},{y}) is green: r{r} g{g} b{b}");
+            using var target = new CanvasRenderTarget(Ctrl, 40, 40);
+            using var brush = new CanvasImageBrush(Ctrl);
+            using (var session = target.CreateDrawingSession())
+                ThumbnailDrawing.Draw(session, brush, preview.Bitmap,
+                    new Rect(0, 0, 40, 40), 0, preview.Rotation);
+
+            foreach (var pixel in target.GetPixelColors(4, 20, 32, 1))
+                Assert.IsTrue(pixel.G > 200 && pixel.R < 60 && pixel.B < 60);
         }
+        finally { preview.Release(); }
     }
 
     [TestMethod]

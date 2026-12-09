@@ -7,7 +7,7 @@ namespace FlyPhotos.Infra.Utils;
 
 internal static class DpiExtensions
 {
-    // ── CanvasControl overloads (unchanged, still used by D2dCanvasThumbNail) ──────────────────
+    // CanvasControl overloads
 
     public static Size GetSize(this CanvasControl canvasControl)
     {
