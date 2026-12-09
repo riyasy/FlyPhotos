@@ -6,6 +6,7 @@ using Windows.Storage.Streams;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.Canvas;
 using FlyPhotos.Display.ImageReading;
+using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Infra.Interop;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.UI.Xaml;
@@ -33,6 +34,7 @@ internal partial class MultiPageRenderer : IRenderer, IMultiPage
     private readonly int[] _pageOrder;
 
     // One decoder for all pages, opened at once in the background, reading the item's bytes without a copy.
+    private readonly byte[] _fileBytes;
     private readonly ClosableStream.Opened _fileStream;
     private readonly Task<BitmapDecoder> _decoderTask;
 
@@ -43,6 +45,7 @@ internal partial class MultiPageRenderer : IRenderer, IMultiPage
         _firstPage = _currentBitmap = firstPage;
         _invalidate = invalidate;
         _pageOrder = pageOrder;
+        _fileBytes = fileBytes;
         _fileStream = ClosableStream.Open(fileBytes);
         _decoderTask = BitmapDecoder.CreateAsync(_fileStream.Stream).AsTask();
     }
@@ -74,10 +77,13 @@ internal partial class MultiPageRenderer : IRenderer, IMultiPage
             if (pageIndex == 0) return Show(_firstPage, 0, loadId);
 
             var decoder = await _decoderTask;
-            var frame = await decoder.GetFrameAsync((uint)_pageOrder[pageIndex]);
+            uint frameIndex = (uint)_pageOrder[pageIndex];
+            var frame = await decoder.GetFrameAsync(frameIndex);
             // Each page decodes as its page 1 did: a TIFF's like TiffReader's, an icon's like IcoReader's.
-            using var softwareBitmap = decoder.DecoderInformation.CodecId == BitmapDecoder.TiffDecoderId
-                ? await WicFrame.DecodeAsync(frame)
+            bool tiff = decoder.DecoderInformation.CodecId == BitmapDecoder.TiffDecoderId;
+            var color = tiff ? PageColor(frameIndex) : ColorManagement.FromSrgb;
+            using var softwareBitmap = tiff || color != null
+                ? await WicFrame.DecodeAsync(frame, color)
                 : await frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
                     new BitmapTransform(), ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
             if (_isDisposed || loadId != _latestPageLoadId) return null;
@@ -90,6 +96,14 @@ internal partial class MultiPageRenderer : IRenderer, IMultiPage
             Logger.Error(ex, "MultiPageRenderer - LoadPageAsync failed");
             return null;
         }
+    }
+
+    // Its own stream over the bytes: page loads may overlap, and two readers of one stream would fight over its position.
+    private ColorTransform PageColor(uint frameIndex)
+    {
+        if (!AppConfig.Settings.ColorManagement) return null;
+        using var profile = ClosableStream.Open(_fileBytes);
+        return ColorManagement.For(profile.Stream, frameIndex);
     }
 
     // Swaps in a page's bitmap unless superseded or disposed meanwhile (checked under the lock, against Draw).

@@ -26,6 +26,12 @@ internal static partial class NativeAvifBridge
     [return: MarshalAs(UnmanagedType.I1)]
     public static partial bool IsAvifAnimated(IntPtr handle);
 
+    /// <summary>Whether the frames carry alpha.</summary>
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static partial bool AvifHasAlpha(IntPtr handle);
+
     /// <summary>Gets the pixel width of the canvas for the animation sequence.</summary>
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

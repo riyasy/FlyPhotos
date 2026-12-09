@@ -3,6 +3,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using Microsoft.Graphics.Canvas;
+using Windows.Foundation;
 using Windows.Graphics.DirectX;
 using Windows.Storage.Streams;
 using WinRT;
@@ -17,6 +18,7 @@ internal static unsafe partial class PixelUpload
 {
     private static readonly StrategyBasedComWrappers Wrappers = new();
     private static readonly Guid IID_IBuffer = new("905A0FE0-BC53-11DF-8C49-001E4FC686DA");
+    private static readonly Guid IID_IMemoryBufferByteAccess = new("5b0d3235-4dba-4d44-865e-8f1d0e4fd04d");
 
     public static CanvasBitmap CreateBitmap(ICanvasResourceCreator ctrl, ReadOnlySpan<byte> pixels, int width, int height,
         DirectXPixelFormat format)
@@ -33,6 +35,56 @@ internal static unsafe partial class PixelUpload
                 // Win2D has copied the pixels; a late read now fails instead of reading freed memory.
                 source.Close();
             }
+        }
+    }
+
+    /// <summary>Straight alpha to premultiplied, as Win2D reads every bitmap; alpha 0 comes out all zero.
+    /// Either channel order: alpha is the fourth byte in both.</summary>
+    public static void Premultiply(byte* rows, int width, int count, int stride)
+    {
+        for (int y = 0; y < count; y++)
+        {
+            byte* p = rows + (long)y * stride;
+            for (int x = 0; x < width; x++, p += 4)
+                if (p[3] < 255 && p[3] is var a)
+                    for (int c = 0; c < 3; c++) p[c] = (byte)((p[c] * a + 127) / 255);
+        }
+    }
+
+    /// <summary>Writes packed pixels into the top-left of <paramref name="target"/>, read where they are.</summary>
+    public static void SetPixels(CanvasBitmap target, ReadOnlySpan<byte> pixels, int width, int height)
+    {
+        fixed (byte* data = pixels)
+        {
+            var source = new SpanBuffer(data, (uint)pixels.Length);
+            try
+            {
+                target.SetPixelBytes(source.Wrap(), 0, 0, width, height);
+            }
+            finally
+            {
+                source.Close();
+            }
+        }
+    }
+
+    /// <summary>The bytes behind a locked <c>SoftwareBitmap</c> buffer; valid while <paramref name="reference"/> is open.</summary>
+    public static byte* Bytes(IMemoryBufferReference reference)
+    {
+        Marshal.ThrowExceptionForHR(Marshal.QueryInterface(((IWinRTObject)reference).NativeObject.ThisPtr,
+            in IID_IMemoryBufferByteAccess, out nint access));
+        try
+        {
+            byte* data;
+            uint capacity;
+            // IMemoryBufferByteAccess::GetBuffer, the first slot after IUnknown's.
+            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, byte**, uint*, int>)(*(nint**)access)[3])(
+                access, &data, &capacity));
+            return data;
+        }
+        finally
+        {
+            Marshal.Release(access);
         }
     }
 

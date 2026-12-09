@@ -444,6 +444,18 @@
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>فك ترميز صور RAW من الكاميرا</value>
   </data>
+  <data name="SettingsCardColorManagement.Description" xml:space="preserve">
+    <value>عرض الصور بألوان ملف تعريف الألوان المضمن فيها (Adobe RGB وDisplay P3 وCMYK).</value>
+  </data>
+  <data name="SettingsCardColorManagement.Header" xml:space="preserve">
+    <value>إدارة الألوان</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Description" xml:space="preserve">
+    <value>مطابقة الألوان مع ملف تعريف الألوان الخاص بالشاشة بدلاً من sRGB، للشاشات المعايَرة أو ذات النطاق اللوني الواسع.</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Header" xml:space="preserve">
+    <value>استخدام ملف تعريف الشاشة</value>
+  </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
     <value>WIC (Windows Imaging Component) : برامج ترميز النظام • Rawler : الأسرع • ImageMagick : أفضل توافق</value>
   </data>

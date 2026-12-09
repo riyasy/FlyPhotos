@@ -444,6 +444,18 @@ Paramètres &gt; Applications &gt; Applications par défaut.</value>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Décoder les fichiers RAW de l'appareil photo</value>
   </data>
+  <data name="SettingsCardColorManagement.Description" xml:space="preserve">
+    <value>Afficher les photos avec les couleurs de leur profil intégré (Adobe RGB, Display P3, CMYK).</value>
+  </data>
+  <data name="SettingsCardColorManagement.Header" xml:space="preserve">
+    <value>Gestion des couleurs</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Description" xml:space="preserve">
+    <value>Adapter les couleurs au profil de l'écran plutôt qu'au sRGB, pour les écrans calibrés ou à large gamme de couleurs.</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Header" xml:space="preserve">
+    <value>Utiliser le profil de l'écran</value>
+  </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
     <value>WIC (Windows Imaging Component) : codecs système • Rawler : le plus rapide • ImageMagick : meilleure compatibilité</value>
   </data>

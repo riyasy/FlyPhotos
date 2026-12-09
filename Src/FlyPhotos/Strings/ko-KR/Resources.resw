@@ -443,6 +443,18 @@ FlyPhotos를 선택한 다음 항상을 선택합니다.</value>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>카메라 RAW 디코딩</value>
   </data>
+  <data name="SettingsCardColorManagement.Description" xml:space="preserve">
+    <value>사진에 포함된 프로필의 색으로 사진을 표시합니다(Adobe RGB, Display P3, CMYK).</value>
+  </data>
+  <data name="SettingsCardColorManagement.Header" xml:space="preserve">
+    <value>색 관리</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Description" xml:space="preserve">
+    <value>sRGB 대신 모니터의 프로필에 색을 맞춥니다. 보정된 모니터나 광색역 모니터용입니다.</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Header" xml:space="preserve">
+    <value>모니터 프로필 사용</value>
+  </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
     <value>WIC (Windows Imaging Component): 시스템 코덱 • Rawler: 가장 빠름 • ImageMagick: 최고의 호환성</value>
   </data>

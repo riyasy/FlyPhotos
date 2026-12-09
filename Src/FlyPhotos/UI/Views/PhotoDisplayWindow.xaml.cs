@@ -12,6 +12,7 @@ using FlyPhotos.Core;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.Canvas;
 using FlyPhotos.Display.Controllers;
+using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Display.State;
 using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Infra.Interop;
@@ -72,6 +73,10 @@ public sealed partial class PhotoDisplayWindow
 
     // The settings window while it is open; null otherwise.
     private Settings? _settingWindow;
+    /// <summary>The HMONITOR the colour target was last set for.</summary>
+    private nint _colorMonitor;
+    /// <summary>The window's display, made the first time the monitor profile is used; reports HDR/ACM changes.</summary>
+    private Microsoft.Graphics.Display.DisplayInformation? _display;
 
     // Let one "Open with" panel / More menu open at a time, however fast the key is pressed.
     private readonly SingleFlightGate _shortcutsGate = new();
@@ -172,6 +177,9 @@ public sealed partial class PhotoDisplayWindow
 
         DispatcherQueue.EnsureSystemDispatcherQueue();
 
+        // Before the controller starts decoding, so the first HQ image is already converted for this monitor.
+        UpdateColorTarget();
+
         // The strip first (the canvas redraws it), then the canvas, then the controller that drives both. The
         // controller starts listing the folder on its own startup thread right away.
         _thumbNailController = new ThumbNailController(D2dCanvasThumbNail);
@@ -211,6 +219,7 @@ public sealed partial class PhotoDisplayWindow
         }
 
         AppWindow.Closing += PhotoDisplayWindow_Closing;
+        AppWindow.Changed += AppWindow_Changed;
         Closed += PhotoDisplayWindow_Closed;
         Activated += PhotoDisplayWindow_Activated;
 
@@ -392,6 +401,12 @@ public sealed partial class PhotoDisplayWindow
         _edgeNavArrowFader.Enabled = false;
 
         AppWindow.Closing -= PhotoDisplayWindow_Closing;
+        AppWindow.Changed -= AppWindow_Changed;
+        if (_display != null)
+        {
+            _display.AdvancedColorInfoChanged -= Display_AdvancedColorInfoChanged;
+            _display.Dispose();
+        }
         Activated -= PhotoDisplayWindow_Activated;
 
         _slideshow.StateChanged -= Slideshow_StateChanged;
@@ -643,7 +658,11 @@ public sealed partial class PhotoDisplayWindow
     /// </summary>
     private async void PhotoDisplayWindow_Activated(object sender, WindowActivatedEventArgs args)
     {
-        if (args.WindowActivationState != WindowActivationState.Deactivated) return;
+        if (args.WindowActivationState != WindowActivationState.Deactivated)
+        {
+            RecheckMonitorProfile();
+            return;
+        }
         // Minimizing deactivates too. The settings window is left out: changing a setting is no reason to stop.
         if (AppConfig.Settings.SlideshowPauseOnFocusLoss && _settingWindow == null) _slideshow.Pause();
         if (_burstKey != VirtualKey.None) await EndBurstAsync();
@@ -1384,6 +1403,63 @@ public sealed partial class PhotoDisplayWindow
         _settingWindow = null;
     }
 
+    // The monitor profile in use belongs to the monitor the window is on: a move to another one decodes the HQs again.
+    private void AppWindow_Changed(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (args.DidPositionChange && ColorManagement.UsesMonitorProfile && CurrentMonitor() != _colorMonitor) RetargetColor();
+    }
+
+    // On activation: the user may come back from switching the display's colour mode, which sends no event.
+    private void RecheckMonitorProfile()
+    {
+        if (ColorManagement.UsesMonitorProfile) RetargetColor();
+    }
+
+    // The HQs on hand were converted for the old target: decoded again, but only when it really changed, since
+    // display events also fire for brightness and SDR white level.
+    private void RetargetColor()
+    {
+        if (UpdateColorTarget()) _photoController.InvalidateHq(_ => true);
+    }
+
+    // Without the monitor profile it calls no display API, so it adds nothing to startup. Whether the target changed.
+    private bool UpdateColorTarget()
+    {
+        bool useMonitor = ColorManagement.UsesMonitorProfile;
+        _colorMonitor = useMonitor ? CurrentMonitor() : 0;
+        return ColorManagement.SetTarget(_colorMonitor, useMonitor && WindowsManagesColor());
+    }
+
+    private nint CurrentMonitor() =>
+        Win32Methods.MonitorFromWindow(WinRT.Interop.WindowNative.GetWindowHandle(this), Win32Methods.MONITOR_DEFAULTTONEAREST);
+
+    // Auto Color Management or HDR: Windows itself converts the app's sRGB output for the display.
+    private bool WindowsManagesColor()
+    {
+        try
+        {
+            if (_display == null)
+            {
+                _display = Microsoft.Graphics.Display.DisplayInformation.CreateForWindowId(AppWindow.Id);
+                _display.AdvancedColorInfoChanged += Display_AdvancedColorInfoChanged;
+            }
+            return _display.GetAdvancedColorInfo().CurrentAdvancedColorKind !=
+                   Microsoft.Graphics.Display.DisplayAdvancedColorKind.StandardDynamicRange;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn(ex, "Could not read the display's colour mode");
+            return false;
+        }
+    }
+
+    // HDR or Auto Color Management switched on or off mid-session: the target follows.
+    private void Display_AdvancedColorInfoChanged(Microsoft.Graphics.Display.DisplayInformation sender, object args) =>
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (ColorManagement.UsesMonitorProfile) RetargetColor();
+        });
+
     // A setting changed in the settings window (already stored in AppConfig.Settings): passes it on to whatever
     // needs to react now. Settings read fresh on every use need no case here.
     private void SettingWindow_SettingChanged(Setting setting)
@@ -1408,7 +1484,12 @@ public sealed partial class PhotoDisplayWindow
                 _canvasController.HandleImageScalingQualityChange();
                 break;
             case Setting.RawDecodingChange:
-                _photoController.InvalidateRawHqCache();
+                _photoController.InvalidateHq(p => p.IsRaw);
+                break;
+            case Setting.ColorManagementChange:
+                // Turning it on or off changes every decode, whatever the target.
+                UpdateColorTarget();
+                _photoController.InvalidateHq(_ => true);
                 break;
             case Setting.CacheSizeChange:
                 _photoController.CacheSizeChanged();

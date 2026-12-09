@@ -65,16 +65,17 @@ internal static class WicReader
     /// <returns>The HQ item. Throws on failure.</returns>
     public static async Task<HqDisplayItem> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file, bool isRaw = false)
     {
+        var stream = await file.GetStreamAsync();
+
         // If the extension is not present in MICROSOFT RAW DECODER OR NIKON NEF DECODER
         if (!isRaw)
         {
-            var canvasBitmap = await CanvasBitmap.LoadAsync(ctrl, await file.GetStreamAsync());
+            var canvasBitmap = await WicFrame.LoadAsync(ctrl, stream);
             return new StaticHqDisplayItem(canvasBitmap, Origin.Disk, 0);
         }
 
         // The real extension, not file.Extension: it picks a camera codec quirk, and RAW files are never re-typed.
         var isNefExt = Path.GetExtension(file.Path).Equals(".nef", StringComparison.OrdinalIgnoreCase);
-        var stream = await file.GetStreamAsync();
         BitmapDecoder? decoder = null;
 
         if (!AppConfig.Settings.DecodeRawData) // LOAD EMBEDDED PREVIEW FROM RAW FILE
@@ -90,7 +91,7 @@ internal static class WicReader
                 if (IsMsRawCodec(decoder))
                     rotation = await GetRotationFromMetaData(decoder.BitmapProperties);
 
-                var canvasBitmap = await CanvasBitmap.LoadAsync(ctrl, preview);
+                var canvasBitmap = await WicFrame.LoadConvertedAsync(ctrl, preview, ColorManagement.ForRawPreview(preview, file.Path));
                 return new StaticHqDisplayItem(canvasBitmap, Origin.Disk, rotation);
             }
             catch (Exception)
@@ -112,7 +113,8 @@ internal static class WicReader
             stream.Seek(0);
         }
 
-        var rawBitmap = await CanvasBitmap.LoadAsync(ctrl, stream);
+        // RAW codecs render to sRGB.
+        var rawBitmap = await WicFrame.LoadConvertedAsync(ctrl, stream, ColorManagement.FromSrgb);
         return new StaticHqDisplayItem(rawBitmap, Origin.Disk, rawRotation);
     }
 

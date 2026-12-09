@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
+using FlyPhotos.Infra.Interop;
 using Microsoft.Graphics.Canvas;
 
 namespace FlyPhotos.Display.ImageReading;
@@ -18,9 +19,77 @@ internal static class WicFrame
     public const uint PreviewMaxSize = 800;
 
     private static readonly BitmapTransform Identity = new();
+    private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
 
-    /// <summary>Decodes the frame at full size. The caller disposes the result.</summary>
-    public static IAsyncOperation<SoftwareBitmap> DecodeAsync(BitmapFrame frame) => Decode(frame, Identity);
+    /// <summary>Decodes the frame at full size: by WIC's colour management, or with <paramref name="color"/> set, by
+    /// that conversion instead (WIC's is off by up to 28 levels). The caller disposes the result.</summary>
+    public static async Task<SoftwareBitmap> DecodeAsync(BitmapFrame frame, ColorTransform? color = null)
+    {
+        if (color == null) return await Decode(frame, Identity);
+        SoftwareBitmap? bitmap = null;
+        try
+        {
+            bitmap = await DecodeUnmanagedAsync(frame);
+            color.Apply(bitmap);
+            return bitmap;
+        }
+        catch (Exception ex)
+        {
+            // Colour never fails a decode: the usual one runs instead.
+            bitmap?.Dispose();
+            Logger.Warn(ex, "Colour conversion failed; decoding without it");
+            return await Decode(frame, Identity);
+        }
+    }
+
+    /// <summary>Decodes the frame at full size with no colour management and straight alpha, for a caller that converts
+    /// it itself (<c>Layout.StraightBgra</c>, which premultiplies): converting premultiplied 8-bit loses precision.</summary>
+    public static IAsyncOperation<SoftwareBitmap> DecodeUnmanagedAsync(BitmapFrame frame) =>
+        Decode(frame, Identity, ColorManagementMode.DoNotColorManage, BitmapAlphaMode.Straight);
+
+    /// <summary>Decodes the first frame of <paramref name="stream"/> and uploads it, converted by its own profile
+    /// when colour management asks for it.</summary>
+    public static async Task<CanvasBitmap> LoadAsync(ICanvasResourceCreator ctrl, IRandomAccessStream stream)
+    {
+        var color = ColorManagement.For(stream);
+        if (color == null) return await CanvasBitmap.LoadAsync(ctrl, stream);
+        using var native = DecodeNative(stream, 0, color);
+        return native?.ToBitmap(ctrl) ?? await LoadConvertedAsync(ctrl, stream, color);
+    }
+
+    /// <summary>Page <paramref name="index"/> converted by <paramref name="color"/> in memory of our own, so the pixels
+    /// exist once (no SoftwareBitmap). Null when it can't: decode the usual way. Leaves the stream at its start.</summary>
+    public static NativeImage? DecodeNative(IRandomAccessStream stream, uint index, ColorTransform color)
+    {
+        NativeImage? image = null;
+        try
+        {
+            image = NativeWic.Decode(stream, index);
+            if (image != null) color.Apply(image.Pixels, image.Width, image.Height, ColorTransform.Layout.StraightBgra);
+            return image;
+        }
+        catch (Exception ex)
+        {
+            image?.Dispose();
+            Logger.Warn(ex, "Native decode failed; decoding through WinRT");
+            return null;
+        }
+        finally
+        {
+            stream.Seek(0);
+        }
+    }
+
+    /// <summary>Decodes the first frame of <paramref name="stream"/> and uploads it: by Win2D as usual, or with
+    /// <paramref name="color"/> set, converted by it. The file's own profile is not read.</summary>
+    public static async Task<CanvasBitmap> LoadConvertedAsync(ICanvasResourceCreator ctrl, IRandomAccessStream stream,
+        ColorTransform? color)
+    {
+        if (color == null) return await CanvasBitmap.LoadAsync(ctrl, stream);
+        var decoder = await BitmapDecoder.CreateAsync(stream);
+        using var bitmap = await DecodeAsync(await decoder.GetFrameAsync(0), color);
+        return bitmap.ToCanvasBitmap(ctrl);
+    }
 
     /// <summary>Decodes the first frame of any WIC-readable stream scaled to fit <paramref name="maxDimension"/> on
     /// its longest side, inside the decoder (the JPEG decoder scales during the IDCT), so a large source never exists
@@ -45,16 +114,31 @@ internal static class WicFrame
     }
 
     // A SoftwareBitmap, not GetPixelDataAsync: that hands back a managed LOH array per decode.
-    private static IAsyncOperation<SoftwareBitmap> Decode(BitmapFrame frame, BitmapTransform transform) =>
-        frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform,
-            ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
+    private static IAsyncOperation<SoftwareBitmap> Decode(BitmapFrame frame, BitmapTransform transform,
+        ColorManagementMode colorManagement = ColorManagementMode.ColorManageToSRgb,
+        BitmapAlphaMode alpha = BitmapAlphaMode.Premultiplied) =>
+        frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, alpha, transform,
+            ExifOrientationMode.RespectExifOrientation, colorManagement);
 
     /// <summary>
-    /// Uploads a decoded Bgra8 premultiplied frame to Win2D at 96 DPI, so its size in DIPs is its pixel size.
+    /// Uploads a decoded Bgra8 frame to Win2D at 96 DPI, so its size in DIPs is its pixel size.
     /// CreateFromSoftwareBitmap would otherwise take the file's DPI (72, 300, ...), which changes the layout.
     /// </summary>
-    public static CanvasBitmap ToCanvasBitmap(this SoftwareBitmap softwareBitmap, ICanvasResourceCreator resourceCreator)
+    public static unsafe CanvasBitmap ToCanvasBitmap(this SoftwareBitmap softwareBitmap, ICanvasResourceCreator resourceCreator)
     {
+        if (softwareBitmap.BitmapAlphaMode == BitmapAlphaMode.Straight)
+        {
+            // Decoded straight and converted, which premultiplied it in place; Win2D won't take a straight bitmap.
+            using var buffer = softwareBitmap.LockBuffer(BitmapBufferAccessMode.ReadWrite);
+            using var reference = buffer.CreateReference();
+            var plane = buffer.GetPlaneDescription(0);
+            byte* pixels = PixelUpload.Bytes(reference) + plane.StartIndex;
+            int row = plane.Width * 4;
+            for (int y = 1; y < plane.Height && plane.Stride != row; y++) // Win2D takes packed rows
+                System.Buffer.MemoryCopy(pixels + (long)y * plane.Stride, pixels + (long)y * row, row, row);
+            return PixelUpload.CreateBitmap(resourceCreator, new ReadOnlySpan<byte>(pixels, row * plane.Height), plane.Width,
+                plane.Height, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized);
+        }
         softwareBitmap.DpiX = 96;
         softwareBitmap.DpiY = 96;
         return CanvasBitmap.CreateFromSoftwareBitmap(resourceCreator, softwareBitmap);

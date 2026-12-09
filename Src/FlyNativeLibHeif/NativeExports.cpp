@@ -167,6 +167,10 @@ bool IsAvifAnimated(void* handle) {
     return static_cast<AnimatedAvifReader*>(handle)->IsAnimated();
 }
 
+bool AvifHasAlpha(void* handle) {
+    return handle && static_cast<AnimatedAvifReader*>(handle)->HasAlpha();
+}
+
 /**
  * @brief Retrieves the width of the animated AVIF canvas.
  * @param handle Opaque handle to the `AnimatedAvifReader` context.

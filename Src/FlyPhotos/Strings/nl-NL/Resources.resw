@@ -444,6 +444,18 @@ Instellingen &gt; Apps &gt; Standaard-apps.</value>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Camera RAW decoderen</value>
   </data>
+  <data name="SettingsCardColorManagement.Description" xml:space="preserve">
+    <value>Toon foto's in de kleuren van hun ingesloten profiel (Adobe RGB, Display P3, CMYK).</value>
+  </data>
+  <data name="SettingsCardColorManagement.Header" xml:space="preserve">
+    <value>Kleurbeheer</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Description" xml:space="preserve">
+    <value>Stem de kleuren af op het profiel van de monitor in plaats van sRGB, voor gekalibreerde monitors of monitors met een breed kleurengamma.</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Header" xml:space="preserve">
+    <value>Monitorprofiel gebruiken</value>
+  </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
     <value>WIC (Windows Imaging Component): systeemcodecs • Rawler: snelste • ImageMagick: beste compatibiliteit</value>
   </data>

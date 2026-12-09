@@ -49,11 +49,12 @@ internal static class NativeHeifReader
         var animationBytes = isAnimated ? await file.GetBytesAsync() : null;
 
         // 3. Create the Win2D bitmap directly from the native pixels.
+        var color = ColorManagement.Convert(heifImage);
         var canvasBitmap = heifImage.ToBitmap(ctrl);
 
         // 4. Return the complete display item.
         if (animationBytes != null)
-            return new AnimatedHqDisplayItem(canvasBitmap, Origin.Disk, animationBytes, ImageFormat.Avif);
+            return new AnimatedHqDisplayItem(canvasBitmap, Origin.Disk, animationBytes, ImageFormat.Avif, color);
         return new StaticHqDisplayItem(canvasBitmap, Origin.Disk);
     }
 }

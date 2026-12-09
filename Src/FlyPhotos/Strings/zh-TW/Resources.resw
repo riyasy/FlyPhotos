@@ -444,6 +444,18 @@
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>解碼相機 RAW</value>
   </data>
+  <data name="SettingsCardColorManagement.Description" xml:space="preserve">
+    <value>以照片內嵌色彩設定檔的色彩顯示照片 (Adobe RGB、Display P3、CMYK)。</value>
+  </data>
+  <data name="SettingsCardColorManagement.Header" xml:space="preserve">
+    <value>色彩管理</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Description" xml:space="preserve">
+    <value>依螢幕的色彩設定檔而不是 sRGB 調整色彩，適用於已校正或廣色域螢幕。</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Header" xml:space="preserve">
+    <value>使用螢幕色彩設定檔</value>
+  </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
     <value>WIC（Windows Imaging Component）：系統編解碼器 • Rawler：最快 • ImageMagick：最佳相容性</value>
   </data>

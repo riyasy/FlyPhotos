@@ -271,18 +271,15 @@ internal sealed class PrefetchCache : IDisposable
         }
     });
 
-    /// <summary>
-    /// RAW decode settings changed: drops every RAW HQ so the new settings take effect, and discards RAW HQ decodes
-    /// still running. The window then reloads them. The canvas keeps its own lease on the one on screen until the
-    /// new one replaces it.
-    /// </summary>
-    public void InvalidateHqForRawFiles() => Post(() =>
+    /// <summary>A decode setting changed: drops the <paramref name="affected"/> photos' HQs and their running decodes,
+    /// so they reload with it. The canvas keeps its lease on the one on screen until its replacement lands.</summary>
+    public void InvalidateHq(Func<Photo, bool> affected) => Post(() =>
     {
         foreach (int key in _loaded)
-            if (_getPhoto(key) is { IsRaw: true } photo)
+            if (_getPhoto(key) is { } photo && affected(photo))
                 photo.Slots.DetachHq()?.Release();
         foreach (var job in _running)
-            if (job.Spec.Kind == LoadKind.Hq && job.Photo.IsRaw)
+            if (job.Spec.Kind == LoadKind.Hq && affected(job.Photo))
                 Abandon(job);
         _parked.RemoveWhere(p => p.Kind == LoadKind.Hq);
     });

@@ -32,6 +32,10 @@ struct PixelBuffer {
     int height;               ///< Height of the decoded image in pixels.
     int primaryImageWidth;    ///< Width of the original primary image (useful for thumbnails).
     int primaryImageHeight;   ///< Height of the original primary image (useful for thumbnails).
+    int iccSize = 0;          ///< ICC profile bytes, stored right after the pixels in the same allocation (0: none).
+    uint16_t nclxPrimaries = 0; ///< nclx colour primaries (ISO/IEC 23091-2); 0 when the image has no nclx profile.
+    uint16_t nclxTransfer = 0;  ///< nclx transfer characteristics; 0 when the image has no nclx profile.
+    uint8_t straightAlpha = 0;  ///< 1: the alpha is straight, so the managed side premultiplies it for Win2D.
 };
 
 /// @brief A class to read and decode HEIC/HEIF image files.
@@ -55,7 +59,7 @@ private:
     HeifError ExtractImageToBuffer(heif_image_handle* image_handle, PixelBuffer& out_buffer);
 
     ///@brief Fills a PixelBuffer from a decoded heif_image.
-    void FillPixelBufferFromImage(const heif_image* image, int width, int height, PixelBuffer& out_buffer);
+    void FillPixelBufferFromImage(const heif_image* image, int width, int height, PixelBuffer& out_buffer, size_t extra_bytes = 0);
 };
 
 #endif // HEIF_READER_H

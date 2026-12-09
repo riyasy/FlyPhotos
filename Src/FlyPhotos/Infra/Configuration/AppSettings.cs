@@ -75,6 +75,10 @@ public class AppSettings
     public bool ShowZoomPercent { get; set; } = true;
     public bool ShowEdgeNavArrows { get; set; } = false;
     public bool DecodeRawData { get; set; } = false;
+    /// <summary>Convert HQ images from their embedded colour profile (#86). Off: the readers' usual decode.</summary>
+    public bool ColorManagement { get; set; } = false;
+    /// <summary>With <see cref="ColorManagement"/>: convert to the monitor's profile instead of sRGB.</summary>
+    public bool UseMonitorProfile { get; set; } = false;
     public string Language { get; set; } = "Default";
 
     [JsonConverter(typeof(JsonStringEnumConverter<WindowLaunchMode>))]

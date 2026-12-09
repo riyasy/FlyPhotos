@@ -48,6 +48,7 @@ internal static class IcoReader
         // A multi-frame icon's raw bytes, from which the renderer decodes the other frames on demand: read after
         // the decoder is done with the shared stream, and before the GPU bitmap, so a failed read leaves none.
         var bytes = order.Length > 1 ? await file.GetBytesAsync() : null;
+        ColorManagement.FromSrgb?.Apply(pixels, width, height); // icons carry no profile: sRGB
         var bitmap = ToBitmap(ctrl, pixels, width, height);
 
         return bytes != null

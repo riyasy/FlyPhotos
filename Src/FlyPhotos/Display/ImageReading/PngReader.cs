@@ -97,9 +97,10 @@ internal static class PngReader
         var bytes = isAnimated ? await file.GetBytesAsync() : null;
 
         stream.Seek(0);
-        var firstFrame = await CanvasBitmap.LoadAsync(ctrl, stream);
+        var color = ColorManagement.For(stream);
+        var firstFrame = await WicFrame.LoadConvertedAsync(ctrl, stream, color);
         return bytes != null
-            ? new AnimatedHqDisplayItem(firstFrame, Origin.Disk, bytes, ImageFormat.Png)
+            ? new AnimatedHqDisplayItem(firstFrame, Origin.Disk, bytes, ImageFormat.Png, color)
             : new StaticHqDisplayItem(firstFrame, Origin.Disk);
     }
 

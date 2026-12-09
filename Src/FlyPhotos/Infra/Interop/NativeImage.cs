@@ -13,7 +13,7 @@ namespace FlyPhotos.Infra.Interop;
 /// free memory that is still being read.</remarks>
 public sealed unsafe class NativeImage : IDisposable
 {
-    internal enum Owner { Heif, Dds, Rust }
+    internal enum Owner { Heif, Dds, Rust, Wic }
 
     private readonly Owner _owner;
     private readonly int _length;
@@ -44,11 +44,27 @@ public sealed unsafe class NativeImage : IDisposable
     public int PrimaryImageHeight { get; }
 
     /// <summary>The pixels, rows packed. Valid until Dispose.</summary>
-    public ReadOnlySpan<byte> Pixels =>
-        _data != null ? new ReadOnlySpan<byte>(_data, _length) : throw new ObjectDisposedException(nameof(NativeImage));
+    public Span<byte> Pixels =>
+        _data != null ? new Span<byte>(_data, _length) : throw new ObjectDisposedException(nameof(NativeImage));
+
+    /// <summary>libheif: the ICC profile's length, stored right after the pixels in their allocation.</summary>
+    internal int IccLength { private get; init; }
+
+    /// <summary>The decoder's embedded ICC profile (libheif only); empty when there is none. Valid until Dispose.</summary>
+    public ReadOnlySpan<byte> Icc => IccLength > 0 && _data != null ? new ReadOnlySpan<byte>(_data + _length, IccLength) : default;
+
+    /// <summary>libheif: the nclx colour primaries and transfer characteristics, (0, 0) without an nclx profile.</summary>
+    public (ushort Primaries, ushort Transfer) Nclx { get; init; }
+
+    /// <summary>libheif: the alpha is still straight; a colour conversion premultiplies it, else the upload does.</summary>
+    internal bool StraightAlpha { get; set; }
 
     /// <summary>The pixels on the GPU; this image can be disposed as soon as it returns.</summary>
-    public CanvasBitmap ToBitmap(ICanvasResourceCreator ctrl) => PixelUpload.CreateBitmap(ctrl, Pixels, Width, Height, Format);
+    public CanvasBitmap ToBitmap(ICanvasResourceCreator ctrl)
+    {
+        if (StraightAlpha) fixed (byte* p = Pixels) PixelUpload.Premultiply(p, Width, Height, Width * 4);
+        return PixelUpload.CreateBitmap(ctrl, Pixels, Width, Height, Format);
+    }
 
     public void Dispose()
     {
@@ -68,6 +84,9 @@ public sealed unsafe class NativeImage : IDisposable
             case Owner.Rust:
                 // (uint) keeps the exact usize Rust allocated, even when width * height * 4 overflowed int.
                 NativeRustBridge.free_rust_buffer(data, (uint)_length);
+                break;
+            case Owner.Wic:
+                System.Runtime.InteropServices.NativeMemory.Free((void*)data);
                 break;
         }
     }

@@ -71,6 +71,9 @@ extern "C" {
     /// @return True if it contains a sequence track, false otherwise.
     __declspec(dllexport) bool IsAvifAnimated(void* handle);
 
+    /// @brief Whether the sequence's frames carry alpha; false for a null handle.
+    __declspec(dllexport) bool AvifHasAlpha(void* handle);
+
     /// @brief Retrieves the width of the animated AVIF canvas.
     /// @param handle Opaque handle to the `AnimatedAvifReader` context.
     /// @return The width in pixels, or 0 if invalid.

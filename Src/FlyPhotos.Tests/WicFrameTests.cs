@@ -71,6 +71,37 @@ public sealed class WicFrameTests
         }
     }
 
+    /// <summary>The native decode (colour management's own route) orients as WinRT does, for every EXIF orientation.</summary>
+    [TestMethod]
+    public async Task The_native_decode_matches_winrt_in_every_orientation()
+    {
+        for (ushort orientation = 1; orientation <= 8; orientation++)
+        {
+            var stream = await Jpeg(800, 400, orientation, marker: true);
+            var frame = await (await BitmapDecoder.CreateAsync(stream)).GetFrameAsync(0);
+            using var winrt = await frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                new BitmapTransform(), ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage);
+            var expected = new byte[winrt.PixelWidth * winrt.PixelHeight * 4];
+            winrt.CopyToBuffer(expected.AsBuffer());
+            using var native = FlyPhotos.Infra.Interop.NativeWic.Decode(stream)!;
+            Assert.AreEqual((winrt.PixelWidth, winrt.PixelHeight), (native.Width, native.Height), $"orientation {orientation}");
+            CollectionAssert.AreEqual(expected, native.Pixels.ToArray(), $"orientation {orientation}");
+        }
+    }
+
+    /// <summary>A camera-sized portrait decodes its JPEG once: rotated under the format converter, every strip
+    /// decoded the whole frame again, which never finished.</summary>
+    [TestMethod]
+    [Timeout(20000)]
+    public async Task The_native_decode_of_a_large_portrait_decodes_once()
+    {
+        var stream = await Jpeg(4928, 3264, orientation: 6);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        using var native = FlyPhotos.Infra.Interop.NativeWic.Decode(stream)!;
+        Assert.AreEqual((3264, 4928), (native.Width, native.Height));
+        Assert.IsTrue(watch.ElapsedMilliseconds < 5000, $"{watch.ElapsedMilliseconds} ms");
+    }
+
     /// <summary>A grey JPEG of the given size in memory, optionally with an EXIF orientation tag and a red
     /// 300 px square in its stored top-left corner.</summary>
     private static async Task<IRandomAccessStream> Jpeg(uint w, uint h, ushort orientation = 0, bool marker = false)

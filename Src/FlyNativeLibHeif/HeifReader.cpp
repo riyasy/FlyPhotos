@@ -8,6 +8,11 @@
 #include <libheif/heif_sequences.h>
 
 
+// libheif hands alpha back as the file stores it, straight unless the file says premultiplied.
+static uint8_t HasStraightAlpha(const heif_image_handle* handle) {
+    return heif_image_handle_has_alpha_channel(handle) && !heif_image_handle_is_premultiplied_alpha(handle);
+}
+
 HeifReader::HeifReader() {
     // The heif_initializer_ member handles initialization automatically.
 }
@@ -43,6 +48,7 @@ HeifError HeifReader::ExtractThumbnail(const std::string& input_filename, PixelB
     // 3. Set the primary image dimensions in the output buffer for the caller.
     out_buffer.primaryImageWidth = heif_image_handle_get_width(primary_image_handle);
     out_buffer.primaryImageHeight = heif_image_handle_get_height(primary_image_handle);
+    out_buffer.straightAlpha = HasStraightAlpha(primary_image_handle);
 
     // 4. Try to find and retrieve an embedded thumbnail handle.
     heif_item_id thumbnail_id;
@@ -203,7 +209,22 @@ HeifError HeifReader::ExtractImageToBuffer(heif_image_handle* image_handle, Pixe
     // Get dimensions and delegate to the new buffer-filling helper.
     const int width = heif_image_handle_get_width(image_handle);
     const int height = heif_image_handle_get_height(image_handle);
-    FillPixelBufferFromImage(image, width, height, out_buffer);
+
+    // The colour profile (#86) rides in the pixels' allocation, so FreePixelBuffer frees it too.
+    size_t icc_size = heif_image_handle_get_raw_color_profile_size(image_handle);
+    if (icc_size > (4u << 20)) icc_size = 0; // larger is malformed; the managed side caps it the same way
+    FillPixelBufferFromImage(image, width, height, out_buffer, icc_size);
+    out_buffer.straightAlpha = HasStraightAlpha(image_handle);
+    if (out_buffer.data && icc_size > 0 &&
+        heif_image_handle_get_raw_color_profile(image_handle, out_buffer.data + out_buffer.dataSize).code == heif_error_Ok)
+        out_buffer.iccSize = static_cast<int>(icc_size);
+
+    heif_color_profile_nclx* nclx = nullptr;
+    if (heif_image_handle_get_nclx_color_profile(image_handle, &nclx).code == heif_error_Ok && nclx) {
+        out_buffer.nclxPrimaries = static_cast<uint16_t>(nclx->color_primaries);
+        out_buffer.nclxTransfer = static_cast<uint16_t>(nclx->transfer_characteristics);
+        heif_nclx_color_profile_free(nclx);
+    }
 
     return HeifError::Ok;
 }
@@ -213,7 +234,8 @@ HeifError HeifReader::ExtractImageToBuffer(heif_image_handle* image_handle, Pixe
  * This function contains the common logic for allocating the buffer and
  * using PixelBufferEncoder to fill it with pixel data.
  */
-void HeifReader::FillPixelBufferFromImage(const heif_image* image, int width, int height, PixelBuffer& out_buffer) {
+void HeifReader::FillPixelBufferFromImage(const heif_image* image, int width, int height, PixelBuffer& out_buffer,
+    size_t extra_bytes) {
     // Set the dimensions for the output buffer.
     out_buffer.width = width;
     out_buffer.height = height;
@@ -224,7 +246,7 @@ void HeifReader::FillPixelBufferFromImage(const heif_image* image, int width, in
         out_buffer.data = nullptr; // Ensure data is null for zero-pixel images
         return;
     }
-    out_buffer.data = new uint8_t[out_buffer.dataSize];
+    out_buffer.data = new uint8_t[static_cast<size_t>(out_buffer.dataSize) + extra_bytes];
 
     // Use the PixelBufferEncoder to fill the allocated buffer.
     PixelBufferEncoder::Encode(image, width, height, out_buffer.data);

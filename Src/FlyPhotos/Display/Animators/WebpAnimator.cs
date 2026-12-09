@@ -11,6 +11,7 @@ using Windows.Storage.Streams;
 using Windows.UI;
 using Microsoft.Graphics.Canvas;
 using Microsoft.UI;
+using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Infra.Interop;
 using NLog;
 
@@ -133,6 +134,9 @@ public partial class WebpAnimator : IAnimator
     /// <summary>WIC decoder used to extract per-frame pixel data from the WebP stream.</summary>
     private readonly BitmapDecoder _decoder;
 
+    /// <summary>The first frame's colour conversion, given to every frame (null: WIC's).</summary>
+    private readonly ColorTransform _color;
+
     /// <summary>
     ///     Stream wrapping the raw WebP bytes. Kept alive for the lifetime of the animator
     ///     because <see cref="_decoder" /> reads from it on every <c>GetFrameAsync</c> call.
@@ -234,9 +238,11 @@ public partial class WebpAnimator : IAnimator
         uint canvasWidth,
         uint canvasHeight,
         Color backgroundColor,
-        List<FrameMetadata> metadata)
+        List<FrameMetadata> metadata,
+        ColorTransform color)
     {
         _decoder = decoder;
+        _color = color;
         _stream = stream;
         _frameMetadata = metadata;
         _backgroundColor = backgroundColor;
@@ -284,9 +290,11 @@ public partial class WebpAnimator : IAnimator
     /// </summary>
     /// <param name="webpData">Complete raw bytes of the WebP file.</param>
     /// <param name="canvas">The Win2D <see cref="ICanvasResourceCreatorWithDpi" /> that owns the GPU device.</param>
+    /// <param name="color">The first frame's colour conversion, for every frame.</param>
     /// <returns>A fully initialised <see cref="WebpAnimator" /> ready for <see cref="UpdateAsync" /> calls.</returns>
     /// <exception cref="ArgumentException">Thrown if the WIC decoder finds zero frames.</exception>
-    public static async Task<WebpAnimator> CreateAsync(byte[] webpData, ICanvasResourceCreatorWithDpi canvas)
+    internal static async Task<WebpAnimator> CreateAsync(byte[] webpData, ICanvasResourceCreatorWithDpi canvas,
+        ColorTransform color)
     {
         // Parse VP8X/ANIM/ANMF metadata from the raw RIFF binary before opening the WIC decoder.
         // WIC BitmapProperties does not expose any of these values for WebP.
@@ -304,7 +312,8 @@ public partial class WebpAnimator : IAnimator
                 parsed?.CanvasWidth ?? 0,
                 parsed?.CanvasHeight ?? 0,
                 parsed?.BackgroundColor ?? Colors.Transparent,
-                metadata);
+                metadata,
+                color);
         }
         catch
         {
@@ -407,9 +416,9 @@ public partial class WebpAnimator : IAnimator
             _pinnedBuffer = _pixelBuffer.AsBuffer();
         }
 
-        using var softwareBitmap = await frame.GetSoftwareBitmapAsync(
-            BitmapPixelFormat.Bgra8,
-            BitmapAlphaMode.Premultiplied);
+        using var softwareBitmap = _color == null
+            ? await frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied)
+            : await WicFrame.DecodeUnmanagedAsync(frame);
 
         // CopyToBuffer writes WIC pixels directly into _pixelBuffer via the pre-pinned
         // IBuffer wrapper — no intermediate byte[] allocation, no BlockCopy.
@@ -417,6 +426,7 @@ public partial class WebpAnimator : IAnimator
         // from offset 0 for exactly (frameW * frameH * 4) bytes based on the bitmap's own
         // dimensions, so no sub-range slice is needed.
         softwareBitmap.CopyToBuffer(_pinnedBuffer);
+        _color?.Apply(_pixelBuffer.AsSpan(0, requiredBytes), frameW, frameH, ColorTransform.Layout.StraightBgra);
         _reusablePatchTexture.SetPixelBytes(_pixelBuffer, 0, 0, frameW, frameH);
 
         using var ds = _compositedSurface.CreateDrawingSession();

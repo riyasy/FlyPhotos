@@ -443,6 +443,18 @@ FlyPhotosを選択し、「常に」をクリックします。</value>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>カメラRAWをデコード</value>
   </data>
+  <data name="SettingsCardColorManagement.Description" xml:space="preserve">
+    <value>写真を埋め込みプロファイル（Adobe RGB、Display P3、CMYK）の色で表示します。</value>
+  </data>
+  <data name="SettingsCardColorManagement.Header" xml:space="preserve">
+    <value>色の管理</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Description" xml:space="preserve">
+    <value>sRGB の代わりにモニターのプロファイルに色を合わせます。キャリブレーション済みのモニターや広色域モニター向けです。</value>
+  </data>
+  <data name="SettingsCardMonitorProfile.Header" xml:space="preserve">
+    <value>モニターのプロファイルを使用</value>
+  </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
     <value>WIC (Windows Imaging Component)：システムコーデック • Rawler：最速 • ImageMagick：最高の互換性</value>
   </data>
