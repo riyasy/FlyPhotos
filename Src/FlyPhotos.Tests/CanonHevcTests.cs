@@ -1,0 +1,142 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Text;
+using FlyPhotos.Core.Model;
+using FlyPhotos.Display.ImageReading;
+using FlyPhotos.Infra.Configuration;
+using FlyPhotos.Tests.Display.Harness;
+using Microsoft.Graphics.Canvas;
+
+namespace FlyPhotos.Tests;
+
+/// <summary>The HEVC images of a Canon HDR PQ CR3: parsing and HEIF wrapping, then the real files under FLY_CR3_DIR.</summary>
+[TestClass]
+public sealed class CanonHevcTests
+{
+    [TestMethod]
+    public void Tiles_splits_runs_of_length_and_bytes()
+    {
+        byte[] data = [0, 0, 0, 2, 0xA, 0xB, 0, 0, 0, 1, 0xC];
+        var tiles = CanonHevc.Tiles(data);
+        CollectionAssert.AreEqual(new[] { (4, 2), (10, 1) }, tiles);
+    }
+
+    [TestMethod]
+    public void Tiles_rejects_a_length_past_the_end() =>
+        Assert.ThrowsExactly<InvalidDataException>(() => CanonHevc.Tiles([0, 0, 0, 5, 1, 2]));
+
+    [TestMethod]
+    public void WrapAsHeif_makes_the_grid_the_primary_item_over_the_tiles()
+    {
+        byte[] properties = [.. Box("hvcC", [1, 2, 3]), .. Box("colr", [4]), .. Box("pixi", [5])];
+        var coding = new CanonHevc.Coding(2752, 1856, properties);
+        var tiles = Enumerable.Range(1, 4).Select(i => Enumerable.Repeat((byte)i, i * 10).ToArray()).ToList();
+        // The sample as stored: each tile behind its big-endian u32 length.
+        byte[] sample = [.. tiles.SelectMany(t => (byte[])[0, 0, 0, (byte)t.Length, .. t])];
+
+        var heif = CanonHevc.WrapAsHeif(coding, 2, 2, 5472, 3648, new MemoryStream(sample), sample.Length);
+
+        var meta = CanonHevc.Find(heif, "meta")[12..].ToArray();
+        Assert.AreEqual(5, BinaryPrimitives.ReadUInt16BigEndian(CanonHevc.Find(meta, "pitm")[12..]));
+        var iinf = CanonHevc.Find(meta, "iinf")[14..].ToArray();
+        Assert.AreEqual("grid", Encoding.ASCII.GetString(Items(iinf).Last()[16..20]));
+
+        // iloc v0, 4-byte offsets and lengths: each tile's extent holds that tile, the grid's its descriptor.
+        var iloc = CanonHevc.Find(meta, "iloc")[16..].ToArray();
+        for (int item = 0; item < 5; item++)
+        {
+            var entry = iloc.AsSpan(item * 14);
+            int offset = (int)BinaryPrimitives.ReadUInt32BigEndian(entry[6..]), length = (int)BinaryPrimitives.ReadUInt32BigEndian(entry[10..]);
+            var expected = item < 4 ? tiles[item].ToArray() : [0, 0, 1, 1, 0x15, 0x60, 0x0E, 0x40];
+            CollectionAssert.AreEqual(expected, heif.AsSpan(offset, length).ToArray(), $"item {item + 1}");
+        }
+
+        var ipco = CanonHevc.Find(CanonHevc.Find(meta, "iprp")[8..], "ipco")[8..].ToArray();
+        Assert.AreEqual(5, Items(ipco).Count, "hvcC, colr, pixi, tile ispe, grid ispe");
+    }
+
+    [TestMethod]
+    public void Rotation_reads_the_orientation_in_CMT1()
+    {
+        // A little-endian TIFF with one IFD0 entry: Orientation (0x112), SHORT, 6 = 90° clockwise.
+        byte[] tiff = [(byte)'I', (byte)'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0];
+        byte[] uuid = Convert.FromHexString("85C0B687820F11E08111F4CE462B6A48");
+        var moov = Box("moov", Box("uuid", [.. uuid, .. Box("CMT1", tiff)]));
+        Assert.AreEqual(90, CanonHevc.Rotation(moov));
+        Assert.AreEqual(0, CanonHevc.Rotation(Box("moov", Box("mvhd", [0]))));
+    }
+
+    /// <summary>
+    /// With RAW decoding off, an HDR PQ CR3 shows its HEVC images and is never developed: the PRVW scaled as the
+    /// preview, the full-size large preview as the HQ. Prints the develops' times beside them. Inconclusive when
+    /// FLY_CR3_DIR is not set.
+    /// </summary>
+    [TestMethod]
+    public async Task An_hdr_cr3_shows_its_hevc_images()
+    {
+        string? dir = Environment.GetEnvironmentVariable("FLY_CR3_DIR");
+        if (dir is null) Assert.Inconclusive("FLY_CR3_DIR not set");
+
+        AppConfig.Settings = new AppSettings { DecodeRawData = false };
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        int hdr = 0;
+        foreach (var path in Directory.GetFiles(dir, "*.cr3"))
+        {
+            string name = Path.GetFileName(path);
+            if (CanonHevc.Read(path, largest: false) is null)
+            {
+                Console.WriteLine($"{name}: no HEVC image");
+                continue;
+            }
+            hdr++;
+            var sw = Stopwatch.StartNew();
+            var preview = (PreviewDisplayItem?)await ImageReader.Run(DecodeStep.LibRawEmbedded, ctrl, new ImageFile(path));
+            long previewMs = sw.ElapsedMilliseconds;
+            Assert.IsNotNull(preview, name);
+            var p = preview.Bitmap.SizeInPixels;
+            var metadata = preview.Metadata;
+            preview.Release();
+
+            sw.Restart();
+            var hq = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.LibRawHq, ctrl, new ImageFile(path));
+            long hqMs = sw.ElapsedMilliseconds;
+            Assert.IsNotNull(hq, name);
+            var h = hq.Bitmap.SizeInPixels;
+            hq.Release();
+
+            sw.Restart();
+            var developed = (PreviewDisplayItem?)await ImageReader.Run(DecodeStep.LibRawDeveloped, ctrl, new ImageFile(path));
+            long developMs = sw.ElapsedMilliseconds;
+            developed?.Release();
+
+            // The full develop "Decode RAW data" on runs, for comparison.
+            AppConfig.Settings.DecodeRawData = true;
+            sw.Restart();
+            var full = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.LibRawHq, ctrl, new ImageFile(path));
+            long fullMs = sw.ElapsedMilliseconds;
+            var f = full!.Bitmap.SizeInPixels;
+            full.Release();
+            AppConfig.Settings.DecodeRawData = false;
+
+            Console.WriteLine($"{name}: preview {p.Width}x{p.Height} in {previewMs} ms (half develop {developMs} ms), " +
+                              $"HQ {h.Width}x{h.Height} in {hqMs} ms (full develop {f.Width}x{f.Height} in {fullMs} ms)");
+            Assert.AreEqual(WicFrame.PreviewMaxSize, Math.Max(p.Width, p.Height), name);
+            Assert.AreEqual(((double)h.Width, (double)h.Height), (metadata.FullWidth, metadata.FullHeight), $"{name}: HQ is the full size");
+        }
+        if (hdr == 0) Assert.Inconclusive("No HDR PQ CR3 in FLY_CR3_DIR");
+    }
+
+    private static byte[] Box(string type, byte[] body) => CanonHevc.Box(type, body);
+
+    private static List<byte[]> Items(byte[] boxes)
+    {
+        var items = new List<byte[]>();
+        for (int at = 0; at + 8 <= boxes.Length;)
+        {
+            int size = (int)BinaryPrimitives.ReadUInt32BigEndian(boxes.AsSpan(at));
+            items.Add(boxes[at..(at + size)]);
+            at += size;
+        }
+        return items;
+    }
+}

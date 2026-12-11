@@ -80,13 +80,13 @@ internal static class ImageReader
     /// it found nothing but heavy steps remain: the caller runs the heavy pass next.
     /// </returns>
     public static async Task<PreviewDisplayItem?> GetPreview(ICanvasResourceCreatorWithDpi d2dCanvas, string path,
-        Purpose purpose = Purpose.Preview)
+        Purpose purpose = Purpose.Preview, CancellationToken ct = default)
     {
         if (!File.Exists(path)) return new PreviewDisplayItem(_indicators.FileNotFound, Origin.ErrorScreen);
         if (await FromDiskCache(d2dCanvas, path) is { } cached) return cached;
 
         using var file = new ImageFile(path);
-        if (await Decode(d2dCanvas, file, purpose) is PreviewDisplayItem item) return item;
+        if (await Decode(d2dCanvas, file, purpose, ct: ct) is PreviewDisplayItem item) return item;
 
         // Asked after Decode, so a mislabelled file is judged by the format its header showed.
         if (purpose == Purpose.PreviewLight && ChainFor(file, Purpose.PreviewHeavy).Count > 0) return null;
@@ -109,7 +109,7 @@ internal static class ImageReader
     /// False when prefetching a neighbour: an oversized image's tiles could take gigabytes, so it is not
     /// decoded yet.
     /// </param>
-    /// <param name="ct">Cancels a large decode (the user moved on). Normal decodes don't observe it.</param>
+    /// <param name="ct">Cancels a large decode or a RAW develop (the user moved on). Other decodes don't observe it.</param>
     /// <returns>
     /// <c>Item</c>: the image, or the error screen when nothing could read it; null when an oversized image
     /// was not allowed here or its decode was cancelled, so the caller retries later. <c>Oversized</c>: the
@@ -123,7 +123,14 @@ internal static class ImageReader
         using var file = new ImageFile(path);
         if (!knownOversized)
         {
-            if (await Decode(d2dCanvas, file, Purpose.Hq, ct: CancellationToken.None) is HqDisplayItem hq) return (hq, false);
+            try
+            {
+                if (await Decode(d2dCanvas, file, Purpose.Hq, ct: ct) is HqDisplayItem hq) return (hq, false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return (null, false);
+            }
             // Preview metadata can't always tell up front (missing, or cached by an older build), so a failure
             // may mean "too big". The size probe keeps a genuinely broken file on the error path.
             if (!await IsOversized(d2dCanvas, file)) return (HqFailed(), false);
@@ -160,7 +167,7 @@ internal static class ImageReader
     /// as what it really is.
     /// </summary>
     /// <param name="onAttempt">Called before each reader runs (the profiler counts and names them).</param>
-    /// <param name="ct">Cancels a <see cref="Purpose.Large"/> decode; surfaces as OperationCanceledException.</param>
+    /// <param name="ct">Cancels a large decode or a RAW develop; surfaces as OperationCanceledException.</param>
     internal static async Task<DisplayItem?> Decode(ICanvasResourceCreatorWithDpi ctrl, ImageFile file,
         Purpose purpose, Action<DecodeStep>? onAttempt = null, CancellationToken ct = default)
     {
@@ -180,7 +187,7 @@ internal static class ImageReader
     /// <summary>The decoder chain for the file's current format, with the user's settings.</summary>
     private static List<DecodeStep> ChainFor(ImageFile file, Purpose purpose) =>
         DecoderChains.For(file.Format, file.Extension, purpose,
-            new ReadOptions(AppConfig.Settings.OpenExitZoom, AppConfig.Settings.RawDecoderPriority),
+            new ReadOptions(AppConfig.Settings.OpenExitZoom, AppConfig.Settings.RawDecoderOrder),
             CodecDiscovery.Support);
 
     /// <summary>
@@ -234,10 +241,8 @@ internal static class ImageReader
             DecodeStep.WicResized => await WicReader.GetResized(ctrl, file),
             DecodeStep.WicHq => await WicReader.GetHq(ctrl, file),
             DecodeStep.WicRawHq => await WicReader.GetHq(ctrl, file, isRaw: true),
-            DecodeStep.MagickHq => await MagickNetWrap.GetHq(ctrl, file.ReleaseForPathReader()),
-            DecodeStep.MagickRawHq => await MagickNetWrap.GetHq(ctrl, file.ReleaseForPathReader(), isRaw: true),
+            DecodeStep.MagickHq => MagickNetWrap.GetHq(ctrl, file.ReleaseForPathReader()),
             DecodeStep.MagickResized => await MagickNetWrap.GetResized(ctrl, file.ReleaseForPathReader()),
-            DecodeStep.MagickRawEmbedded => await MagickNetWrap.GetEmbeddedForRawFile(ctrl, file.ReleaseForPathReader()),
             DecodeStep.MagicScalerResized => await MagicScalerWrap.GetResized(ctrl, file),
             DecodeStep.PsdEmbedded => await PsdReader.GetEmbedded(ctrl, file.ReleaseForPathReader()),
             DecodeStep.SvgHq => await SvgReader.GetHq(ctrl, file.ReleaseForPathReader()),
@@ -251,6 +256,9 @@ internal static class ImageReader
             DecodeStep.IcoHq => await IcoReader.GetHq(ctrl, file),
             DecodeStep.IcoPreview => await IcoReader.GetPreview(ctrl, file),
             DecodeStep.Rawler => RawlerWrapper.GetHq(ctrl, file.ReleaseForPathReader()),
+            DecodeStep.LibRawEmbedded => await NativeRawReader.GetEmbedded(ctrl, file.ReleaseForPathReader()),
+            DecodeStep.LibRawDeveloped => NativeRawReader.GetDeveloped(ctrl, file.ReleaseForPathReader(), ct),
+            DecodeStep.LibRawHq => await NativeRawReader.GetHq(ctrl, file.ReleaseForPathReader(), ct),
             DecodeStep.LargeHeif => LargeImageReader.DecodeHeif(ctrl, file.ReleaseForPathReader(), ct),
             DecodeStep.LargeWic => await LargeImageReader.DecodeWic(ctrl, file, ct),
             DecodeStep.LargeMagick => LargeImageReader.DecodeMagick(ctrl, file.ReleaseForPathReader(), ct),

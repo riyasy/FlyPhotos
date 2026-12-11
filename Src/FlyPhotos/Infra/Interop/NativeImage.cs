@@ -13,7 +13,7 @@ namespace FlyPhotos.Infra.Interop;
 /// free memory that is still being read.</remarks>
 public sealed unsafe class NativeImage : IDisposable
 {
-    internal enum Owner { Heif, Dds, Rust, Wic }
+    internal enum Owner { Heif, Dds, Rust, Wic, Raw }
 
     private readonly Owner _owner;
     private readonly int _length;
@@ -87,6 +87,9 @@ public sealed unsafe class NativeImage : IDisposable
                 break;
             case Owner.Wic:
                 System.Runtime.InteropServices.NativeMemory.Free((void*)data);
+                break;
+            case Owner.Raw:
+                NativeRawBridge.fly_raw_free(data);
                 break;
         }
     }

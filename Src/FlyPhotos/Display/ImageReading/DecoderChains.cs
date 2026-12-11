@@ -40,24 +40,25 @@ internal enum DecodeStep
     HeifEmbeddedOnly, HeifResized, HeifHq, AvifHq,
     DdsHq, DdsResized,
     WicEmbedded, WicResized, WicHq, WicRawHq,
-    MagickHq, MagickRawHq, MagickResized, MagickRawEmbedded,
+    MagickHq, MagickResized,
     MagicScalerResized,
     PsdEmbedded, SvgHq, SvgResized, PdfHq, PdfResized,
     Gif, Webp, Png, Tiff, IcoHq, IcoPreview,
     Rawler,
+    LibRawEmbedded, LibRawDeveloped, LibRawHq,
     LargeHeif, LargeWic, LargeMagick
 }
 
 /// <summary>The user settings that change which decoders are tried.</summary>
 /// <param name="SkipEmbedded">Open-exit-zoom: the first photo skips its low-res embedded preview.</param>
-/// <param name="RawPriority">The order RAW decoders are tried in.</param>
-internal sealed record ReadOptions(bool SkipEmbedded, IReadOnlyList<RawDecoder> RawPriority);
+/// <param name="RawOrder">The order RAW decoders are tried in.</param>
+internal sealed record ReadOptions(bool SkipEmbedded, IReadOnlyList<RawDecoder> RawOrder);
 
 /// <summary>Which extensions each codec family can read. Built once by CodecDiscovery; tests build their own.</summary>
 internal sealed class CodecSupport(
     IReadOnlySet<string> wic, IReadOnlySet<string> wicRaw,
-    IReadOnlySet<string> magick, IReadOnlySet<string> magickRaw,
-    IReadOnlySet<string> rawler)
+    IReadOnlySet<string> magick,
+    IReadOnlySet<string> rawler, IReadOnlySet<string> libRaw)
 {
     /// <summary>WIC can read the extension.</summary>
     public bool Wic(string ext) => wic.Contains(ext);
@@ -71,17 +72,18 @@ internal sealed class CodecSupport(
     /// <summary>ImageMagick can read the extension.</summary>
     public bool Magick(string ext) => magick.Contains(ext);
 
-    /// <summary>ImageMagick can read the extension as RAW.</summary>
-    public bool MagickRaw(string ext) => magickRaw.Contains(ext);
-
-    /// <summary>ImageMagick can read the extension, and not as RAW.</summary>
-    public bool MagickNonRaw(string ext) => magick.Contains(ext) && !magickRaw.Contains(ext);
+    /// <summary>ImageMagick can read the extension, and it is not a camera RAW.</summary>
+    public bool MagickNonRaw(string ext) => magick.Contains(ext) && !Raw(ext);
 
     /// <summary>Rawler can read the extension.</summary>
     public bool Rawler(string ext) => rawler.Contains(ext);
 
+    /// <summary>LibRaw (FlyNativeLibRaw) is tried for the extension.</summary>
+    public bool LibRaw(string ext) => libRaw.Contains(ext);
+
     /// <summary>The extension is a camera RAW format for any of the RAW decoders.</summary>
-    public bool Raw(string ext) => rawler.Contains(ext) || wicRaw.Contains(ext) || magickRaw.Contains(ext);
+    public bool Raw(string ext) =>
+        libRaw.Contains(ext) || rawler.Contains(ext) || wicRaw.Contains(ext);
 }
 
 /// <summary>
@@ -104,6 +106,8 @@ internal static class DecoderChains
     {
         // ImageMagick always decodes the whole image, as float pixels (326-631 MB at 24 MP).
         DecodeStep.MagickResized => true,
+        // A half-size develop: 0.3-0.9 s and 100-200 MB at 24-45 MP.
+        DecodeStep.LibRawDeveloped => true,
         // libheif decodes the primary image, then scales it (210-387 MB).
         DecodeStep.HeifResized => true,
         // Only JPEG decodes at reduced size. JXL and the long tail decode fully first (129 MB for a 29 MP JXL).
@@ -181,11 +185,13 @@ internal static class DecoderChains
                 Add(DecodeStep.LargeMagick, codecs.Magick(extension));
                 break;
 
+            // ImageMagick reads RAW through an older LibRaw than FlyNativeLibRaw's: never tried for RAW.
             case (Purpose.Preview, _):
+                Add(DecodeStep.LibRawEmbedded, codecs.LibRaw(extension));
                 Add(DecodeStep.WicEmbedded, codecs.Wic(extension));
-                Add(DecodeStep.MagickRawEmbedded, codecs.MagickRaw(extension));
+                Add(DecodeStep.LibRawDeveloped, codecs.LibRaw(extension));
                 Add(DecodeStep.MagicScalerResized, codecs.Wic(extension));
-                Add(DecodeStep.MagickResized, codecs.Magick(extension));
+                Add(DecodeStep.MagickResized, codecs.MagickNonRaw(extension));
                 break;
         }
         return chain;
@@ -207,8 +213,8 @@ internal static class DecoderChains
                     Add(DecodeStep.HeifEmbeddedOnly);
                     break;
                 case ImageFormat.Jpeg or ImageFormat.Bmp or ImageFormat.Other:
+                    Add(DecodeStep.LibRawEmbedded, codecs.LibRaw(extension));
                     Add(DecodeStep.WicEmbedded, codecs.Wic(extension));
-                    Add(DecodeStep.MagickRawEmbedded, codecs.MagickRaw(extension));
                     break;
             }
         }
@@ -245,16 +251,16 @@ internal static class DecoderChains
             }
         }
 
-        // The RAW decoders that read the extension, in the user's priority order.
+        // The RAW decoders that read the extension, in the user's order.
         void AddRawDecoders()
         {
-            foreach (var raw in options.RawPriority)
+            foreach (var raw in options.RawOrder)
             {
                 switch (raw)
                 {
+                    case RawDecoder.LibRaw: Add(DecodeStep.LibRawHq, codecs.LibRaw(extension)); break;
                     case RawDecoder.Rawler: Add(DecodeStep.Rawler, codecs.Rawler(extension)); break;
                     case RawDecoder.WIC: Add(DecodeStep.WicRawHq, codecs.WicRaw(extension)); break;
-                    case RawDecoder.ImageMagick: Add(DecodeStep.MagickRawHq, codecs.MagickRaw(extension)); break;
                 }
             }
         }

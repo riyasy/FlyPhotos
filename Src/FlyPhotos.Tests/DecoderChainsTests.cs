@@ -16,11 +16,11 @@ public sealed class DecoderChainsTests
         wic: Set(".jpg", ".png", ".gif", ".webp", ".bmp", ".tif", ".heic", ".nef", ".dng", ".jxl", ".dds"),
         wicRaw: Set(".nef", ".dng"),
         magick: Set(".jpg", ".png", ".webp", ".heic", ".avif", ".psd", ".nef", ".dng", ".jxl", ".tga", ".dds"),
-        magickRaw: Set(".nef", ".dng"),
-        rawler: Set(".nef"));
+        rawler: Set(".nef"),
+        libRaw: Set(".nef", ".dng"));
 
-    /// <summary>The app's default settings: embedded previews on, RAW decoders WIC → Rawler → Magick.</summary>
-    private static readonly ReadOptions Defaults = new(false, [RawDecoder.WIC, RawDecoder.Rawler, RawDecoder.ImageMagick]);
+    /// <summary>The app's default settings: embedded previews on, RAW decoders LibRaw → Rawler → WIC.</summary>
+    private static readonly ReadOptions Defaults = new(false, [RawDecoder.LibRaw, RawDecoder.Rawler, RawDecoder.WIC]);
 
     /// <summary>The chain for a file with this extension, its format taken from the extension.</summary>
     private static List<D> Chain(string ext, Purpose purpose, ReadOptions? options = null) =>
@@ -74,11 +74,11 @@ public sealed class DecoderChainsTests
         // JXL has no thumbnail and no reduced-size decode: only the quick thumbnail attempt is light.
         CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagicScalerResized, D.MagickResized }, Chain(".jxl", Purpose.Preview));
         CollectionAssert.AreEqual(new[] { D.WicEmbedded }, Chain(".jxl", Purpose.PreviewLight));
-        CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagickRawEmbedded }, Chain(".nef", Purpose.PreviewLight));
+        CollectionAssert.AreEqual(new[] { D.LibRawEmbedded, D.WicEmbedded }, Chain(".nef", Purpose.PreviewLight));
         // ImageMagick only: nothing light at all.
         Assert.AreEqual(0, Chain(".tga", Purpose.PreviewLight).Count);
         // The DNG codec may return the full-size image as the thumbnail (iPhone ProRAW).
-        Assert.AreEqual(0, Chain(".dng", Purpose.PreviewLight).Count);
+        CollectionAssert.AreEqual(new[] { D.LibRawEmbedded }, Chain(".dng", Purpose.PreviewLight));
     }
 
     [TestMethod]
@@ -116,15 +116,32 @@ public sealed class DecoderChainsTests
     [TestMethod]
     public void Raw_decoders_follow_the_user_priority()
     {
-        CollectionAssert.AreEqual(new[] { D.WicRawHq, D.Rawler, D.MagickRawHq }, Chain(".nef", Purpose.Hq));
-        CollectionAssert.AreEqual(new[] { D.MagickRawHq, D.Rawler, D.WicRawHq },
-            Chain(".nef", Purpose.Hq, Defaults with { RawPriority = [RawDecoder.ImageMagick, RawDecoder.Rawler, RawDecoder.WIC] }));
+        CollectionAssert.AreEqual(new[] { D.LibRawHq, D.Rawler, D.WicRawHq }, Chain(".nef", Purpose.Hq));
+        CollectionAssert.AreEqual(new[] { D.WicRawHq, D.Rawler, D.LibRawHq },
+            Chain(".nef", Purpose.Hq, Defaults with { RawOrder =[RawDecoder.WIC, RawDecoder.Rawler, RawDecoder.LibRaw] }));
     }
 
     [TestMethod]
-    public void Raw_preview_tries_embedded_previews_before_resizing() =>
-        CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagickRawEmbedded, D.MagicScalerResized, D.MagickResized },
+    public void Raw_preview_tries_embedded_previews_before_developing() =>
+        CollectionAssert.AreEqual(new[] { D.LibRawEmbedded, D.WicEmbedded, D.LibRawDeveloped, D.MagicScalerResized },
             Chain(".nef", Purpose.Preview));
+
+    [TestMethod]
+    public void First_raw_photo_shows_an_embedded_jpeg_then_the_raw_decoders() =>
+        CollectionAssert.AreEqual(new[] { D.LibRawEmbedded, D.WicEmbedded, D.LibRawHq, D.Rawler, D.WicRawHq },
+            Chain(".nef", Purpose.FirstPreview));
+
+    [TestMethod]
+    public void Imagemagick_is_never_tried_for_raw()
+    {
+        // The stand-in Magick set claims .nef: the RAW decoders own it anyway.
+        foreach (var purpose in new[] { Purpose.FirstPreview, Purpose.Preview, Purpose.Hq })
+            Assert.IsFalse(Chain(".nef", purpose).Any(step => step.ToString().StartsWith("Magick")), purpose.ToString());
+    }
+
+    [TestMethod]
+    public void Raw_develop_preview_is_heavy() =>
+        Assert.IsTrue(DecoderChains.IsHeavy(D.LibRawDeveloped, ImageFormat.Other, ".nef"));
 
     [TestMethod]
     public void Jpeg_aliases_get_the_same_chain() =>

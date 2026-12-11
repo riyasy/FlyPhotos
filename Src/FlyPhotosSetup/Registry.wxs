@@ -75,6 +75,7 @@
           <RegistryValue Key="SupportedTypes" Name=".cap" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".cr2" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".cr3" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".crm" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".crw" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".dcs" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".dcr" Type="string" Value="" />
@@ -95,6 +96,7 @@
           <RegistryValue Key="SupportedTypes" Name=".pef" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".ptx" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".pxn" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".qtk" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".raf" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".raw" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".rw2" Type="string" Value="" />
@@ -102,7 +104,6 @@
           <RegistryValue Key="SupportedTypes" Name=".sr2" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".srf" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".srw" Type="string" Value="" />
-          <RegistryValue Key="SupportedTypes" Name=".x3f" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".dng" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".psd" Type="string" Value="" />
           <RegistryValue Key="SupportedTypes" Name=".svg" Type="string" Value="" />
@@ -177,6 +178,7 @@
             <RegistryValue Key="FileAssociations" Name=".cap" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".cr2" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".cr3" Type="string" Value="FlyPhotos.Image" />
+            <RegistryValue Key="FileAssociations" Name=".crm" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".crw" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".dcs" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".dcr" Type="string" Value="FlyPhotos.Image" />
@@ -197,6 +199,7 @@
             <RegistryValue Key="FileAssociations" Name=".pef" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".ptx" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".pxn" Type="string" Value="FlyPhotos.Image" />
+            <RegistryValue Key="FileAssociations" Name=".qtk" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".raf" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".raw" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".rw2" Type="string" Value="FlyPhotos.Image" />
@@ -204,7 +207,6 @@
             <RegistryValue Key="FileAssociations" Name=".sr2" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".srf" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".srw" Type="string" Value="FlyPhotos.Image" />
-            <RegistryValue Key="FileAssociations" Name=".x3f" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".dng" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".psd" Type="string" Value="FlyPhotos.Image" />
             <RegistryValue Key="FileAssociations" Name=".svg" Type="string" Value="FlyPhotos.Image" />

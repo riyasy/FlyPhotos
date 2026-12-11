@@ -672,7 +672,7 @@
                                         CanDragItems="True"
                                         CanReorderItems="True"
                                         CornerRadius="8"
-                                        ItemsSource="{x:Bind local:AppConfig.Settings.RawDecoderPriority}"
+                                        ItemsSource="{x:Bind local:AppConfig.Settings.RawDecoderOrder}"
                                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
                                         ScrollViewer.HorizontalScrollMode="Enabled"
                                         ScrollViewer.VerticalScrollBarVisibility="Disabled"

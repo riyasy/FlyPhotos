@@ -111,6 +111,7 @@
 			<uap:FileType>.cap</uap:FileType>
 			<uap:FileType>.cr2</uap:FileType>
 			<uap:FileType>.cr3</uap:FileType>
+			<uap:FileType>.crm</uap:FileType>
 			<uap:FileType>.crw</uap:FileType>
 			<uap:FileType>.dcs</uap:FileType>
 			<uap:FileType>.dcr</uap:FileType>
@@ -131,6 +132,7 @@
 			<uap:FileType>.pef</uap:FileType>
 			<uap:FileType>.ptx</uap:FileType>
 			<uap:FileType>.pxn</uap:FileType>
+			<uap:FileType>.qtk</uap:FileType>
 			<uap:FileType>.raf</uap:FileType>
 			<uap:FileType>.raw</uap:FileType>
 			<uap:FileType>.rw2</uap:FileType>
@@ -138,7 +140,6 @@
 			<uap:FileType>.sr2</uap:FileType>
 			<uap:FileType>.srf</uap:FileType>
 			<uap:FileType>.srw</uap:FileType>
-			<uap:FileType>.x3f</uap:FileType>
 			<uap:FileType>.dng</uap:FileType>
 			
 			<!-- Supports implemented by Fly -->

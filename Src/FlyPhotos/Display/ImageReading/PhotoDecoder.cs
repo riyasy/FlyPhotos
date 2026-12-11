@@ -34,9 +34,9 @@ internal interface IPhotoDecoder
 
     /// <summary>
     /// The preview. Null when the light pass found nothing and the preview needs a full-image decode
-    /// (<see cref="Purpose.PreviewHeavy"/>).
+    /// (<see cref="Purpose.PreviewHeavy"/>). <paramref name="ct"/> stops a RAW develop: OperationCanceledException.
     /// </summary>
-    Task<PreviewDisplayItem?> LoadPreview(Photo photo, Purpose purpose);
+    Task<PreviewDisplayItem?> LoadPreview(Photo photo, Purpose purpose, CancellationToken ct);
 
     /// <summary>Writes a preview to the disk cache under its own lease (it may be released meanwhile).</summary>
     Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, int width, int height);
@@ -98,8 +98,8 @@ internal sealed class PhotoDecoder : IPhotoDecoder
         return hq;
     });
 
-    public Task<PreviewDisplayItem?> LoadPreview(Photo photo, Purpose purpose) =>
-        Task.Run(() => ImageReader.GetPreview(_device, photo.FilePath, purpose));
+    public Task<PreviewDisplayItem?> LoadPreview(Photo photo, Purpose purpose, CancellationToken ct) =>
+        Task.Run(() => ImageReader.GetPreview(_device, photo.FilePath, purpose, ct));
 
     public Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, int width, int height) =>
         Task.Run(() => PutInDiskCache(path, preview, width, height));

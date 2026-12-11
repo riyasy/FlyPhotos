@@ -20,14 +20,14 @@ internal static class CodecDiscovery
     private static readonly HashSet<string> _flyExtensions = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly HashSet<string> _imageMagickExtensions = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly HashSet<string> _imageMagickRawExtensions = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly HashSet<string> _imageMagickNonRawExtensions = new(StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> _rawlerRawExtensions = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> _libRawExtensions = new(NativeRawWrapper.Extensions,StringComparer.OrdinalIgnoreCase);
 
     public static HashSet<string> SupportedExtensions { get; } = new(StringComparer.OrdinalIgnoreCase);
 
 
-    private static readonly string[] ProbableImageMagickStandardExtensions =
+    // Offered to ImageMagick when no WIC or Fly codec reads them. Not exhaustive, and no camera RAW (never Magick's).
+    private static readonly string[] ProbableImageMagickExtensions =
     [
         // Standard
         ".bmp",".dib",".rle",".gif",".ico",".icon",".cur",
@@ -51,31 +51,6 @@ internal static class CodecDiscovery
         // Fly-specific
         ".psd",".svg"
     ];
-
-    private static readonly string[] ProbableImageMagickRawExtensions =
-    [
-        ".3fr",".ari",".arw",".bay",".cap",
-        ".cr2",".cr3",".crw",
-        ".dcs",".dcr",".drf",
-        ".eip",".erf",".fff",
-        ".iiq",".k25",".kdc",
-        ".mef",".mos",".mrw",
-        ".nef",".nrw",
-        ".orf",".ori",
-        ".pef",".ptx",".pxn",
-        ".raf",".raw",
-        ".rw2",".rwl",
-        ".sr2",".srf",".srw",
-        ".x3f",".dng"
-    ];
-
-
-
-    // If no WIC codec (or any Fly custom codec) is found for a file extension,
-    // we can check this list to see if ImageMagick supports it.
-    // This is not an exhaustive list of ImageMagick supported formats.
-    private static readonly string[] ProbableImageMagickExtensions =
-        [.. ProbableImageMagickStandardExtensions, .. ProbableImageMagickRawExtensions];
 
     static CodecDiscovery()
     {
@@ -112,18 +87,10 @@ internal static class CodecDiscovery
         foreach (var codecInfo in _codecInfoList)
             SupportedExtensions.UnionWith(codecInfo.FileExtensions);
 
-        foreach (var ext in ProbableImageMagickRawExtensions)
-            if (_imageMagickExtensions.Contains(ext))
-                _imageMagickRawExtensions.Add(ext);
-
-        foreach (var ext in _imageMagickExtensions)
-            if (!_imageMagickRawExtensions.Contains(ext))
-                _imageMagickNonRawExtensions.Add(ext);
-
         _rawlerRawExtensions.UnionWith(GetRawlerSupportedExtensions_FromSnapShot());
 
         Support = new CodecSupport(_wicExtensions, _wicRawExtensions, _imageMagickExtensions,
-            _imageMagickRawExtensions, _rawlerRawExtensions);
+            _rawlerRawExtensions, _libRawExtensions);
     }
 
     /// <summary>Which extensions each codec family reads: the one place callers ask.</summary>
@@ -147,7 +114,8 @@ internal static class CodecDiscovery
             new() { FriendlyName = "SVG Decoder", Type = "Fly", FileExtensions = [".svg"] },
             new() { FriendlyName = "HEIC Decoder", Type = "Fly", FileExtensions = [.. HeifExtensions] },
             new() { FriendlyName = "DDS Decoder", Type = "Fly", FileExtensions = [".dds"] },
-            new() { FriendlyName = "PDF Decoder", Type = "Fly", FileExtensions = [".pdf"] }
+            new() { FriendlyName = "PDF Decoder", Type = "Fly", FileExtensions = [".pdf"] },
+            new() { FriendlyName = "RAW Decoder (LibRaw)", Type = "Fly", FileExtensions = [.. _libRawExtensions] }
         };
         return list;
     }
@@ -186,7 +154,7 @@ internal static class CodecDiscovery
     /// Rawler returns upper-case strings without a leading dot (e.g. "ARW"),
     /// so we lower-case them and prepend "."
     /// </summary>
-    private static IEnumerable<string> GetRawlerSupportedExtensions()
+    internal static List<string> GetRawlerSupportedExtensions()
     {
         var result = new List<string>();
         nint formats = NativeRustBridge.rawler_get_supported_formats(out int size);
@@ -255,14 +223,12 @@ internal static class CodecDiscovery
         ".Xv", ".Y", ".Ycbcr", ".Ycbcra", ".Yuv", ".Dib", ".Tif"
     };
 
-    // Snapshot of rawler_get_supported_formats() for the bundled fly_rust_bridge.dll, already shaped the
-    // way GetRawlerSupportedExtensions emits them (lower-case, leading dot). Using this instead of the live
-    // P/Invoke keeps fly_rust_bridge.dll unloaded during CodecDiscovery's static ctor — the Rust DLL now
-    // loads on first actual use (rawler RAW decode or SVG render). Re-snapshot if the rawler crate changes.
-    private static readonly string[] RawlerSupportedFormatsSnapshot =
+    // GetRawlerSupportedExtensions' output, so the static ctor doesn't load fly_rust_bridge.dll. Re-snapshot if the
+    // rawler crate changes; .x3f is left out because rawler's X3F decoder is a stub.
+    internal static readonly string[] RawlerSupportedFormatsSnapshot =
     [
         ".ari", ".arw", ".cr2", ".cr3", ".crm", ".crw", ".dcr", ".dcs", ".dng", ".erf",
         ".iiq", ".kdc", ".mef", ".mos", ".mrw", ".nef", ".nrw", ".orf", ".ori", ".pef",
-        ".raf", ".raw", ".rw2", ".rwl", ".srw", ".3fr", ".fff", ".x3f", ".qtk"
+        ".raf", ".raw", ".rw2", ".rwl", ".srw", ".3fr", ".fff", ".qtk"
     ];
 }

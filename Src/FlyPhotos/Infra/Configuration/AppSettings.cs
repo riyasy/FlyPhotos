@@ -108,8 +108,9 @@ public class AppSettings
 
     // String serialization for elements is handled by [JsonConverter] on the RawDecoder type,
     // since property-level JsonStringEnumConverter<T> does not apply to collection elements.
-    public ObservableCollection<RawDecoder> RawDecoderPriority { get; set; } =
-        [RawDecoder.WIC, RawDecoder.Rawler, RawDecoder.ImageMagick];
+    // A new name, not RawDecoderPriority: older settings files hold the order without LibRaw, which would hide it.
+    public ObservableCollection<RawDecoder> RawDecoderOrder { get; set; } =
+        [RawDecoder.LibRaw, RawDecoder.Rawler, RawDecoder.WIC];
 
     /// <summary>
     /// Only the commands whose keys the user changed, keyed by CommandId member name (never its

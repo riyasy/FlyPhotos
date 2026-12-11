@@ -115,7 +115,7 @@ internal sealed class PrefetchCache : IDisposable
         // The photo object it loads for. A photo removed (and its key forgotten) meanwhile no longer matches what
         // _getPhoto returns for the key, so Complete releases the result instead of storing it.
         public readonly Photo Photo = photo;
-        // Cancelled when the job is abandoned or the cache is disposed. Only the tiled large-image decode observes it.
+        // Cancelled when the job is abandoned or the cache is disposed. Large-image decodes and RAW develops observe it.
         public readonly CancellationTokenSource Cts = new();
         // Cancelled, or made stale by a RAW setting change: its result is released, not stored. Prefetch thread only,
         // except Orphan, which runs after that thread has stopped.
@@ -383,7 +383,7 @@ internal sealed class PrefetchCache : IDisposable
     {
         if (job.Abandoned) return;
         job.Abandoned = true;
-        job.Cts.Cancel(); // only the large-image decode observes it; the others finish and are released
+        job.Cts.Cancel(); // only large-image decodes and RAW develops observe it; the others finish and are released
     }
 
     // -------------------------------------------------------------------------
@@ -411,7 +411,7 @@ internal sealed class PrefetchCache : IDisposable
             {
                 case LoadKind.PreviewLight or LoadKind.PreviewHeavy:
                     var purpose = spec.Kind == LoadKind.PreviewHeavy ? Purpose.PreviewHeavy : Purpose.PreviewLight;
-                    job.Preview = await _decoder.LoadPreview(photo, purpose).ConfigureAwait(false);
+                    job.Preview = await _decoder.LoadPreview(photo, purpose, job.Cts.Token).ConfigureAwait(false);
                     break;
                 case LoadKind.Hq:
                     job.Hq = await _decoder.LoadHq(photo, spec.AllowLarge, job.Cts.Token).ConfigureAwait(false);
@@ -420,6 +420,10 @@ internal sealed class PrefetchCache : IDisposable
                     await WriteToDiskCache(photo).ConfigureAwait(false);
                     break;
             }
+        }
+        catch (OperationCanceledException) when (job.Cts.IsCancellationRequested)
+        {
+            job.Failed = true; // abandoned: Complete releases it
         }
         catch (Exception ex)
         {
