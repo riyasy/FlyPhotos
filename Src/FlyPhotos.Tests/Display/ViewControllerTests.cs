@@ -900,6 +900,20 @@ public sealed class ViewControllerTests
         NearPoint(new Point(250, 200), s.Pos, 1e-6, "centred in it");
     }
 
+    [TestMethod]
+    public void ImageSizedResize_KeepsTheImageSize_WithFitPadding()
+    {
+        AppConfig.Settings.ImageFitPercentage = 90;
+        var r = new Rig();
+        r.Show("A", 4000, 3000); // 900×675 at (50, 62.5) in 1000×800
+        r.M.ImageSizedResize(new Point(50, 62.5), new Size(900, 675));
+        Near(0.225, r.Scale, 1e-6, "not shrunk by the padding again");
+        NearPoint(new Point(450, 337.5), r.Pos, 1e-6, "same place on screen");
+        Assert.IsFalse(r.Fitted, "no longer at the fit");
+        r.ResizeTo(1000, 800);
+        Near(0.225, r.Scale, 1e-6, "a later resize doesn't snap it to the fit");
+    }
+
     // ---------------------------------------------------------------- zoom commands
 
     [TestMethod]

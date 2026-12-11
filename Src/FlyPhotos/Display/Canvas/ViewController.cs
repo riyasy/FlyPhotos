@@ -441,10 +441,15 @@ internal sealed class ViewController
         CanvasSize = newSize;
         if (!HasPhoto) return;
         StopMotion();
-        if (Fitted && FitTarget() < _view.Scale - ViewRules.ScaleTolerance)
+        // Fits by the image's edges, not the fit padding: the window was sized to the image, so padding would shrink it.
+        var edgeFit = ViewRules.FitScale(CanvasSize, _view.ImageSize, _view.Rotation, edgeToEdge: true);
+        if (Fitted && edgeFit < _view.Scale - ViewRules.ScaleTolerance)
             RefitNow();
         else
+        {
             _view = _view with { Pos = new Point(_view.Pos.X - shift.X, _view.Pos.Y - shift.Y) };
+            if (Fitted && !ViewRules.SameScale(_view.Scale, FitTarget())) _fit = FitMode.Free;
+        }
         PublishStates();
     }
 
