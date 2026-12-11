@@ -102,20 +102,18 @@ internal static class WicReader
         }
 
         // LOAD THE RAW DATA ITSELF
+        // Our decoder, not Win2D's: WicFrame retries the CR3 codec's first-call failure on it, and one whose
+        // preview call failed above decodes first time.
+        decoder ??= await BitmapDecoder.CreateAsync(stream);
         var rawRotation = 0;
         // NIKON NEF decoder doesn't apply EXIF orientation to RAW decode.
         // Also 90/270 seems inverted for them, so we save rotation to apply during rendering.
-        if (isNefExt)
-        {
-            decoder ??= await BitmapDecoder.CreateAsync(stream);
-            if (IsNikonNefCodec(decoder))
-                rawRotation = await GetRotationFromMetaDataNikonNefCodec(decoder.BitmapProperties);
-            stream.Seek(0);
-        }
+        if (isNefExt && IsNikonNefCodec(decoder))
+            rawRotation = await GetRotationFromMetaDataNikonNefCodec(decoder.BitmapProperties);
 
         // RAW codecs render to sRGB.
-        var rawBitmap = await WicFrame.LoadConvertedAsync(ctrl, stream, ColorManagement.FromSrgb);
-        return new StaticHqDisplayItem(rawBitmap, Origin.Disk, rawRotation);
+        using var raw = await WicFrame.DecodeAsync(await decoder.GetFrameAsync(0), ColorManagement.FromSrgb);
+        return new StaticHqDisplayItem(raw.ToCanvasBitmap(ctrl), Origin.Disk, rawRotation);
     }
 
     /// <summary>

@@ -25,6 +25,11 @@ public sealed class ImageFormatTests
         Assert.AreEqual(ImageFormat.Avif, ImageFormats.Detect(
             [0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66, 0, 0, 0, 0]));
 
+    // The HEVC preview LibRaw hands back for a CR3 shot in HDR PQ: no JPEG start, no ftyp.
+    [TestMethod]
+    public void Cr3_hevc_preview_is_not_a_jpeg() =>
+        Assert.IsNull(ImageFormats.Detect([0x00, 0x00, 0x00, 0x14, .."CISZ"u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+
     [TestMethod]
     public void Mif1_major_brand_with_avif_compatible_brand_is_avif() =>
         Assert.AreEqual(ImageFormat.Avif, ImageFormats.Detect(Ftyp("mif1", "miaf", "avif")));

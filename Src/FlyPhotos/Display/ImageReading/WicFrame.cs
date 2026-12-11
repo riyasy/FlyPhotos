@@ -44,7 +44,7 @@ internal static class WicFrame
 
     /// <summary>Decodes the frame at full size with no colour management and straight alpha, for a caller that converts
     /// it itself (<c>Layout.StraightBgra</c>, which premultiplies): converting premultiplied 8-bit loses precision.</summary>
-    public static IAsyncOperation<SoftwareBitmap> DecodeUnmanagedAsync(BitmapFrame frame) =>
+    public static Task<SoftwareBitmap> DecodeUnmanagedAsync(BitmapFrame frame) =>
         Decode(frame, Identity, ColorManagementMode.DoNotColorManage, BitmapAlphaMode.Straight);
 
     /// <summary>Decodes the first frame of <paramref name="stream"/> and uploads it, converted by its own profile
@@ -114,11 +114,26 @@ internal static class WicFrame
     }
 
     // A SoftwareBitmap, not GetPixelDataAsync: that hands back a managed LOH array per decode.
-    private static IAsyncOperation<SoftwareBitmap> Decode(BitmapFrame frame, BitmapTransform transform,
+    private static async Task<SoftwareBitmap> Decode(BitmapFrame frame, BitmapTransform transform,
         ColorManagementMode colorManagement = ColorManagementMode.ColorManageToSRgb,
-        BitmapAlphaMode alpha = BitmapAlphaMode.Premultiplied) =>
-        frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, alpha, transform,
+        BitmapAlphaMode alpha = BitmapAlphaMode.Premultiplied)
+    {
+        try
+        {
+            return await Get();
+        }
+        catch (Exception ex) when (ex.HResult == E_INVALIDARG)
+        {
+            // Temporary workaround, measured on one PC only (see docs/backlog.md): the Raw Image Extension fails
+            // a CR3's first decode on a new decoder after doing the work, and the retry takes ~80 ms.
+            return await Get();
+        }
+
+        IAsyncOperation<SoftwareBitmap> Get() => frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, alpha, transform,
             ExifOrientationMode.RespectExifOrientation, colorManagement);
+    }
+
+    private const int E_INVALIDARG = unchecked((int)0x80070057);
 
     /// <summary>
     /// Uploads a decoded Bgra8 frame to Win2D at 96 DPI, so its size in DIPs is its pixel size.

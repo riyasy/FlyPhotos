@@ -29,7 +29,7 @@ internal static class MagickNetWrap
         pingImage.Settings.SetDefines(new DngReadDefines { ReadThumbnail = true });
         pingImage.Ping(path);
 
-        var previewData = pingImage.GetProfile("dng:thumbnail")?.ToByteArray();
+        var previewData = EmbeddedJpeg(pingImage);
         if (previewData == null) return null;
 
         var verticalOrientation = pingImage.Orientation == Orientation.RightTop ||
@@ -197,7 +197,7 @@ internal static class MagickNetWrap
             // Ping reads only metadata and embedded streams — no full RAW decode.
             image.Ping(path);
 
-            var previewData = image.GetProfile("dng:thumbnail")?.ToByteArray();
+            var previewData = EmbeddedJpeg(image);
             if (previewData == null) return (false, null);
 
             using var stream = ClosableStream.Open(previewData);
@@ -208,5 +208,12 @@ internal static class MagickNetWrap
         {
             return (false, null);
         }
+    }
+
+    // Null unless it's a JPEG: a CR3 shot in HDR PQ embeds a bare HEVC preview, which WIC can't read.
+    private static byte[]? EmbeddedJpeg(MagickImage pinged)
+    {
+        var data = pinged.GetProfile("dng:thumbnail")?.ToByteArray();
+        return data != null && ImageFormats.Detect(data) == ImageFormat.Jpeg ? data : null;
     }
 }
