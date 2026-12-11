@@ -460,7 +460,7 @@
                                     <Slider
                                         x:Name="SliderThumbnailSize"
                                         MinWidth="150"
-                                        Maximum="60"
+                                        Maximum="100"
                                         Minimum="30"
                                         SmallChange="10"
                                         StepFrequency="10"
