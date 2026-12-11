@@ -66,12 +66,23 @@ internal static class ViewRules
         return (float)Math.Min(canvasSize.Width * padding / width, canvasSize.Height * padding / height);
     }
 
-    /// <summary>The scale a photo opens at: the fit, but not above 100% unless small images stretch.</summary>
-    public static float DefaultScale(Size canvasSize, Size imageSize, int imageRotation, bool edgeToEdge = false)
+    /// <summary>The scale a photo opens at: the fit, capped at <paramref name="maxScale"/> unless small images stretch.</summary>
+    public static float DefaultScale(Size canvasSize, Size imageSize, int imageRotation, bool edgeToEdge = false,
+        float maxScale = 1.0f)
     {
         var fit = FitScale(canvasSize, imageSize, imageRotation, edgeToEdge);
-        return AppConfig.Settings.StretchSmallImages ? fit : Math.Min(fit, 1.0f);
+        return AppConfig.Settings.StretchSmallImages ? fit : Math.Min(fit, maxScale);
     }
+
+    /// <summary>
+    /// The scale a fitted view follows: Full, the full fit; Default, the default scale capped at the photo's 100%, not
+    /// the image's.
+    /// </summary>
+    public static float FitTarget(FitMode mode, Size canvasSize, Size imageSize, int imageRotation, bool edgeToEdge,
+        float imagePixelsPerPhotoPixel) =>
+        mode == FitMode.Full
+            ? FitScale(canvasSize, imageSize, imageRotation, edgeToEdge)
+            : DefaultScale(canvasSize, imageSize, imageRotation, edgeToEdge, 1f / imagePixelsPerPhotoPixel);
 
     /// <summary>The smallest scale a zoom out may reach (see <see cref="MinZoomOutFixedScale"/>).</summary>
     public static float MinZoomOutScale(Size imageSize)

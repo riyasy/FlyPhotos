@@ -21,13 +21,23 @@ internal enum ViewArrival
     SameImageUpgrade
 }
 
+/// <summary>Whether the view follows the fit, and how far (<see cref="ViewRules.FitTarget"/>).</summary>
+internal enum FitMode
+{
+    /// <summary>The view stays where it is put.</summary>
+    Free,
+    /// <summary>Follows the fit, but not past the photo's 100% unless small images stretch.</summary>
+    Default,
+    /// <summary>Follows the fit the user asked for, enlarging a small photo.</summary>
+    Full
+}
+
 /// <summary>
 /// The view on screen and every rule that changes it: user zoom, pan and rotation, a new photo, a better image, a
 /// resize. W2D thread only, no locks, no Win2D, so the tests drive it directly with a hand-stepped clock.
 /// <para>
-/// <b>Fitted</b> is an intent, "this view follows the fit": resize, upgrade and Retain re-fit while it is set, and
-/// a pan, rotation or anchored zoom clears it. <b>1:1</b> is the target scale being 100%. Both are published as
-/// events after every change.
+/// <see cref="FitMode"/> is an intent, "this view follows the fit": resize, upgrade and Retain re-fit while it isn't
+/// Free. The Fit button shows <see cref="ShownFitted"/>, the 1:1 button the target scale being 100%.
 /// </para>
 /// <para>
 /// The photo-size rules (#195): a preview is laid out at the photo's size by its metadata, an HQ at its own decoded
@@ -74,8 +84,8 @@ internal sealed class ViewController
     /// </summary>
     private float? _imagePixelsPerPhotoPixel;
 
-    /// <summary>The view follows the fit (see the class summary).</summary>
-    private bool _fitted;
+    /// <summary>Whether and how far the view follows the fit (see the class summary).</summary>
+    private FitMode _fit;
 
     /// <summary>The user changed this photo's view since it arrived: worth remembering (RememberPerPhoto).</summary>
     private bool _userChangedView;
@@ -98,7 +108,7 @@ internal sealed class ViewController
     /// <summary>The fitted and 1:1 states as last raised, so the events fire only on a change.</summary>
     private bool _publishedFitted, _publishedOneToOne;
 
-    /// <summary>The view started or stopped following the fit.</summary>
+    /// <summary>The view started or stopped being shown fitted (<see cref="ShownFitted"/>).</summary>
     public event Action<bool> FitToScreenStateChanged;
 
     /// <summary>
@@ -112,7 +122,7 @@ internal sealed class ViewController
         {
             if (field == value) return;
             field = value;
-            if (_fitted && HasPhoto) AnimateToFit();
+            if (Fitted && HasPhoto) AnimateToFit();
         }
     }
 
@@ -273,14 +283,14 @@ internal sealed class ViewController
         var old = _view;
         var centre = CentreOnImage();
         _view = _view with { ImageRect = Layout(imageSize), Rotation = old.Rotation + exifDelta };
-        if (!_motion.Running && _fitted)
+        if (!_motion.Running && Fitted)
         {
-            PlaceFitted();
+            PlaceFitted(perPhoto);
             return;
         }
 
         var ratio = ViewRules.UpgradeScaleRatio(CanvasSize, old.ImageSize, old.Rotation, _imagePixelsPerPhotoPixel,
-            imageSize, _view.Rotation, perPhoto, _fitted);
+            imageSize, _view.Rotation, perPhoto, Fitted);
         _view = _view with { Scale = _view.Scale * ratio };
         if (_motion.Running)
         {
@@ -331,7 +341,8 @@ internal sealed class ViewController
             case PanZoomBehaviourOnNavigation.RetainFromLastPhoto:
                 // A new photo takes its own EXIF rotation; after a placeholder the user's rotation carries over.
                 _view = _view with { Rotation = arrival == ViewArrival.NewPhoto ? exifRotation : _view.Rotation + exifDelta };
-                if (_fitted) PlaceFitted();
+                if (Fitted)
+                    PlaceFitted(perPhoto ?? 1f); // not the last photo's ratio: it would cap this one wrongly
                 else
                 {
                     PlaceAt(left?.ScaleOn(imageSize) ?? retainedScale, centre);
@@ -355,7 +366,7 @@ internal sealed class ViewController
             _view = _view with { Scale = OpenZoomStartScale };
             MoveTo(scale, centre, restart: true, silentReadout: true);
         }
-        _fitted = ViewRules.SameScale(scale, FitScale());
+        _fit = ViewRules.SameScale(scale, FitScale()) ? FitMode.Default : FitMode.Free; // a small photo at 100% stays put
         _userChangedView = false;
     }
 
@@ -365,7 +376,9 @@ internal sealed class ViewController
         _view = _view with { Rotation = restored.Rotation };
         PlaceAt(scale, restored.CentreOnImage);
         // Fitted needs the fit scale and a centred pan.
-        _fitted = ViewRules.SameScale(scale, FitScale()) && ViewRules.IsCentred(_view.Pos, CanvasSize);
+        _fit = ViewRules.SameScale(scale, FitScale()) && ViewRules.IsCentred(_view.Pos, CanvasSize)
+            ? FitMode.Full // a remembered fit was the user's
+            : FitMode.Free;
         _userChangedView = true;
     }
 
@@ -406,11 +419,11 @@ internal sealed class ViewController
         if (_motion.Running && _motion.PinsCentre)
         {
             // Re-aim a pan + zoom at the new canvas, so the launch open-zoom still plays.
-            if (_fitted) AnimateToFit();
+            if (Fitted) AnimateToFit();
             else MoveTo(_motion.TargetScale,
                 ViewRules.ResizedPan(_motion.CentreTarget, oldSize, newSize));
         }
-        else if (_fitted) RefitNow();
+        else if (Fitted) RefitNow();
         else
         {
             StopMotion();
@@ -428,7 +441,7 @@ internal sealed class ViewController
         CanvasSize = newSize;
         if (!HasPhoto) return;
         StopMotion();
-        if (_fitted && FitScale() < _view.Scale - ViewRules.ScaleTolerance)
+        if (Fitted && FitTarget() < _view.Scale - ViewRules.ScaleTolerance)
             RefitNow();
         else
             _view = _view with { Pos = new Point(_view.Pos.X - shift.X, _view.Pos.Y - shift.Y) };
@@ -442,7 +455,7 @@ internal sealed class ViewController
     {
         if (ViewRules.WheelStepTarget(TargetScale, direction, _view.ImageSize) is not { } target) return;
         ZoomAround(target, anchor ?? ViewRules.Centre(CanvasSize));
-        UserChanged(fitted: false);
+        UserChanged(FitMode.Free);
     }
 
     /// <summary>Scales at once around <paramref name="anchor"/> (touchpad, pinch, Shift+wheel), stopping at 100% if asked.</summary>
@@ -456,7 +469,7 @@ internal sealed class ViewController
 
         _view = _view with { Scale = scale, Pos = ViewRules.AnchorPreservingPan(anchor, _view.Pos, from, scale) };
         ZoomChanged?.Invoke(_view.Scale);
-        UserChanged(fitted: false);
+        UserChanged(FitMode.Free);
     }
 
     /// <summary>The next stop (fit, 100%, 400%), animated: centred, or keeping <paramref name="anchor"/> still.</summary>
@@ -467,7 +480,8 @@ internal sealed class ViewController
         if (anchor is { } a) ZoomAround(target, a);
         else MoveTo(target, ViewRules.Centre(CanvasSize));
         // An anchored step isn't centred, so not fitted even at the fit scale.
-        UserChanged(fitted: anchor == null && ViewRules.SameScale(target, fit));
+        var fitted = anchor == null && ViewRules.SameScale(target, fit);
+        UserChanged(fitted ? FitMode.Full : FitMode.Free);
     }
 
     /// <summary>100%, centred, or keeping <paramref name="anchor"/> still.</summary>
@@ -475,12 +489,13 @@ internal sealed class ViewController
     {
         var target = anchor is { } a ? ViewRules.AnchorPreservingPan(a, _view.Pos, _view.Scale, 1f) : ViewRules.Centre(CanvasSize);
         MoveTo(1f, target);
-        UserChanged(fitted: ViewRules.SameScale(1f, FitScale()) && ViewRules.IsCentred(target, CanvasSize));
+        UserChanged(ViewRules.SameScale(1f, FitScale()) && ViewRules.IsCentred(target, CanvasSize) ? FitMode.Default : FitMode.Free);
     }
 
     /// <summary>Fits the image to the window (upscaling a small one), animated or at once.</summary>
     public void Fit(bool animate)
     {
+        _fit = FitMode.Full;
         if (!animate)
         {
             RefitNow();
@@ -488,14 +503,14 @@ internal sealed class ViewController
             return;
         }
         AnimateToFit();
-        UserChanged(fitted: true);
+        UserChanged(_fit);
     }
 
     /// <summary>The closing animation: the image shrinks to a dot.</summary>
     public void ExitZoom()
     {
         MoveTo(ExitZoomTargetScale, ViewRules.Centre(CanvasSize), silentReadout: true);
-        _fitted = false;
+        _fit = FitMode.Free;
         PublishStates();
     }
 
@@ -504,7 +519,7 @@ internal sealed class ViewController
     {
         if (_motion.Running) _motion.Nudge(dx, dy); // a drag mid-animation must not be undone by the next frame
         _view = _view with { Pos = new Point(_view.Pos.X + dx, _view.Pos.Y + dy) };
-        UserChanged(fitted: false);
+        UserChanged(FitMode.Free);
     }
 
     /// <summary>Turns the image by <paramref name="degrees"/> about its centre; a fitted image re-fits the turned shape.</summary>
@@ -512,8 +527,8 @@ internal sealed class ViewController
     {
         _view = _view with { Rotation = _view.Rotation + degrees };
         if (_motion.Running) _motion.Rebase(_view, 1f);
-        if (_fitted) RefitNow();
-        UserChanged(fitted: _fitted);
+        if (Fitted) RefitNow();
+        UserChanged(_fit);
     }
 
     /// <summary>A small sideways shake: an action was refused. Not while another animation runs.</summary>
@@ -536,9 +551,10 @@ internal sealed class ViewController
             if (settled)
             {
                 // A pan during the animation, or an off-centre target, has already cleared fitted; the settled
-                // scale can only confirm or clear it.
-                if (CanvasSize.Width > 0 && CanvasSize.Height > 0)
-                    _fitted = _fitted && ViewRules.SameScale(_view.Scale, FitScale());
+                // scale can only clear it.
+                if (Fitted && CanvasSize.Width > 0 && CanvasSize.Height > 0
+                    && !ViewRules.SameScale(_view.Scale, FitTarget()))
+                    _fit = FitMode.Free;
                 AnimationCompleted?.Invoke();
             }
         }
@@ -563,6 +579,16 @@ internal sealed class ViewController
     /// <summary>The fit scale of the image on screen, at its current rotation.</summary>
     private float FitScale() => ViewRules.FitScale(CanvasSize, _view.ImageSize, _view.Rotation, edgeToEdge: SlideshowFit);
 
+    /// <summary>
+    /// The scale the view follows in its fit mode (<see cref="ViewRules.FitTarget"/>). <paramref name="perPhoto"/>:
+    /// the image's pixels per photo pixel, if not on screen yet.
+    /// </summary>
+    private float FitTarget(float? perPhoto = null) => ViewRules.FitTarget(_fit, CanvasSize, _view.ImageSize,
+        _view.Rotation, SlideshowFit, perPhoto ?? _imagePixelsPerPhotoPixel ?? 1f);
+
+    /// <summary>The view follows the fit, in either mode.</summary>
+    private bool Fitted => _fit != FitMode.Free;
+
     /// <summary>The part of the image at the canvas centre (<see cref="ViewRules.CentreOnImage"/>).</summary>
     private Point CentreOnImage() =>
         ViewRules.CentreOnImage(_view.Pos, _view.Scale, _view.ImageSize, _view.Rotation, CanvasSize);
@@ -578,12 +604,15 @@ internal sealed class ViewController
     private void PlaceAt(float scale, Point centreOnImage) =>
         _view = _view with { Scale = scale, Pos = ViewRules.ImagePosFor(centreOnImage, scale, _view.ImageSize, _view.Rotation, CanvasSize) };
 
-    /// <summary>At the fit scale, centred, and fitted.</summary>
-    private void PlaceFitted()
-    {
-        _view = _view with { Scale = FitScale(), Pos = ViewRules.Centre(CanvasSize) };
-        _fitted = true;
-    }
+    /// <summary>
+    /// Fitted and at the fit itself. Held at 100% below the fit it isn't, so the fit button stays clickable and
+    /// enlarges the photo.
+    /// </summary>
+    private bool ShownFitted => Fitted && ViewRules.SameScale(FitTarget(), FitScale());
+
+    /// <summary>At <see cref="FitTarget"/>, centred.</summary>
+    private void PlaceFitted(float? perPhoto = null) =>
+        _view = _view with { Scale = FitTarget(perPhoto), Pos = ViewRules.Centre(CanvasSize) };
 
     /// <summary>Fits at once, cutting any animation short, and shows the readout.</summary>
     private void RefitNow()
@@ -593,8 +622,8 @@ internal sealed class ViewController
         ZoomChanged?.Invoke(_view.Scale);
     }
 
-    /// <summary>Animates to the fit scale, centred. The caller decides what fitted becomes.</summary>
-    private void AnimateToFit() => MoveTo(FitScale(), ViewRules.Centre(CanvasSize));
+    /// <summary>Animates to the fit target, centred. The caller decides what fitted becomes.</summary>
+    private void AnimateToFit() => MoveTo(FitTarget(), ViewRules.Centre(CanvasSize));
 
     /// <summary>Starts or retargets a pan + zoom; a shrug gives way to it.</summary>
     private void MoveTo(float scale, Point target, bool restart = false, bool silentReadout = false)
@@ -617,10 +646,10 @@ internal sealed class ViewController
         if (_motion.Running) _view = _motion.Finish(_view);
     }
 
-    /// <summary>The user changed the view: records whether it now follows the fit, and publishes.</summary>
-    private void UserChanged(bool fitted)
+    /// <summary>The user changed the view: records whether and how it now follows the fit, and publishes.</summary>
+    private void UserChanged(FitMode fit)
     {
-        _fitted = fitted;
+        _fit = fit;
         _userChangedView = true;
         _remembered = null; // the user's own view now, not the remembered one
         PublishStates();
@@ -629,10 +658,11 @@ internal sealed class ViewController
     /// <summary>Raises the fitted and 1:1 events when they changed.</summary>
     private void PublishStates()
     {
-        if (_fitted != _publishedFitted)
+        var fitted = ShownFitted;
+        if (fitted != _publishedFitted)
         {
-            _publishedFitted = _fitted;
-            FitToScreenStateChanged?.Invoke(_fitted);
+            _publishedFitted = fitted;
+            FitToScreenStateChanged?.Invoke(fitted);
         }
         var oneToOne = ViewRules.SameScale(TargetScale, 1f);
         if (oneToOne != _publishedOneToOne)

@@ -48,9 +48,10 @@ public sealed class ViewControllerTests
         public View View => M.View;
 
         /// <summary>One install, as the canvas engine hands it over.</summary>
-        public void Arrive(string path, double w, double h, ViewArrival a, int rotation = 0, Size? photoSize = null)
+        public void Arrive(string path, double w, double h, ViewArrival a, int rotation = 0, Size? photoSize = null,
+            DisplayLevel level = DisplayLevel.Hq)
         {
-            M.Show(path, new Size(w, h), rotation, a, photoSize);
+            M.Show(path, new Size(w, h), rotation, a, photoSize, level);
             _shown = path;
         }
 
@@ -463,16 +464,40 @@ public sealed class ViewControllerTests
         Assert.IsTrue(r.Fitted);
     }
 
-    /// <summary>Current behaviour, kept until a user reports it (test plan Q1): fitted is the intent, so it upscales.</summary>
+    /// <summary>One size rule in every mode: Retain carries the default fit, which holds a small photo at 100%.</summary>
     [TestMethod]
-    public void Retain_FromAFittedPhoto_FitsASmallOne_EvenWithoutStretching()
+    public void Retain_FromAFittedPhoto_KeepsASmallOneAt100_WithoutStretching()
     {
         SetMode(PanZoomBehaviourOnNavigation.RetainFromLastPhoto);
         var r = new Rig();
         r.Show("A", 6000, 4000);
         Assert.IsTrue(r.Fitted);
         r.Show("B", 300, 200);
-        Near(1000.0 / 300, r.Scale, 1e-4, "B at its fit, above 100%");
+        Near(1, r.Scale, 1e-6, "B at 100%");
+        Assert.IsFalse(r.Fitted, "the fit button can still enlarge it");
+    }
+
+    [TestMethod]
+    public void Retain_FromAFittedPhoto_StretchesASmallOne_WhenStretchingIsOn()
+    {
+        SetMode(PanZoomBehaviourOnNavigation.RetainFromLastPhoto);
+        AppConfig.Settings.StretchSmallImages = true;
+        var r = new Rig();
+        r.Show("A", 6000, 4000);
+        r.Show("B", 300, 200);
+        Near(1000.0 / 300, r.Scale, 1e-4, "B at its fit");
+        Assert.IsTrue(r.Fitted);
+    }
+
+    [TestMethod]
+    public void Retain_AfterTheUsersFit_EnlargesASmallOne()
+    {
+        SetMode(PanZoomBehaviourOnNavigation.RetainFromLastPhoto);
+        var r = new Rig();
+        r.Show("A", 6000, 4000);
+        r.M.Fit(animate: false);
+        r.Show("B", 300, 200);
+        Near(1000.0 / 300, r.Scale, 1e-4, "B at its fit");
         Assert.IsTrue(r.Fitted);
     }
 
@@ -646,6 +671,169 @@ public sealed class ViewControllerTests
         Near(0.3, r.Scale, 1e-6, "new fit");
         NearPoint(new Point(800, 450), r.Pos, 1e-6, "new centre");
         Assert.AreEqual(1, r.ZoomChanges, "a re-fit shows the zoom readout");
+    }
+
+    /// <summary>A fitted photo stops at 100% when the window grows past it, and follows the fit again when it shrinks.</summary>
+    [TestMethod]
+    public void Resize_Fitted_GrowsNoFurtherThan100()
+    {
+        var r = new Rig();
+        r.Show("A", 1500, 1000);
+        r.ResizeTo(3000, 2000);
+        Near(1, r.Scale, 1e-6, "held at 100%");
+        Assert.IsFalse(r.Fitted, "the fit button can still enlarge it");
+        r.ResizeTo(1000, 800);
+        Near(1000 / 1500.0, r.Scale, 1e-6, "fitted again");
+        Assert.IsTrue(r.Fitted);
+    }
+
+    /// <summary>The user's own fit enlarges a small photo, and keeps doing so as the window grows.</summary>
+    [TestMethod]
+    public void Resize_AfterUserFit_Stretches()
+    {
+        var r = new Rig();
+        r.Show("A", 1500, 1000);
+        r.ResizeTo(3000, 2000);
+        r.M.Fit(animate: false);
+        Near(2, r.Scale, 1e-6, "the fit");
+        Assert.IsTrue(r.Fitted);
+        r.ResizeTo(4500, 3000);
+        Near(3, r.Scale, 1e-6, "follows the fit");
+    }
+
+    /// <summary>Turning a photo held at 100% keeps it there, though the turned shape fits larger.</summary>
+    [TestMethod]
+    public void Rotate_HeldAt100_StaysAt100()
+    {
+        var r = new Rig();
+        r.Show("A", 1500, 1000);
+        r.ResizeTo(3000, 3000);
+        r.M.Rotate(90);
+        Near(1, r.Scale, 1e-6, "still 100%");
+    }
+
+    /// <summary>A fit the user asked for, then left by a wheel zoom and 1:1, no longer enlarges on a resize.</summary>
+    [TestMethod]
+    public void UserFit_ThenWheelAnd1To1_GrowsNoFurtherThan100()
+    {
+        var r = new Rig();
+        r.Show("A", 1000, 800); // its fit is 100%
+        r.M.Fit(animate: false);
+        r.M.WheelZoom(ZoomDirection.In);
+        r.Settle();
+        r.M.ZoomToHundred();
+        r.Settle();
+        Assert.IsTrue(r.Fitted, "100% is the fit");
+        r.ResizeTo(2000, 1600);
+        Near(1, r.Scale, 1e-6, "the 1:1 the user asked for");
+    }
+
+    /// <summary>Retain from a photo held at 100% (shown as not fitted) doesn't enlarge a small next photo.</summary>
+    [TestMethod]
+    public void Retain_FromAPhotoHeldAt100_KeepsASmallOneAt100()
+    {
+        SetMode(PanZoomBehaviourOnNavigation.RetainFromLastPhoto);
+        var r = new Rig();
+        r.Show("A", 1500, 1000);
+        r.ResizeTo(3000, 2000);
+        Assert.IsFalse(r.Fitted);
+        r.Show("B", 300, 200);
+        Near(1, r.Scale, 1e-6, "B at 100%");
+    }
+
+    /// <summary>Retain onto a photo of unknown size caps it by its own pixels, not by the last photo's size ratio.</summary>
+    [TestMethod]
+    public void Retain_OntoAPhotoOfUnknownSize_CapsByItsOwnPixels()
+    {
+        SetMode(PanZoomBehaviourOnNavigation.RetainFromLastPhoto);
+        var r = new Rig { Canvas = new Size(100, 80) };
+        r.Show("A", 150, 100, photoSize: new Size(1500, 1000)); // a small embedded image: 0.1 per photo pixel
+        r.ResizeTo(30000, 20000);
+        Near(10, r.Scale, 1e-4, "A held at the photo's 100%");
+        r.Show("B", 300, 200);
+        Near(1, r.Scale, 1e-6, "B at its own 100%");
+    }
+
+    /// <summary>The small loading placeholder between photos doesn't make the next photo grow past 100%.</summary>
+    [TestMethod]
+    public void Retain_ThroughTheLoadingPlaceholder_GrowsNoFurtherThan100()
+    {
+        SetMode(PanZoomBehaviourOnNavigation.RetainFromLastPhoto);
+        var r = new Rig();
+        r.Show("A", 1500, 1000);
+        Assert.IsTrue(r.Fitted);
+        r.Arrive("B", 64, 64, ViewArrival.NewPhoto, level: DisplayLevel.PlaceHolder);
+        r.Arrive("B", 1500, 1000, ViewArrival.FirstRealImage, photoSize: new Size(1500, 1000), level: DisplayLevel.Preview);
+        r.ResizeTo(3000, 2000);
+        Near(1, r.Scale, 1e-6, "B held at 100%");
+    }
+
+    /// <summary>After a small photo, a large one again holds at 100% when the window grows.</summary>
+    [TestMethod]
+    public void Retain_AfterASmallPhoto_ALargeOneGrowsNoFurtherThan100()
+    {
+        SetMode(PanZoomBehaviourOnNavigation.RetainFromLastPhoto);
+        var r = new Rig();
+        r.Show("A", 1500, 1000);
+        r.Show("B", 300, 200);
+        r.Show("C", 1500, 1000);
+        Near(1000 / 1500.0, r.Scale, 1e-6, "C at its fit");
+        r.ResizeTo(3000, 2000);
+        Near(1, r.Scale, 1e-6, "C held at 100%");
+    }
+
+    /// <summary>Comparing small photos zoomed in: each keeps the zoom and shows the same part at the centre.</summary>
+    [TestMethod]
+    public void Retain_ZoomedComparisonOfSmallPhotos_KeepsZoomAndPlace()
+    {
+        SetMode(PanZoomBehaviourOnNavigation.RetainFromLastPhoto);
+        var r = new Rig();
+        var size = new Size(300, 200);
+        r.Show("P0", 300, 200, photoSize: size);
+        r.M.ZoomBy(3f, new Point(450, 380));
+        r.M.WheelZoom(ZoomDirection.In, new Point(520, 410));
+        r.Settle();
+        r.M.Pan(-40, 25);
+        var (scale, part) = (r.Scale, CentreFraction(r));
+        Assert.IsTrue(scale > 3, "zoomed in");
+
+        foreach (var path in new[] { "P1", "P2", "P3", "P2" })
+        {
+            r.Show(path, 300, 200, photoSize: size);
+            Near(scale, r.Scale, 1e-5, $"zoom on {path}");
+            SamePartAtCentre(part, r);
+            Assert.IsFalse(r.Fitted);
+        }
+    }
+
+    /// <summary>After the user's Fit, every small photo is enlarged to the window.</summary>
+    [TestMethod]
+    public void Retain_FittedComparisonOfSmallPhotos_EnlargesEach()
+    {
+        SetMode(PanZoomBehaviourOnNavigation.RetainFromLastPhoto);
+        var r = new Rig();
+        var size = new Size(300, 200);
+        r.Show("P0", 300, 200, photoSize: size);
+        Near(1, r.Scale, 1e-6, "opens at 100%");
+        r.M.Fit(animate: false);
+        foreach (var path in new[] { "P1", "P2", "P3" })
+        {
+            r.Show(path, 300, 200, photoSize: size);
+            Near(1000.0 / 300, r.Scale, 1e-4, $"{path} at its fit");
+            Assert.IsTrue(r.Fitted);
+        }
+    }
+
+    /// <summary>Starting a slideshow on a fitted photo, then going full screen, doesn't enlarge it past 100%.</summary>
+    [TestMethod]
+    public void SlideshowStart_FittedPhoto_GrowsNoFurtherThan100()
+    {
+        var r = new Rig();
+        r.Show("A", 1500, 1000);
+        r.M.SlideshowFit = true;
+        r.ResizeTo(3000, 2000);
+        r.Settle();
+        Near(1, r.Scale, 1e-6, "held at 100%");
     }
 
     [TestMethod]
@@ -1352,6 +1540,21 @@ public sealed class ViewControllerTests
         ShowHq(r, "A", c);
         Assert.IsTrue(r.Fitted);
         Near(ViewRules.FitScale(Canvas, new Size(c.HqW, c.HqH), c.HqRotation), r.Scale, 1e-6, "fit");
+    }
+
+    /// <summary>A preview held at the photo's 100% hands the hold to its HQ: the photo keeps its size on screen.</summary>
+    [TestMethod]
+    [DynamicData(nameof(RawCaseNames))]
+    public void UpgradeToRawHq_HeldAt100_KeepsThePhotoAt100(string name)
+    {
+        var c = Case(name);
+        var r = new Rig();
+        ShowPreview(r, "A", c);
+        r.ResizeTo(20000, 20000);
+        Near(1, r.Scale, 1e-6, "preview held at 100%");
+        ShowHq(r, "A", c);
+        var fit = ViewRules.FitScale(r.Canvas, new Size(c.HqW, c.HqH), c.HqRotation);
+        Near(Math.Min(fit, 1 / PerPhoto(c)), r.Scale, 1e-4, "HQ at the photo's 100%");
     }
 
     [TestMethod]

@@ -78,6 +78,19 @@ public sealed class ViewMathTests
     }
 
     [TestMethod]
+    public void FitTarget_DefaultStopsAtThePhotos100_FullFits()
+    {
+        var small = new Size(200, 100); // its fit on the 1000×800 canvas is 5
+        Near(1, ViewRules.FitTarget(FitMode.Default, Canvas, small, 0, false, 1f), what: "default: the image's 100%");
+        Near(4, ViewRules.FitTarget(FitMode.Default, Canvas, small, 0, false, 0.25f),
+            what: "default, a quarter-size image of the photo: the photo's 100%");
+        Near(5, ViewRules.FitTarget(FitMode.Full, Canvas, small, 0, false, 1f), what: "full: the fit");
+        Near(0.25, ViewRules.FitTarget(FitMode.Default, Canvas, Photo, 0, false, 1f), what: "large: the fit either way");
+        AppConfig.Settings.StretchSmallImages = true;
+        Near(5, ViewRules.FitTarget(FitMode.Default, Canvas, small, 0, false, 1f), what: "default, stretching: the fit");
+    }
+
+    [TestMethod]
     public void MinZoomOutScale_Is5Percent_OrA50PxLongSide()
     {
         Near(0.05, ViewRules.MinZoomOutScale(new Size(800, 600)), what: "normal image");
