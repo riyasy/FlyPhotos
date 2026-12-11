@@ -32,10 +32,6 @@ internal sealed class ThumbNailController : IThumbnailController
     private const string DestinationValue = "Destination";
     private const string BounceValue = "Bounce";
     private const string BounceScale = "BounceScale";
-    // Tiles kept beyond the viewport, so motion reveals drawn tiles before the next refresh.
-    private const int SlideBufferBoxes = 12;
-    // A slide can travel the visible width, so the buffer must cover that far ahead.
-    private static int SlideBuffer(int visibleRadius) => Math.Max(SlideBufferBoxes, visibleRadius + 2);
     private const int SlideSamples = 24;
     // A step's lifetime: its ring slot is free to reuse after this.
     private static readonly TimeSpan SlideDuration = TimeSpan.FromMilliseconds(600);
@@ -71,6 +67,7 @@ internal sealed class ThumbNailController : IThumbnailController
     private Func<NavState>? _getNav;
     // The selection follows the photo on screen, which trails navigation while a key is held.
     private Photo? _displayedPhoto;
+    private XamlRoot? _xamlRoot;
     private int _refreshQueued;
     private bool _disposed;
 
@@ -79,6 +76,8 @@ internal sealed class ThumbNailController : IThumbnailController
     private int _origin = -1;
     private int _destination = -1;
     private int _boxSize;
+    // Physical pixels per DIP when the row was laid out; tile and resting offsets are rounded to its pixels.
+    private float _pixelScale = 1;
     // The UI thread sets the visible reach; preview-arrival callbacks also read it.
     private int _visibleRadius;
     private long _motionSample;
@@ -86,7 +85,7 @@ internal sealed class ThumbNailController : IThumbnailController
     private readonly long[] _stepStarted = new long[SlideSamples];
     private int _nextStep;
     private int TileSize => _boxSize - 2 * Constants.ThumbnailPadding;
-    private float DestinationOffset => (_origin - _destination) * (float)_boxSize;
+    private float DestinationOffset => StripLayout.SnapToPixels((_origin - _destination) * (float)_boxSize, _pixelScale);
 
     /// <param name="getDevice">The photo canvas's device, which the previews were decoded on.</param>
     public ThumbNailController(FrameworkElement host, FrameworkElement visualHost, Border selection,
@@ -109,8 +108,8 @@ internal sealed class ThumbNailController : IThumbnailController
             _motion.InsertScalar(StepScales[i], 0);
         }
 
-        _stepAnimation = CreateMotionAnimation(new SpringAxis { Position = 1 });
-        _bounceAnimation = CreateMotionAnimation(new SpringAxis { Velocity = EdgeBounceBoxesPerSecond });
+        _stepAnimation = CreateMotionAnimation(position: 1, velocity: 0);
+        _bounceAnimation = CreateMotionAnimation(position: 0, velocity: EdgeBounceBoxesPerSecond);
 
         _tiles = new ThumbnailTiles(_compositor, host.DispatcherQueue);
         _tiles.DeviceLost += TilesDeviceLost;
@@ -161,7 +160,6 @@ internal sealed class ThumbNailController : IThumbnailController
             ResetPosition();
             _boxSize = size;
             _host.Height = size;
-            _tiles.Invalidate();
         }
 
         // The stroke is centred on the tile's edge, as the tile's own rounded corners are.
@@ -174,7 +172,16 @@ internal sealed class ThumbNailController : IThumbnailController
         RequestThumbnailRedraw();
     }
 
-    private void HostLoaded(object sender, RoutedEventArgs e) => RequestThumbnailRedraw();
+    private void HostLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_xamlRoot != null) _xamlRoot.Changed -= XamlRootChanged;
+        _xamlRoot = _host.XamlRoot;
+        if (_xamlRoot != null) _xamlRoot.Changed += XamlRootChanged;
+        RequestThumbnailRedraw();
+    }
+
+    // Also raised for a monitor scale change, which lays the row out again; an idle refresh is cheap.
+    private void XamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => RequestThumbnailRedraw();
 
     private void HostSizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -199,8 +206,7 @@ internal sealed class ThumbNailController : IThumbnailController
         // Against the range last drawn, which follows the installed photo, not the requested one.
         var keys = Volatile.Read(ref _keys);
         int centre = Volatile.Read(ref _destination);
-        int radius = Volatile.Read(ref _visibleRadius);
-        int reach = radius + SlideBuffer(radius);
+        int reach = StripLayout.Reach(Volatile.Read(ref _visibleRadius), animate: true);
         if (keys == null || centre < 0 || centre >= keys.Count || KeyWindow.IndexOf(keys, key, centre, reach) < 0) return;
         _arrival.After(ArrivalBatchMs);
     }
@@ -222,13 +228,14 @@ internal sealed class ThumbNailController : IThumbnailController
 
         if (nav.Position != currentPosition)
             nav = nav with { Position = currentPosition };
-        _visibleRadius = (int)Math.Ceiling(_host.ActualWidth / (2 * _boxSize)) + 1;
+        _visibleRadius = StripLayout.VisibleRadius(_host.ActualWidth, _boxSize);
         SampleMotion();
         bool animate = AppConfig.Settings.EnableThumbnailAnimation;
-        // Snap when the old coordinates are invalid or motion would outrun the buffered tiles.
-        bool resetLayout = !ReferenceEquals(_keys, nav.Keys) ||
-                           Math.Abs(nav.Position - _destination) > _visibleRadius ||
-                           Math.Abs(nav.Position - _origin + _spring.Position / _boxSize) > SlideBuffer(_visibleRadius) - 2;
+        float pixelScale = (float)(_host.XamlRoot?.RasterizationScale ?? 1);
+        bool resetLayout = pixelScale != _pixelScale ||
+                           StripLayout.NeedsReset(ReferenceEquals(_keys, nav.Keys), nav.Position, _origin, _destination,
+                               _spring.Position, _boxSize, _visibleRadius);
+        _pixelScale = pixelScale;
         if (resetLayout)
         {
             ResetPosition();
@@ -238,7 +245,7 @@ internal sealed class ThumbNailController : IThumbnailController
 
         float centreLeft = ((float)_host.ActualWidth - TileSize) / 2;
         _tiles.Update(device, nav, _getPhoto, _origin, _boxSize, centreLeft,
-            _visibleRadius + (animate ? SlideBuffer(_visibleRadius) : 0), resetLayout);
+            StripLayout.Reach(_visibleRadius, animate), resetLayout, _pixelScale);
         _selection.Visibility = Visibility.Visible;
         _tiles.Visual.IsVisible = true;
 
@@ -272,19 +279,14 @@ internal sealed class ThumbNailController : IThumbnailController
         });
     }
 
-    private ScalarKeyFrameAnimation CreateMotionAnimation(SpringAxis spring)
+    private ScalarKeyFrameAnimation CreateMotionAnimation(float position, float velocity)
     {
         var animation = _compositor.CreateScalarKeyFrameAnimation();
         using var linear = _compositor.CreateLinearEasingFunction();
         animation.Duration = SlideDuration;
-        animation.InsertKeyFrame(0, spring.Position, linear);
-        float dt = (float)SlideDuration.TotalSeconds / SlideSamples;
-        for (int i = 1; i < SlideSamples; i++)
-        {
-            spring.Step(0, dt);
-            animation.InsertKeyFrame((float)i / SlideSamples, spring.Position, linear);
-        }
-        animation.InsertKeyFrame(1, 0, linear);
+        var path = StripLayout.SpringPath(position, velocity, SlideDuration, SlideSamples);
+        for (int i = 0; i < path.Length; i++)
+            animation.InsertKeyFrame((float)i / SlideSamples, path[i], linear);
         return animation;
     }
 
@@ -372,7 +374,7 @@ internal sealed class ThumbNailController : IThumbnailController
         if (nav == null || nav.Position < 0 || _origin < 0 || !ReferenceEquals(_keys, nav.Keys)) return;
 
         SampleMotion();
-        int position = _origin + (int)Math.Floor((pointer.Position.X - _host.ActualWidth / 2 - _spring.Position) / _boxSize + 0.5);
+        int position = StripLayout.HitPosition(pointer.Position.X, _host.ActualWidth, _spring.Position, _boxSize, _origin);
         if (position >= 0 && position < nav.Keys.Count && position != nav.Position)
             ThumbnailClicked?.Invoke(position - nav.Position);
     }
@@ -391,6 +393,7 @@ internal sealed class ThumbNailController : IThumbnailController
         _arrival.Cancel();
         _settleTimer.Tick -= SettleTimerTick;
         _host.Loaded -= HostLoaded;
+        if (_xamlRoot != null) _xamlRoot.Changed -= XamlRootChanged;
         _host.SizeChanged -= HostSizeChanged;
         _host.PointerPressed -= HostPointerPressed;
         _tiles.DeviceLost -= TilesDeviceLost;

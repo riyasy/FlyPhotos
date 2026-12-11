@@ -78,7 +78,6 @@ internal static class Constants
     public const int CrossfadeMaxWaitMs = 1000;
         
     // Thumbnail Related
-    public const int ThumbnailSurfaceSize = 128; // side of a tile surface, in pixels
     public const int ThumbnailPadding = 2;
     public const float ThumbnailSelectionBorderThickness = 3.0f;
     public const float ThumbnailCornerRadius = 4.0f;
