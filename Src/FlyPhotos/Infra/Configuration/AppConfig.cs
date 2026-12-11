@@ -15,6 +15,7 @@ public class SettingsWrapper
 
 public static class AppConfig
 {
+    private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
     private static string _userSettingsPath;
     public static AppSettings Settings { get; internal set; } // tests set their own
     public static AppVolatileState Volatile { get; } = new();
@@ -39,7 +40,7 @@ public static class AppConfig
             catch (Exception ex)
             {
                 // Corrupt or unreadable file — fall through to defaults below
-                System.Diagnostics.Debug.WriteLine($"Error loading user settings: {ex.Message}");
+                Logger.Error(ex, "Failed to load user settings; using defaults");
             }
         }
 
@@ -61,7 +62,7 @@ public static class AppConfig
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Error saving settings: {ex.Message}");
+            Logger.Error(ex, "Failed to save settings");
         }
     }
 
@@ -78,7 +79,7 @@ public static class AppConfig
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Error saving settings: {ex.Message}");
+            Logger.Error(ex, "Failed to save settings");
         }
     }
 }

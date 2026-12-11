@@ -1,5 +1,5 @@
 using System;
-using System.Diagnostics;
+using NLog;
 using System.IO;
 using FlyPhotos.Infra.Interop;
 using FlyPhotos.Services;
@@ -32,6 +32,8 @@ public sealed partial class CursorHost : Grid
 /// </remarks>
 public partial class MouseAutoHider : IDisposable
 {
+    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+
     // The UI element whose cursor is being managed.
     private readonly CursorHost _host;
 
@@ -69,7 +71,7 @@ public partial class MouseAutoHider : IDisposable
         var cursorPath = Path.Combine(AppContext.BaseDirectory, "Assets", "transparent.cur");
         _transparentCursor = Win32CursorMethods.LoadCursor(cursorPath);
         if (_transparentCursor == null)
-            Debug.WriteLine($"MouseAutoHider: failed to load transparent cursor from '{cursorPath}'. Cursor hiding will be a no-op.");
+            Logger.Warn("Failed to load transparent cursor from {0}; cursor hiding is off", cursorPath);
 
         _host.PublicCursor = _defaultCursor;
 

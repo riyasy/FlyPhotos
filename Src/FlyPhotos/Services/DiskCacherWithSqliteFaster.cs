@@ -8,7 +8,7 @@ using FlyPhotos.Infra.Interop;
 using Microsoft.UI;
 using System;
 using System.Buffers;
-using System.Diagnostics;
+using NLog;
 using System.IO;
 using System.Numerics;
 using System.Threading;
@@ -33,6 +33,10 @@ namespace FlyPhotos.Services;
 /// </summary>
 public sealed partial class DiskCacherWithSqlite : IDisposable
 {
+    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+    // A broken cache fails every photo: log the first failure only.
+    private bool _failureLogged;
+
     // -------------------------------------------------------------------------
     // Constants
     // -------------------------------------------------------------------------
@@ -345,8 +349,7 @@ public sealed partial class DiskCacherWithSqlite : IDisposable
         {
             // Cache failures must never crash the app — the caller will simply
             // regenerate the thumbnail from the source file.
-            Debug.WriteLine(
-                $"[CACHE-ERROR] Failed to read '{filePath}' from cache: {ex.Message}");
+            if (!_failureLogged) { _failureLogged = true; Logger.Warn(ex, "Failed to read {0} from cache", filePath); }
             return (null, 0, 0);
         }
     }
@@ -433,8 +436,7 @@ public sealed partial class DiskCacherWithSqlite : IDisposable
         {
             // Cache write failures are non-fatal — the thumbnail will simply be
             // regenerated on the next session.
-            Debug.WriteLine(
-                $"[CACHE-ERROR] Failed to put '{filePath}' in cache: {ex.Message}");
+            if (!_failureLogged) { _failureLogged = true; Logger.Warn(ex, "Failed to put {0} in cache", filePath); }
         }
     }
 
@@ -469,7 +471,7 @@ public sealed partial class DiskCacherWithSqlite : IDisposable
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[CACHE-ERROR] Failed to clear all cache entries: {ex.Message}");
+            Logger.Error(ex, "Failed to clear all cache entries");
         }
     }
 

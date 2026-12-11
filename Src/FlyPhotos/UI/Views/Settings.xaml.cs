@@ -39,6 +39,8 @@ namespace FlyPhotos.UI.Views;
 /// </summary>
 internal sealed partial class Settings
 {
+    private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
+
     public event Action<Setting>? SettingChanged;
 
     /// <summary>Set by the owner so the RAW handlers can tell whether the on-screen photo is RAW.</summary>
@@ -976,7 +978,7 @@ internal sealed partial class Settings
             }
             catch (CultureNotFoundException)
             {
-                Debug.WriteLine($"Invalid culture code: {code}");
+                Logger.Warn("Invalid culture code: {0}", code);
             }
         }
     }

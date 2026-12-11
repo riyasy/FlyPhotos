@@ -151,7 +151,7 @@ public partial class App
         foreach (var process in Process.GetProcessesByName(current.ProcessName))
             if (process.Id != current.Id)
                 try { process.Kill(); }
-                catch (Exception ex) { Debug.WriteLine($"Failed to kill previous instance {process.Id} {ex.Message}"); }
+                catch (Exception ex) { Logger.Warn(ex, "Failed to kill previous instance {0}", process.Id); }
     }
 
     private static string GetFilePathFromCommandLine() => 

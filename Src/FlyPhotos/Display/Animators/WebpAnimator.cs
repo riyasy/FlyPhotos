@@ -685,8 +685,6 @@ public partial class WebpAnimator : IAnimator
                         byte a = data[dataOffset + 3];
                         bgColor = Color.FromArgb(a, r, g, b);
                         loopCount = (ushort)(data[dataOffset + 4] | (data[dataOffset + 5] << 8));
-                        Logger.Debug("WebpAnimator: ANIM bg=({0},{1},{2},{3}) loopCount={4} (forcing infinite).",
-                            r, g, b, a, loopCount);
                     }
                     else if (chunkTag.SequenceEqual(AnmfTag) && dataOffset + 16 <= data.Length)
                     {

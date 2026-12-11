@@ -239,6 +239,8 @@ public partial class PngAnimator : IAnimator
     /// </summary>
     private byte _previousFrameDisposal = APNG_DISPOSE_OP_NONE;
 
+    private bool _colorFailureLogged;
+
     #endregion
 
     #region Creation and Initialization
@@ -409,7 +411,7 @@ public partial class PngAnimator : IAnimator
         var patchBitmap = await Parser.ReconstructAndLoadCanvasBitmapAsync(
             _reusableStream, _reusableWriter, _ihdrBuffer, _crcBuffer, _globalChunks,
             metadata.FrameDataChunks, (uint)metadata.Bounds.Width, (uint)metadata.Bounds.Height,
-            _canvas.Device, _color, _patch);
+            _canvas.Device, _color, _patch, this);
         using var ownedPatch = patchBitmap == _patch ? null : patchBitmap; // a texture of this frame's own
 
         // If this frame specifies dispose-to-previous, snapshot the full compositor surface
@@ -660,7 +662,7 @@ public partial class PngAnimator : IAnimator
         public static async Task<CanvasBitmap> ReconstructAndLoadCanvasBitmapAsync(
             MemoryStream ms, BinaryWriter w, byte[] ihdr, byte[] crcBuf,
             IEnumerable<PngChunk> globals, IEnumerable<PngChunk> data,
-            uint wPx, uint hPx, CanvasDevice dev, ColorTransform color, CanvasRenderTarget patch)
+            uint wPx, uint hPx, CanvasDevice dev, ColorTransform color, CanvasRenderTarget patch, PngAnimator owner)
         {
             ms.SetLength(0);
             w.Write(PngSig);
@@ -692,8 +694,12 @@ public partial class PngAnimator : IAnimator
                 }
                 catch (Exception ex)
                 {
-                    // Colour never fails a frame: it loads unconverted instead.
-                    Logger.Warn(ex, "APNG frame conversion failed");
+                    // Colour never fails a frame: it loads unconverted instead. Runs every frame: log once.
+                    if (!owner._colorFailureLogged)
+                    {
+                        owner._colorFailureLogged = true;
+                        Logger.Warn(ex, "APNG frame conversion failed");
+                    }
                 }
                 png.Stream.Seek(0);
             }

@@ -5,13 +5,14 @@ using FlyPhotos.Infra.Interop;
 using ImageMagick;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
+using NLog;
 using System.Runtime.InteropServices;
 
 namespace FlyPhotos.Services;
 
 internal static class CodecDiscovery
 {
+    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
     private static readonly List<CodecInfo> _codecInfoList;
     private static readonly HashSet<string> _wicExtensions = new(StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> _wicRawExtensions = new(StringComparer.OrdinalIgnoreCase);
@@ -204,7 +205,7 @@ internal static class CodecDiscovery
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[CodecDiscovery] Failed to marshal rawler supported formats: {ex}");
+            Logger.Error(ex, "Failed to marshal rawler supported formats");
         }
         finally
         {
