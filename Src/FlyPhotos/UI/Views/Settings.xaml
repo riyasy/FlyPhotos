@@ -248,8 +248,9 @@
                                 MinWidth="150"
                                 Maximum="100"
                                 Minimum="50"
-                                SmallChange="10"
-                                StepFrequency="10" />
+                                LargeChange="10"
+                                SmallChange="1"
+                                StepFrequency="1" />
                             <controls:SettingsExpander.Items>
                                 <controls:SettingsCard x:Name="SettingsCardStretchSmallImages" x:Uid="SettingsCardStretchSmallImages">
                                     <ToggleSwitch x:Name="ButtonStretchSmallImages" />
