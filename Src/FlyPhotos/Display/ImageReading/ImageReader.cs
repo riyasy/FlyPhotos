@@ -155,19 +155,22 @@ internal static class ImageReader
         _loadingIndicator ??= new PreviewDisplayItem(_indicators.Loading, Origin.ErrorScreen);
 
     /// <summary>
-    /// Runs the decoder chain for the file's format; null when every decoder failed. Only then is the header
-    /// read: a file whose content doesn't match its extension is decoded once more as what it really is.
+    /// Runs the decoder chain for the file's format; null when every decoder failed. Only then, or before a fallback
+    /// ImageMagick step, is the header read: a file whose content doesn't match its extension is decoded once more
+    /// as what it really is.
     /// </summary>
     /// <param name="onAttempt">Called before each reader runs (the profiler counts and names them).</param>
     /// <param name="ct">Cancels a <see cref="Purpose.Large"/> decode; surfaces as OperationCanceledException.</param>
     internal static async Task<DisplayItem?> Decode(ICanvasResourceCreatorWithDpi ctrl, ImageFile file,
         Purpose purpose, Action<DecodeStep>? onAttempt = null, CancellationToken ct = default)
     {
+        var format = file.Format;
         var chain = ChainFor(file, purpose);
         bool fullImage = purpose is Purpose.Hq or Purpose.FirstPreview;
         if (await RunChain(ctrl, file, chain, onAttempt, fullImage, ct) is { } item) return item;
         if (fullImage && file.Oversized == true) return null; // no full-image decoder can read it
-        if (!await file.CorrectFormatFromHeaderAsync()) return null;
+        await file.CorrectFormatFromHeaderAsync(); // a no-op when RunChain already checked
+        if (file.Format == format) return null;
 
         // Content whose format gets the same chain (e.g. JPEG data in a .mpo) would only fail the same way.
         var corrected = ChainFor(file, purpose);
@@ -194,6 +197,9 @@ internal static class ImageReader
     {
         foreach (var step in chain)
         {
+            // ImageMagick would show a misnamed AVIF, GIF or APNG as a still (#252): let Decode switch chains first.
+            if (step is DecodeStep.MagickHq or DecodeStep.MagickResized && step != chain[0]
+                && await file.CorrectFormatFromHeaderAsync()) return null;
             onAttempt?.Invoke(step);
             try
             {

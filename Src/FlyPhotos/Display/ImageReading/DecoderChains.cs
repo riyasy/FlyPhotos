@@ -161,8 +161,13 @@ internal static class DecoderChains
             case (Purpose.Preview, ImageFormat.Pdf): Add(DecodeStep.PdfResized); break;
             // Drawn as vectors at any zoom: never oversized.
             case (Purpose.Large, ImageFormat.Pdf): break;
-            case (Purpose.Preview, ImageFormat.Gif or ImageFormat.Png or ImageFormat.Bmp or ImageFormat.Webp):
+            case (Purpose.Preview, ImageFormat.Gif or ImageFormat.Png or ImageFormat.Bmp):
                 Add(DecodeStep.WicResized);
+                break;
+            // ImageMagick for PCs without a working Windows WebP codec (FlyPhotos#159, #249).
+            case (Purpose.Preview, ImageFormat.Webp):
+                Add(DecodeStep.WicResized);
+                Add(DecodeStep.MagickResized, codecs.Magick(extension));
                 break;
             case (Purpose.Preview, ImageFormat.Ico): Add(DecodeStep.IcoPreview); break;
             case (Purpose.Preview, ImageFormat.Tiff):
@@ -223,7 +228,11 @@ internal static class DecoderChains
                 case ImageFormat.Svg: Add(DecodeStep.SvgHq); break;
                 case ImageFormat.Pdf: Add(DecodeStep.PdfHq); break;
                 case ImageFormat.Gif: Add(DecodeStep.Gif); break;
-                case ImageFormat.Webp: Add(DecodeStep.Webp); break;
+                // ImageMagick shows an animation as a still: it is only the fallback for a missing codec.
+                case ImageFormat.Webp:
+                    Add(DecodeStep.Webp);
+                    Add(DecodeStep.MagickHq, codecs.Magick(extension));
+                    break;
                 case ImageFormat.Png: Add(DecodeStep.Png); break;
                 case ImageFormat.Ico: Add(DecodeStep.IcoHq); break;
                 case ImageFormat.Tiff: Add(DecodeStep.Tiff); break;

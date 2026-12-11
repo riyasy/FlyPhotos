@@ -25,7 +25,7 @@ namespace FlyPhotos.Display.ImageReading;
 /// that takes either). Which to pick, and who disposes what: "Writing a reader" in
 /// docs/work/20261124-reader-file-access/stream-handling.md.
 /// <para>
-/// The format starts from the extension and is corrected from the header only after every reader for it failed.
+/// The format starts from the extension and is corrected from the header only once its own readers failed.
 /// Dispose when the decode is done. Not thread-safe: a chain runs its readers one at a time.
 /// </para>
 /// </summary>

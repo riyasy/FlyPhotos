@@ -15,7 +15,7 @@ public sealed class DecoderChainsTests
     private static readonly CodecSupport Codecs = new(
         wic: Set(".jpg", ".png", ".gif", ".webp", ".bmp", ".tif", ".heic", ".nef", ".dng", ".jxl", ".dds"),
         wicRaw: Set(".nef", ".dng"),
-        magick: Set(".jpg", ".png", ".heic", ".avif", ".psd", ".nef", ".dng", ".jxl", ".tga", ".dds"),
+        magick: Set(".jpg", ".png", ".webp", ".heic", ".avif", ".psd", ".nef", ".dng", ".jxl", ".tga", ".dds"),
         magickRaw: Set(".nef", ".dng"),
         rawler: Set(".nef"));
 
@@ -84,7 +84,7 @@ public sealed class DecoderChainsTests
     [TestMethod]
     public void Light_preview_is_the_whole_chain_when_nothing_in_it_is_heavy()
     {
-        foreach (var ext in new[] { ".png", ".gif", ".webp", ".bmp", ".tif", ".psd", ".svg", ".ico", ".dds" })
+        foreach (var ext in new[] { ".png", ".gif", ".bmp", ".tif", ".psd", ".svg", ".ico", ".dds" })
             CollectionAssert.AreEqual(Chain(ext, Purpose.Preview), Chain(ext, Purpose.PreviewLight), ext);
     }
 
@@ -133,10 +133,16 @@ public sealed class DecoderChainsTests
     [TestMethod]
     public void Dedicated_readers_for_animated_and_multi_page_formats()
     {
-        CollectionAssert.AreEqual(new[] { D.Webp }, Chain(".webp", Purpose.Hq));
         CollectionAssert.AreEqual(new[] { D.Gif }, Chain(".gif", Purpose.FirstPreview));
         CollectionAssert.AreEqual(new[] { D.Tiff }, Chain(".tiff", Purpose.Hq));
         CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.WicResized }, Chain(".tif", Purpose.Preview));
+    }
+
+    [TestMethod]
+    public void Webp_falls_back_to_magick_when_the_windows_codec_fails()
+    {
+        CollectionAssert.AreEqual(new[] { D.Webp, D.MagickHq }, Chain(".webp", Purpose.Hq));
+        CollectionAssert.AreEqual(new[] { D.WicResized, D.MagickResized }, Chain(".webp", Purpose.Preview));
     }
 
     [TestMethod]
@@ -185,7 +191,7 @@ public sealed class DecoderChainsTests
     [TestMethod]
     public void Mislabelled_avif_retries_with_the_avif_chain()
     {
-        // What ImageFile does after the .webp chain fails and the header says AVIF.
+        // What ImageFile does when a .webp's header says AVIF.
         var actual = ImageFormats.Detect([0, 0, 0, 0x20, .."ftypavif"u8, 0, 0, 0, 0])!.Value;
         CollectionAssert.AreEqual(new[] { D.AvifHq, D.MagickHq },
             DecoderChains.For(actual, ImageFormats.ExtensionOf(actual), Purpose.Hq, Defaults, Codecs));
