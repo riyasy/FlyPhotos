@@ -54,25 +54,46 @@ internal static class LargeImageReader
     /// <returns>The tiled item, or null when libheif returned no pixels.</returns>
     public static TiledHqDisplayItem? DecodeHeif(ICanvasResourceCreatorWithDpi ctrl, string path, CancellationToken ct)
     {
-        TileLevel level0;
-        using (var img = NativeHeifWrapper.DecodePrimaryImage(path)) // freed once the tiles hold a copy
+        TileLevel? level0 = null;
+        try
         {
-            if (img == null) return null;
-            ct.ThrowIfCancellationRequested();
-            ColorManagement.Convert(img);
-            level0 = new TileLevel(img.Width, img.Height);
-            level0.FillAll(img.Pixels);
+            using (var img = NativeHeifWrapper.DecodePrimaryImage(path)) // freed once the tiles hold a copy
+            {
+                if (img == null) return null;
+                ct.ThrowIfCancellationRequested();
+                ColorManagement.Convert(img);
+                level0 = new TileLevel(img.Width, img.Height);
+                level0.FillAll(img.Pixels);
+            }
+            return ToItem(ctrl, ref level0, DirectXPixelFormat.R8G8B8A8UIntNormalized, ct);
         }
-        return ToItem(ctrl, TilePyramid.Build(level0, DirectXPixelFormat.R8G8B8A8UIntNormalized, ct));
+        finally
+        {
+            level0?.Dispose();
+        }
     }
 
-    /// <summary>Uploads the pyramid's top level as the overview bitmap and wraps both in a tiled item.</summary>
-    private static TiledHqDisplayItem ToItem(ICanvasResourceCreatorWithDpi ctrl, TilePyramid pyramid)
+    /// <summary>
+    /// Builds the pyramid, uploads its top level as the overview bitmap and wraps both in a tiled item, which
+    /// then owns <paramref name="level0"/> (set to null). On failure everything built here is freed.
+    /// </summary>
+    private static TiledHqDisplayItem ToItem(ICanvasResourceCreatorWithDpi ctrl, ref TileLevel? level0,
+        DirectXPixelFormat format, CancellationToken ct)
     {
-        var top = pyramid.Levels[^1];
-        var overview = CanvasBitmap.CreateFromBytes(ctrl.Device, top.ToPackedPixels(), top.Width, top.Height,
-            pyramid.Format, 96f);
-        return new TiledHqDisplayItem(overview, Origin.Disk, pyramid);
+        var pyramid = TilePyramid.Build(level0!, format, ct);
+        try
+        {
+            var top = pyramid.Levels[^1];
+            var overview = CanvasBitmap.CreateFromBytes(ctrl.Device, top.ToPackedPixels(), top.Width, top.Height,
+                pyramid.Format, 96f);
+            level0 = null;
+            return new TiledHqDisplayItem(overview, Origin.Disk, pyramid);
+        }
+        catch
+        {
+            pyramid.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -87,47 +108,64 @@ internal static class LargeImageReader
         var color = ColorManagement.For(stream);
         var decoder = await BitmapDecoder.CreateAsync(stream);
         var frame = await decoder.GetFrameAsync(0);
-        var level0 = new TileLevel((int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight);
-
-        // WIC re-decodes from the top of the file for every strip (strip n costs ~n× strip 0), so decode
-        // in one pass whenever the whole image fits in a byte[]. Strips only for the truly huge.
-        if ((long)level0.Width * level0.Height * 4 <= Array.MaxLength)
+        TileLevel? level0 = new TileLevel((int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight);
+        try
         {
-            var pixels = await GetPixels(frame, new BitmapTransform(), color, level0.Width);
-            ct.ThrowIfCancellationRequested();
-            level0.FillAll(pixels);
-        }
-        else
-        {
-            // O(n²) in strips; a native sequential IWICBitmapFrameDecode::CopyPixels export fixes it if these are common.
-            for (var row = 0; row < level0.Rows; row++)
+            // WIC re-decodes from the top of the file for every strip (strip n costs ~n× strip 0), so decode
+            // in one pass whenever the whole image fits in one buffer. Strips only for the truly huge.
+            if ((long)level0.Width * level0.Height * 4 <= Array.MaxLength)
             {
+                using var pixels = await GetPixels(frame, new BitmapTransform());
                 ct.ThrowIfCancellationRequested();
-                var (y0, rows) = level0.StripFor(row);
-                // Bounds are in the oriented (post-EXIF-rotation) output space.
-                var transform = new BitmapTransform
-                {
-                    Bounds = new BitmapBounds { X = 0, Y = (uint)y0, Width = (uint)level0.Width, Height = (uint)rows }
-                };
-                level0.FillTileRow(row, await GetPixels(frame, transform, color, level0.Width), y0);
+                FillRows(pixels, color, level0, -1, 0);
             }
+            else
+            {
+                // O(n²) in strips; a native sequential IWICBitmapFrameDecode::CopyPixels export fixes it if these are common.
+                for (var row = 0; row < level0.Rows; row++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var (y0, rows) = level0.StripFor(row);
+                    // Bounds are in the oriented (post-EXIF-rotation) output space.
+                    var transform = new BitmapTransform
+                    {
+                        Bounds = new BitmapBounds { X = 0, Y = (uint)y0, Width = (uint)level0.Width, Height = (uint)rows }
+                    };
+                    using var strip = await GetPixels(frame, transform);
+                    FillRows(strip, color, level0, row, y0);
+                }
+            }
+            return ToItem(ctrl, ref level0, DirectXPixelFormat.B8G8R8A8UIntNormalized, ct);
         }
-        return ToItem(ctrl, TilePyramid.Build(level0, DirectXPixelFormat.B8G8R8A8UIntNormalized, ct));
+        finally
+        {
+            level0?.Dispose();
+        }
+
+        // Without a conversion of our own, WIC colour-manages to sRGB; with one, it is applied in FillRows.
+        Task<SoftwareBitmap> GetPixels(BitmapFrame f, BitmapTransform transform) => f.GetSoftwareBitmapAsync(
+            BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform, ExifOrientationMode.RespectExifOrientation,
+            color == null ? ColorManagementMode.ColorManageToSRgb : ColorManagementMode.DoNotColorManage).AsTask();
     }
 
     /// <summary>
-    /// Reads the pixels of the transform's bounds (the whole frame when unset) as premultiplied BGRA8,
-    /// EXIF-oriented and in sRGB.
+    /// Converts <paramref name="bitmap"/>'s rows by <paramref name="color"/> and copies them into tile-row
+    /// <paramref name="row"/> (its first image row <paramref name="y0"/>), or into every tile for row -1. The pixels
+    /// stay in the bitmap's native buffer: a managed copy is what the GC kept committed while Fly was idle.
     /// </summary>
-    private static async Task<byte[]> GetPixels(BitmapFrame frame, BitmapTransform transform, ColorTransform? color,
-        int width)
+    private static unsafe void FillRows(SoftwareBitmap bitmap, ColorTransform? color, TileLevel level0, int row, int y0)
     {
-        var data = await frame.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-            transform, ExifOrientationMode.RespectExifOrientation,
-            color == null ? ColorManagementMode.ColorManageToSRgb : ColorManagementMode.DoNotColorManage);
-        var pixels = data.DetachPixelData();
-        color?.Apply(pixels, width, pixels.Length / (width * 4));
-        return pixels;
+        using var buffer = bitmap.LockBuffer(BitmapBufferAccessMode.ReadWrite);
+        using var reference = buffer.CreateReference();
+        var plane = buffer.GetPlaneDescription(0);
+        byte* p = PixelUpload.Bytes(reference) + plane.StartIndex;
+        int rowBytes = plane.Width * 4;
+        for (int y = 1; y < plane.Height && plane.Stride != rowBytes; y++) // the tiles read packed rows
+            Buffer.MemoryCopy(p + (long)y * plane.Stride, p + (long)y * rowBytes, rowBytes, rowBytes);
+        var pixels = new Span<byte>(p, rowBytes * plane.Height);
+        color?.Apply(pixels, plane.Width, plane.Height);
+        if (row < 0) level0.FillAll(pixels);
+        else level0.FillTileRow(row, pixels, y0);
     }
 
     /// <summary>
@@ -143,17 +181,24 @@ internal static class LargeImageReader
         image.AutoOrient();
         var color = ColorManagement.Prepare(image);
         bool hasAlpha = MagickNetWrap.PrepareForExport(image);
-        var level0 = new TileLevel((int)image.Width, (int)image.Height);
-        using var pixels = image.GetPixelsUnsafe();
-        for (var row = 0; row < level0.Rows; row++)
+        TileLevel? level0 = new TileLevel((int)image.Width, (int)image.Height);
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            var (y0, rows) = level0.StripFor(row);
-            var strip = MagickNetWrap.ExportBgra(pixels, 0, y0, (uint)level0.Width, (uint)rows, hasAlpha);
-            if (strip == null) return null;
-            color?.Apply(strip, level0.Width, rows);
-            level0.FillTileRow(row, strip, y0);
+            using var pixels = image.GetPixelsUnsafe();
+            for (var row = 0; row < level0.Rows; row++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var (y0, rows) = level0.StripFor(row);
+                var strip = MagickNetWrap.ExportBgra(pixels, 0, y0, (uint)level0.Width, (uint)rows, hasAlpha);
+                if (strip == null) return null;
+                color?.Apply(strip, level0.Width, rows);
+                level0.FillTileRow(row, strip, y0);
+            }
+            return ToItem(ctrl, ref level0, DirectXPixelFormat.B8G8R8A8UIntNormalized, ct);
         }
-        return ToItem(ctrl, TilePyramid.Build(level0, DirectXPixelFormat.B8G8R8A8UIntNormalized, ct));
+        finally
+        {
+            level0?.Dispose();
+        }
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Graphics.DirectX;
@@ -12,8 +13,10 @@ namespace FlyPhotos.Core.Model;
 /// <see cref="Gutter"/>-pixel border of duplicated neighbour pixels, clamped at the image edge. The
 /// gutter lets the GPU sample across tile edges without seams.
 /// Tile (c, r) holds image pixels x ∈ [c·Size − Gutter, (c+1)·Size + Gutter), same for y.
+/// Tiles live in native memory, so <see cref="Dispose"/> hands gigabytes back at once instead of at the
+/// GC's next collection, which an idle app never reaches.
 /// </summary>
-internal sealed class TileLevel
+internal sealed unsafe class TileLevel : IDisposable
 {
     /// <summary>Edge length of a tile's image area, in pixels.</summary>
     public const int Size = 1024;
@@ -30,8 +33,10 @@ internal sealed class TileLevel
     public int Cols { get; }
     /// <summary>Number of tile rows.</summary>
     public int Rows { get; }
-    /// <summary>Tiles in row-major order, each <see cref="Stride"/>² pixels at 4 bytes per pixel.</summary>
-    private readonly byte[][] _tiles;
+    /// <summary>Bytes in one stored tile.</summary>
+    private const int TileBytes = Stride * Stride * 4;
+    /// <summary>Tiles in row-major order, each <see cref="Stride"/>² pixels at 4 bytes per pixel; 0 once freed.</summary>
+    private readonly nint[] _tiles;
 
     /// <summary>Allocates the tiles for a <paramref name="width"/>×<paramref name="height"/> image, unfilled.</summary>
     public TileLevel(int width, int height)
@@ -40,15 +45,37 @@ internal sealed class TileLevel
         Height = height;
         Cols = (width + Size - 1) / Size;
         Rows = (height + Size - 1) / Size;
-        _tiles = new byte[Cols * Rows][];
-        // Not zeroed: FillTileRow writes every byte, and Downsample2x writes everything that is ever
-        // sampled (image + gutter); an edge tile's unwritten remainder is never read.
-        for (var i = 0; i < _tiles.Length; i++)
-            _tiles[i] = GC.AllocateUninitializedArray<byte>(Stride * Stride * 4);
+        _tiles = new nint[Cols * Rows];
+        try
+        {
+            // Not zeroed: FillTileRow writes every byte, and Downsample2x writes everything that is ever
+            // sampled (image + gutter); an edge tile's unwritten remainder is never read.
+            for (var i = 0; i < _tiles.Length; i++)
+                _tiles[i] = (nint)NativeMemory.Alloc(TileBytes);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
-    /// <summary>The pixels of tile (<paramref name="col"/>, <paramref name="row"/>), gutter included.</summary>
-    public byte[] Tile(int col, int row) => _tiles[row * Cols + col];
+    /// <summary>The pixels of tile (<paramref name="col"/>, <paramref name="row"/>), gutter included. Valid until Dispose.</summary>
+    public Span<byte> Tile(int col, int row) => TileAt(row * Cols + col);
+
+    private Span<byte> TileAt(int index) => _tiles[index] is var p and not 0
+        ? new Span<byte>((void*)p, TileBytes)
+        : throw new ObjectDisposedException(nameof(TileLevel));
+
+    /// <summary>Frees the tiles. Idempotent; nothing may read a tile afterwards.</summary>
+    public void Dispose()
+    {
+        for (var i = 0; i < _tiles.Length; i++)
+        {
+            NativeMemory.Free((void*)_tiles[i]);
+            _tiles[i] = 0;
+        }
+    }
 
     /// <summary>
     /// Image rows a strip must cover to fill tile-row <paramref name="row"/> (see <see cref="FillTileRow"/>):
@@ -82,7 +109,7 @@ internal sealed class TileLevel
             var src = strip.Slice((srcY - stripY0) * rowBytes, rowBytes);
             for (var col = 0; col < Cols; col++)
             {
-                var dst = Tile(col, row).AsSpan(ly * Stride * 4, Stride * 4);
+                var dst = Tile(col, row).Slice(ly * Stride * 4, Stride * 4);
                 var x0 = col * Size - Gutter;
                 if (x0 >= 0 && x0 + Stride <= Width)
                 {
@@ -111,7 +138,7 @@ internal sealed class TileLevel
             int col = cx / Size, lx = cx - col * Size + Gutter;
             // Inside the image: run to the end of this tile's core or of the image. Outside: one clamped pixel.
             var n = x == cx ? Math.Min(count - i, Math.Min((col + 1) * Size, Width) - x) : 1;
-            Tile(col, row).AsSpan((ly * Stride + lx) * 4, n * 4).CopyTo(dst.Slice(i * 4));
+            Tile(col, row).Slice((ly * Stride + lx) * 4, n * 4).CopyTo(dst.Slice(i * 4));
             i += n;
         }
     }
@@ -124,13 +151,28 @@ internal sealed class TileLevel
     public TileLevel Downsample2x(CancellationToken ct = default)
     {
         var dst = new TileLevel((Width + 1) / 2, (Height + 1) / 2);
+        try
+        {
+            dst.FillDownsampled(this, ct);
+            return dst;
+        }
+        catch
+        {
+            dst.Dispose();
+            throw;
+        }
+    }
+
+    private void FillDownsampled(TileLevel src, CancellationToken ct)
+    {
+        var dst = this;
         const int srcCount = 2 * Stride; // source pixels per destination tile row
         Parallel.For(0, dst._tiles.Length, new ParallelOptions { CancellationToken = ct },
             () => (A: new byte[srcCount * 4], B: new byte[srcCount * 4]),
             (t, _, rows) =>
             {
                 int col = t % dst.Cols, row = t / dst.Cols;
-                var tile = dst._tiles[t];
+                var tile = dst.TileAt(t);
                 var srcX0 = 2 * (col * Size - Gutter);
                 // Only the image area plus its gutter is ever sampled; an edge tile's remainder is left unwritten.
                 var lxEnd = Math.Min(Stride, dst.Width - col * Size + 2 * Gutter);
@@ -140,8 +182,8 @@ internal sealed class TileLevel
                     // Gutter pixels beyond the image edge sample clamped source directly rather than repeating
                     // the destination edge pixel; they differ slightly but only feed sampling outside the image.
                     var srcY = 2 * (row * Size - Gutter + ly);
-                    CopyRow(srcY, srcX0, 2 * lxEnd, rows.A);
-                    CopyRow(srcY + 1, srcX0, 2 * lxEnd, rows.B);
+                    src.CopyRow(srcY, srcX0, 2 * lxEnd, rows.A);
+                    src.CopyRow(srcY + 1, srcX0, 2 * lxEnd, rows.B);
                     var o = ly * Stride * 4;
                     for (var i = 0; i < lxEnd * 4; i++)
                     {
@@ -152,7 +194,6 @@ internal sealed class TileLevel
                 return rows;
             },
             _ => { });
-        return dst;
     }
 
     /// <summary>Copies the image pixels (no gutter) of a single-tile level into a packed buffer.</summary>
@@ -160,8 +201,9 @@ internal sealed class TileLevel
     {
         if (Cols != 1 || Rows != 1) throw new InvalidOperationException("Only a single-tile level can be packed.");
         var packed = new byte[Width * Height * 4];
+        var tile = TileAt(0);
         for (var y = 0; y < Height; y++)
-            _tiles[0].AsSpan(((y + Gutter) * Stride + Gutter) * 4, Width * 4)
+            tile.Slice(((y + Gutter) * Stride + Gutter) * 4, Width * 4)
                 .CopyTo(packed.AsSpan(y * Width * 4));
         return packed;
     }
@@ -171,7 +213,7 @@ internal sealed class TileLevel
 /// Mip pyramid of <see cref="TileLevel"/>s for images too large for one GPU bitmap. Level 0 is full
 /// resolution; each next level is half the size, down to the first level that fits in a single tile.
 /// </summary>
-internal sealed class TilePyramid
+internal sealed class TilePyramid : IDisposable
 {
     /// <summary>Levels from full resolution (index 0) to the single-tile level (last).</summary>
     public TileLevel[] Levels { get; }
@@ -191,14 +233,28 @@ internal sealed class TilePyramid
 
     /// <summary>
     /// Builds the smaller levels from a filled <paramref name="level0"/> by repeated halving until one fits
-    /// a single tile.
+    /// a single tile. On failure the levels it built are freed; <paramref name="level0"/> stays the caller's.
     /// </summary>
     /// <exception cref="OperationCanceledException">Cancelled while downsampling.</exception>
     public static TilePyramid Build(TileLevel level0, DirectXPixelFormat format, CancellationToken ct = default)
     {
         var levels = new List<TileLevel> { level0 };
-        while (levels[^1].Cols > 1 || levels[^1].Rows > 1)
-            levels.Add(levels[^1].Downsample2x(ct));
+        try
+        {
+            while (levels[^1].Cols > 1 || levels[^1].Rows > 1)
+                levels.Add(levels[^1].Downsample2x(ct));
+        }
+        catch
+        {
+            for (var i = 1; i < levels.Count; i++) levels[i].Dispose();
+            throw;
+        }
         return new TilePyramid([.. levels], format);
+    }
+
+    /// <summary>Frees every level's tiles. Idempotent.</summary>
+    public void Dispose()
+    {
+        foreach (var level in Levels) level.Dispose();
     }
 }

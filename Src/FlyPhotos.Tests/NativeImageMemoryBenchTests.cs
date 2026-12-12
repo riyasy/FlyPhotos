@@ -8,7 +8,7 @@ namespace FlyPhotos.Tests;
 
 /// <summary>
 /// HQ load time, peak commit and leftover commit for one file through the real reader, on the GPU. Set
-/// FLY_NATIVE_BENCH to "heif|avif|dds|raw|large;path" and FLY_NATIVE_BENCH_OUT to a file the TSV line is appended
+/// FLY_NATIVE_BENCH to "heif|avif|dds|raw|large|largewic|largemagick;path" and FLY_NATIVE_BENCH_OUT to a file the TSV line is appended
 /// to; inconclusive otherwise. One file per process, so the peak is that file's.
 /// </summary>
 [TestClass]
@@ -52,10 +52,18 @@ public sealed class NativeImageMemoryBenchTests
             "dds" => NativeDdsReader.GetHq(ctrl, path),
             "raw" => RawlerWrapper.GetHq(ctrl, path),
             "large" => LargeImageReader.DecodeHeif(ctrl, path, CancellationToken.None),
+            "largewic" => await LargeWic(ctrl, path),
+            "largemagick" => LargeImageReader.DecodeMagick(ctrl, path, CancellationToken.None),
             _ => throw new ArgumentException(kind),
         };
         Assert.IsNotNull(item?.Bitmap);
         item.Release();
+    }
+
+    private static async Task<DisplayItem?> LargeWic(CanvasRenderTarget ctrl, string path)
+    {
+        using var file = new ImageFile(path);
+        return await LargeImageReader.DecodeWic(ctrl, file, CancellationToken.None);
     }
 
     private static void Collect()
