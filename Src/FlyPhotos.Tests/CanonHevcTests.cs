@@ -126,6 +126,27 @@ public sealed class CanonHevcTests
         if (hdr == 0) Assert.Inconclusive("No HDR PQ CR3 in FLY_CR3_DIR");
     }
 
+    /// <summary>WIC, the RAW fallback, decodes these CR3s in full, colour management off and on. Inconclusive when
+    /// FLY_CR3_DIR is not set.</summary>
+    [TestMethod]
+    public async Task Wic_decodes_a_cr3_in_full()
+    {
+        string? dir = Environment.GetEnvironmentVariable("FLY_CR3_DIR");
+        if (dir is null) Assert.Inconclusive("FLY_CR3_DIR not set");
+
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        foreach (bool color in new[] { false, true })
+        foreach (var path in Directory.GetFiles(dir, "*.cr3"))
+        {
+            AppConfig.Settings = new AppSettings { DecodeRawData = true, ColorManagement = color };
+            using var image = new ImageFile(path);
+            var hq = await WicReader.GetHq(ctrl, image, isRaw: true);
+            var size = hq.Bitmap.SizeInPixels;
+            hq.Release();
+            Assert.IsTrue(size.Width > 5000, $"{Path.GetFileName(path)}, colour {color}: {size.Width}x{size.Height}");
+        }
+    }
+
     private static byte[] Box(string type, byte[] body) => CanonHevc.Box(type, body);
 
     private static List<byte[]> Items(byte[] boxes)
