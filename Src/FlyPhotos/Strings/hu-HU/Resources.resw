@@ -456,7 +456,7 @@ Válassza ki a FlyPhotos-t, és válassza a Mindig lehetőséget.</value>
     <value>Monitorprofil használata</value>
   </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
-    <value>WIC (Windows Imaging Component) : Rendszerkodekek • Rawler : leggyorsabb • ImageMagick : legjobb kompatibilitás</value>
+    <value>LibRaw : legjobb kompatibilitás • Rawler : alternatíva • WIC (Windows Imaging Component) : Rendszerkodekek</value>
   </data>
   <data name="SettingsCardDecoderPriority.Header" xml:space="preserve">
     <value>RAW dekódoló prioritásának beállítása (Rendezés húzással)</value>

@@ -457,7 +457,7 @@
     <value>استخدام ملف تعريف الشاشة</value>
   </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
-    <value>WIC (Windows Imaging Component) : برامج ترميز النظام • Rawler : الأسرع • ImageMagick : أفضل توافق</value>
+    <value>LibRaw : أفضل توافق • Rawler : بديل • WIC (Windows Imaging Component) : برامج ترميز النظام</value>
   </data>
   <data name="SettingsCardDecoderPriority.Header" xml:space="preserve">
     <value>ضبط أولوية فك ترميز RAW (اسحب لإعادة الترتيب)</value>

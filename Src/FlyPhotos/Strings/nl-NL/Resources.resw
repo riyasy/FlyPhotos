@@ -457,7 +457,7 @@ Instellingen &gt; Apps &gt; Standaard-apps.</value>
     <value>Monitorprofiel gebruiken</value>
   </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
-    <value>WIC (Windows Imaging Component): systeemcodecs • Rawler: snelste • ImageMagick: beste compatibiliteit</value>
+    <value>LibRaw: beste compatibiliteit • Rawler: alternatief • WIC (Windows Imaging Component): systeemcodecs</value>
   </data>
   <data name="SettingsCardDecoderPriority.Header" xml:space="preserve">
     <value>RAW-decoderprioriteit aanpassen (slepen om te herschikken)</value>

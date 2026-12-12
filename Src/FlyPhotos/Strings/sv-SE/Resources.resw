@@ -457,7 +457,7 @@ Inställningar &gt; Appar &gt; Standardappar.</value>
     <value>Använd skärmprofil</value>
   </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
-    <value>WIC (Windows Imaging Component): systemkodekar • Rawler: snabbast • ImageMagick: bästa kompatibilitet</value>
+    <value>LibRaw: bästa kompatibilitet • Rawler: alternativ • WIC (Windows Imaging Component): systemkodekar</value>
   </data>
   <data name="SettingsCardDecoderPriority.Header" xml:space="preserve">
     <value>Justera prioritet för RAW-avkodare (dra för att ändra ordning)</value>

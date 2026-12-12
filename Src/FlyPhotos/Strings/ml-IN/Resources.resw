@@ -454,7 +454,7 @@
     <value>മോണിറ്റർ പ്രൊഫൈൽ ഉപയോഗിക്കുക</value>
   </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
-    <value>WIC (Windows Imaging Component): സിസ്റ്റം കോഡെക്കുകൾ • Rawler: ഏറ്റവും വേഗം • ImageMagick: മികച്ച അനുയോജ്യത</value>
+    <value>LibRaw: മികച്ച അനുയോജ്യത • Rawler: ബദൽ • WIC (Windows Imaging Component): സിസ്റ്റം കോഡെക്കുകൾ</value>
   </data>
   <data name="SettingsCardDecoderPriority.Header" xml:space="preserve">
     <value>ഡ്രാഗ് ചെയ്ത് RAW ഡീകോഡർ മുൻഗണന ക്രമീകരിക്കുക</value>

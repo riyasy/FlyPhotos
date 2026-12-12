@@ -457,7 +457,7 @@
     <value>使用螢幕色彩設定檔</value>
   </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
-    <value>WIC（Windows Imaging Component）：系統編解碼器 • Rawler：最快 • ImageMagick：最佳相容性</value>
+    <value>LibRaw：最佳相容性 • Rawler：備選 • WIC（Windows Imaging Component）：系統編解碼器</value>
   </data>
   <data name="SettingsCardDecoderPriority.Header" xml:space="preserve">
     <value>調整 RAW 解碼器優先順序（拖曳以重新排序）</value>

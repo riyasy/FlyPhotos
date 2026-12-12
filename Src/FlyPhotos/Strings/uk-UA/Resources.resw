@@ -457,7 +457,7 @@
     <value>Використовувати профіль монітора</value>
   </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
-    <value>WIC (Windows Imaging Component) : системні кодеки • Rawler : найшвидший • ImageMagick : найкраща сумісність</value>
+    <value>LibRaw : найкраща сумісність • Rawler : альтернатива • WIC (Windows Imaging Component) : системні кодеки</value>
   </data>
   <data name="SettingsCardDecoderPriority.Header" xml:space="preserve">
     <value>Налаштувати пріоритет декодера RAW (перетягніть для зміни порядку)</value>

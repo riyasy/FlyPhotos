@@ -457,7 +457,7 @@ Impostazioni &gt; App &gt; App predefinite.</value>
     <value>Usa il profilo del monitor</value>
   </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
-    <value>WIC (Windows Imaging Component): codec di sistema • Rawler: più veloce • ImageMagick: migliore compatibilità</value>
+    <value>LibRaw: migliore compatibilità • Rawler: alternativa • WIC (Windows Imaging Component): codec di sistema</value>
   </data>
   <data name="SettingsCardDecoderPriority.Header" xml:space="preserve">
     <value>Regola la priorità dei decoder RAW (trascina per riordinare)</value>
