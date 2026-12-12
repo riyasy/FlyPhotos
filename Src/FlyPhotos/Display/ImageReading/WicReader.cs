@@ -102,8 +102,6 @@ internal static class WicReader
         }
 
         // LOAD THE RAW DATA ITSELF
-        // Our decoder, not Win2D's: WicFrame retries the CR3 codec's first-call failure on it, and one whose
-        // preview call failed above decodes first time.
         decoder ??= await BitmapDecoder.CreateAsync(stream);
         var rawRotation = 0;
         // NIKON NEF decoder doesn't apply EXIF orientation to RAW decode.

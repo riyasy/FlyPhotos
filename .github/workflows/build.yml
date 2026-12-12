@@ -114,7 +114,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: vcpkg_cache
-          key: vcpkg-${{ matrix.vcpkg-triplet }}-${{ hashFiles('Src/build_libheif/vcpkg.json', 'Src/build_libheif/vcpkg-configuration.json', 'Src/build_libheif/ports/libheif/**', 'Src/build_libheif/triplets/**', 'Src/build_directxtex/vcpkg.json', 'Src/build_directxtex/vcpkg-configuration.json', 'Src/build_directxtex/triplets/**') }}
+          key: vcpkg-${{ matrix.vcpkg-triplet }}-${{ hashFiles('Src/build_*/vcpkg*.json', 'Src/build_*/ports/**', 'Src/build_*/triplets/**') }}
           restore-keys: |
             vcpkg-${{ matrix.vcpkg-triplet }}-
 
@@ -163,8 +163,21 @@ jobs:
             --x-install-root=${{ matrix.install-root }} `
             --overlay-triplets=triplets
 
+      # LibRaw for FlyNativeLibRaw: its own manifest, all-static triplets like DirectXTex's, and an
+      # overlay port pinned to a LibRaw master commit (Nikon HE decoding). See Src/build_libraw/readme.txt.
+      - name: Install vcpkg LibRaw
+        if: ${{ inputs.native == 'Build fresh' }}
+        working-directory: Src/build_libraw
+        run: |
+          vcpkg install `
+            --triplet ${{ matrix.dxtex-triplet }} `
+            --x-manifest-root=. `
+            --x-install-root=${{ matrix.install-root }} `
+            --overlay-ports=ports `
+            --overlay-triplets=triplets
+
       # -----------------------------------------------------------------------
-      # Step 2 -- Native C++: FlyNativeLib.dll, FlyNativeLibHeif.dll, FlyNativeLibDds.dll
+      # Step 2 -- Native C++: FlyNativeLib.dll, FlyNativeLibHeif.dll, FlyNativeLibDds.dll, FlyNativeLibRaw.dll
       # -----------------------------------------------------------------------
       # FlyContextMenuHelper.exe is deliberately not built or shipped -- an
       # unsigned helper .exe trips antivirus heuristics. The project is still
@@ -206,6 +219,17 @@ jobs:
         working-directory: Src/FlyNativeLibDds
         run: |
           msbuild FlyNativeLibDds.vcxproj `
+            /p:Configuration=Release `
+            /p:Platform=${{ matrix.platform }} `
+            /p:PlatformToolset=${{ matrix.toolset }} `
+            /p:PreferredToolArchitecture=${{ matrix.toolarch }}
+
+      # Links the static raw_r.lib installed by "Install vcpkg LibRaw" above.
+      - name: Build FlyNativeLibRaw
+        if: ${{ inputs.native == 'Build fresh' }}
+        working-directory: Src/FlyNativeLibRaw
+        run: |
+          msbuild FlyNativeLibRaw.vcxproj `
             /p:Configuration=Release `
             /p:Platform=${{ matrix.platform }} `
             /p:PlatformToolset=${{ matrix.toolset }} `
@@ -289,6 +313,12 @@ jobs:
           Copy-Item "Src/$platform/Release/FlyNativeLib.dll"          -Destination $externalDir -Force
           Copy-Item "Src/$platform/Release/FlyNativeLibHeif.dll"       -Destination $externalDir -Force
           Copy-Item "Src/$platform/Release/FlyNativeLibDds.dll"        -Destination $externalDir -Force
+          Copy-Item "Src/$platform/Release/FlyNativeLibRaw.dll"        -Destination $externalDir -Force
+
+          # OpenMP runtime imported by FlyNativeLibRaw.dll (it imports only KERNEL32).
+          $redist = & $vswhere -latest -products * -find "VC\Redist\MSVC\*\$($platform.ToLower())\Microsoft.VC145.OpenMP\vcomp140.dll" | Select-Object -First 1
+          if (-not $redist) { Write-Error "vcomp140.dll not found in the VS redist"; exit 1 }
+          Copy-Item $redist -Destination $externalDir -Force
 
           # Rust DLL
           Copy-Item "Src/fly_rust_bridge/target/$rustTarget/release/fly_rust_bridge.dll" `
@@ -306,7 +336,7 @@ jobs:
           $externalDir = "Src/FlyPhotos/External/${{ matrix.platform }}"
           $expected = @(
             "heif.dll", "dav1d.dll", "libde265.dll", "libpng16.dll", "z.dll",
-            "FlyNativeLib.dll", "FlyNativeLibHeif.dll", "FlyNativeLibDds.dll",
+            "FlyNativeLib.dll", "FlyNativeLibHeif.dll", "FlyNativeLibDds.dll", "FlyNativeLibRaw.dll", "vcomp140.dll",
             "fly_rust_bridge.dll"
           )
           $failed = $false

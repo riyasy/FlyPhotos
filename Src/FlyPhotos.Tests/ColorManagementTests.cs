@@ -461,6 +461,7 @@ public sealed class ColorManagementTests
     [TestMethod]
     [DataRow("wic")]
     [DataRow("rawler")]
+    [DataRow("libraw")]
     public async Task A_raw_preview_hq_is_converted_by_the_cameras_colour_space(string reader)
     {
         var dir = Environment.GetEnvironmentVariable("FLY_RAW_COLOR_DIR");
@@ -482,7 +483,12 @@ public sealed class ColorManagementTests
     {
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
         using var image = new ImageFile(path);
-        HqDisplayItem item = reader == "wic" ? await WicReader.GetHq(ctrl, image, isRaw: true) : RawlerWrapper.GetHq(ctrl, path)!;
+        HqDisplayItem item = reader switch
+        {
+            "wic" => await WicReader.GetHq(ctrl, image, isRaw: true),
+            "libraw" => await NativeRawReader.GetHq(ctrl, path, CancellationToken.None),
+            _ => RawlerWrapper.GetHq(ctrl, path)!
+        };
         try
         {
             var px = item.Bitmap.GetPixelBytes();
@@ -731,7 +737,7 @@ public sealed class ColorManagementTests
     {
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
         using var image = new ImageFile(Path.Combine(Dir, file));
-        HqDisplayItem item = magick ? await MagickNetWrap.GetHq(ctrl, image.ReleaseForPathReader()) : Path.GetExtension(file) switch
+        HqDisplayItem item = magick ? MagickNetWrap.GetHq(ctrl, image.ReleaseForPathReader()) : Path.GetExtension(file) switch
         {
             ".png" => (await PngReader.GetHq(ctrl, image))!,
             ".tif" => await TiffReader.GetHq(ctrl, image),

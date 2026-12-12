@@ -2,51 +2,16 @@
 
 using System;
 using System.IO;
-using System.Numerics;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using Windows.Graphics.DirectX;
 using FlyPhotos.Core.Model;
-using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Infra.Interop;
 using ImageMagick;
-using ImageMagick.Formats;
 using Microsoft.Graphics.Canvas;
 
 namespace FlyPhotos.Display.ImageReading;
 
 internal static class MagickNetWrap
 {
-    /// <summary>
-    /// A preview from the embedded camera preview JPEG of a RAW file, without a RAW decode. The JPEG is often
-    /// full size (24 MP+), so it is scaled to the preview size while it is decoded.
-    /// </summary>
-    public static async Task<PreviewDisplayItem?> GetEmbeddedForRawFile(
-        ICanvasResourceCreatorWithDpi resourceCreator, string path)
-    {
-        // One ping gives the embedded JPEG (see LoadEmbeddedPreviewAsync) and the image size and orientation.
-        using var pingImage = new MagickImage();
-        pingImage.Settings.SetDefines(new DngReadDefines { ReadThumbnail = true });
-        pingImage.Ping(path);
-
-        var previewData = EmbeddedJpeg(pingImage);
-        if (previewData == null) return null;
-
-        var verticalOrientation = pingImage.Orientation == Orientation.RightTop ||
-                                  pingImage.Orientation == Orientation.LeftBottom ||
-                                  pingImage.Orientation == Orientation.RightBottom ||
-                                  pingImage.Orientation == Orientation.LeftTop;
-
-        var width = verticalOrientation ? pingImage.Height : pingImage.Width;
-        var height = verticalOrientation ? pingImage.Width : pingImage.Height;
-        var metadata = new ImageMetadata(width, height);
-
-        using var stream = ClosableStream.Open(previewData);
-        using var scaled = (await WicFrame.DecodeCappedAsync(stream.Stream)).Bitmap;
-        var bitmap = scaled.ToCanvasBitmap(resourceCreator);
-        return new PreviewDisplayItem(bitmap, Origin.Disk, metadata);
-    }
-
     /// <summary>
     /// Fully decodes an image with ImageMagick and returns a preview resized to fit within
     /// <paramref name="maxDimension"/> on the longest side. Small images are uploaded as raw BGRA
@@ -63,13 +28,7 @@ internal static class MagickNetWrap
         CanvasBitmap bitmap;
         if (image.Width <= maxDimension && image.Height <= maxDimension)
         {
-            // Small image: pixels are already decoded in memory.
-            // Hand the premultiplied BGRA buffer straight to Win2D, no encode/decode round-trip.
-            var pixelBytes = PrepareAndExportBgra(image, premultiply: true);
-            bitmap = CanvasBitmap.CreateFromBytes(
-                resourceCreator, pixelBytes,
-                (int)image.Width, (int)image.Height,
-                DirectXPixelFormat.B8G8R8A8UIntNormalized);
+            bitmap = Upload(resourceCreator, image, null);
         }
         else
         {
@@ -93,53 +52,29 @@ internal static class MagickNetWrap
 
     /// <summary>
     /// Returns the highest-quality <see cref="HqDisplayItem"/> for an image decoded via ImageMagick.
-    /// For known RAW file extensions, respects <c>AppConfig.Settings.DecodeRawData</c>: when disabled,
-    /// it first attempts the fast embedded camera preview JPEG via <c>LoadEmbeddedPreviewAsync</c> and
-    /// only falls back to a full RAW sensor decode if the preview is unavailable.
-    /// Alpha is premultiplied inside Magick before export to avoid two SoftwareBitmap copies.
+    /// Alpha is premultiplied inside Magick, or by the colour conversion when one runs.
     /// </summary>
-    public static async Task<HqDisplayItem> GetHq(ICanvasResourceCreatorWithDpi d2dCanvas, string path, bool isRaw = false)
+    public static HqDisplayItem GetHq(ICanvasResourceCreatorWithDpi d2dCanvas, string path)
     {
-        // If DecodeRawData is disabled and the extension is a known ImageMagick RAW format,
-        // use the private LoadEmbeddedPreviewAsync directly to get the larger embedded camera JPEG.
-        // We skip the small EXIF thumbnail here — HQ display warrants the best quality available
-        // without a full decode.
-        if (isRaw && !AppConfig.Settings.DecodeRawData)
-        {
-            var (success, bitmap) = await LoadEmbeddedPreviewAsync(d2dCanvas, path);
-            if (success)
-                return new StaticHqDisplayItem(bitmap!, Origin.Disk);
-            // Embedded preview unavailable — fall through to full RAW decode below.
-        }
-
-        // --- 1. Decode at full resolution ---
         using var image = new MagickImage(path);
         image.AutoOrient();
         var color = ColorManagement.Prepare(image);
-
-        // --- 2. Premultiply alpha inside Magick, then export raw BGRA pixels.
-        // This avoids the two SoftwareBitmap copies that straight→premultiplied
-        // conversion would otherwise require (saves ~2× full-res frame in managed memory).
-        // Converted pixels stay straight until the conversion premultiplies them, at full precision.
-        var pixelBytes = PrepareAndExportBgra(image, premultiply: color == null);
-        color?.Apply(pixelBytes, (int)image.Width, (int)image.Height, ColorTransform.Layout.StraightBgra);
-
-        // --- 3. Upload directly to Win2D — no SoftwareBitmap intermediaries needed ---
-        var bitmap2 = CanvasBitmap.CreateFromBytes(
-            d2dCanvas, pixelBytes,
-            (int)image.Width, (int)image.Height,
-            DirectXPixelFormat.B8G8R8A8UIntNormalized);
-        return new StaticHqDisplayItem(bitmap2, Origin.Disk);
+        return new StaticHqDisplayItem(Upload(d2dCanvas, image, color), Origin.Disk);
     }
 
-    /// <summary>
-    /// Readies a decoded image for the BGRA export: converts it to sRGB unless it is already sRGB-compatible
-    /// (CMYK and Lab would otherwise export their raw channels as B, G and R; the old <c>MagickFormat.Bgra</c>
-    /// coder did the same conversion), and premultiplies alpha inside Magick when the image has alpha (unless the caller's
-    /// conversion will). Returns
-    /// whether it has. An opaque image is deliberately not given an alpha channel (which would grow the pixel
-    /// cache by a third), and no <c>Depth = 8</c> pass is needed: the export scales to 8 bits.
-    /// </summary>
+    private static CanvasBitmap Upload(ICanvasResourceCreator ctrl, MagickImage image, ColorTransform? color)
+    {
+        // A colour conversion premultiplies at full precision, so it needs straight input.
+        bool hasAlpha = PrepareForExport(image, premultiply: color == null);
+        using var frame = NativeImage.AllocateBgra(checked((int)image.Width), checked((int)image.Height));
+        using var pixels = image.GetPixelsUnsafe();
+        ExportBgra(pixels, 0, frame.Width, frame.Height, hasAlpha, frame.Pixels);
+        color?.Apply(frame.Pixels, frame.Width, frame.Height, ColorTransform.Layout.StraightBgra);
+        return frame.ToBitmap(ctrl);
+    }
+
+    // CMYK and Lab would export their raw channels as B, G and R, so they go to sRGB. Adding alpha to an
+    // opaque image would expand Magick's float cache; no Depth = 8 pass is needed, the export scales to 8 bits.
     internal static bool PrepareForExport(MagickImage image, bool premultiply = true)
     {
         if (image.ColorSpace is not (ColorSpace.sRGB or ColorSpace.RGB or ColorSpace.scRGB or ColorSpace.Gray
@@ -150,70 +85,31 @@ internal static class MagickNetWrap
         return true;
     }
 
-    /// <summary>Runs <see cref="PrepareForExport"/> (which changes the image) and exports it whole as BGRA8.</summary>
-    private static byte[] PrepareAndExportBgra(MagickImage image, bool premultiply)
+    // ToByteArray allocates the entire frame on the large object heap. Read Magick's Q16 HDRI cache
+    // in place and write straight into the native upload or tile-row buffer.
+    internal static void ExportBgra(IUnsafePixelCollection<float> pixels, int y, int width, int height,
+        bool hasAlpha, Span<byte> bgra)
     {
-        bool hasAlpha = PrepareForExport(image, premultiply);
-        using var pixels = image.GetPixelsUnsafe();
-        return ExportBgra(pixels, 0, 0, image.Width, image.Height, hasAlpha)
-               ?? throw new InvalidOperationException("Magick pixel export failed");
-    }
-
-    /// <summary>
-    /// Exports a block of pixels as BGRA8; call <see cref="PrepareForExport"/> once first. Without alpha, the alpha bytes are forced to 255: some files (16/32-bit
-    /// TGAs with attribute bits) carry alpha values that Magick reports as unused but still exports.
-    /// </summary>
-    internal static byte[]? ExportBgra(IUnsafePixelCollection<float> pixels, int x, int y, uint width, uint height,
-        bool hasAlpha)
-    {
-        var bytes = pixels.ToByteArray(x, y, width, height, "BGRA");
-        if (bytes != null && !hasAlpha) SetOpaque(bytes);
-        return bytes;
-    }
-
-    private static void SetOpaque(byte[] bgra)
-    {
-        var px = MemoryMarshal.Cast<byte, uint>(bgra.AsSpan());
-        var vectors = MemoryMarshal.Cast<uint, Vector<uint>>(px);
-        var alpha = new Vector<uint>(0xFF000000);
-        for (int i = 0; i < vectors.Length; i++) vectors[i] |= alpha;
-        for (int i = vectors.Length * Vector<uint>.Count; i < px.Length; i++) px[i] |= 0xFF000000;
-    }
-
-    /// <summary>
-    /// Pings the RAW file with DNG read defines and extracts the larger embedded camera preview JPEG
-    /// stored in the dng:thumbnail profile. This is the full-quality JPEG the camera writes at capture
-    /// time — much larger than the EXIF thumbnail.
-    /// </summary>
-    private static async Task<(bool Success, CanvasBitmap? Bitmap)> LoadEmbeddedPreviewAsync(
-        ICanvasResourceCreatorWithDpi resourceCreator, string path)
-    {
-        try
+        int channels = (int)pixels.Channels;
+        // Gray shares red's slot. An extra channel can be a palette index or unused TGA alpha.
+        int red = (int)pixels.GetChannelIndex(PixelChannel.Red)!.Value;
+        int green = (int)(pixels.GetChannelIndex(PixelChannel.Green) ?? (uint)red);
+        int blue = (int)(pixels.GetChannelIndex(PixelChannel.Blue) ?? (uint)red);
+        int alpha = hasAlpha ? (int)pixels.GetChannelIndex(PixelChannel.Alpha)!.Value : -1;
+        for (int row = 0; row < height; row++)
         {
-            using var image = new MagickImage();
-            // DngReadDefines.ReadThumbnail exposes the full embedded camera preview JPEG in the dng:thumbnail profile.
-            var defines = new DngReadDefines { ReadThumbnail = true };
-            image.Settings.SetDefines(defines);
-            // Ping reads only metadata and embedded streams — no full RAW decode.
-            image.Ping(path);
-
-            var previewData = EmbeddedJpeg(image);
-            if (previewData == null) return (false, null);
-
-            using var stream = ClosableStream.Open(previewData);
-            var bitmap = await WicFrame.LoadConvertedAsync(resourceCreator, stream.Stream, ColorManagement.ForRawPreview(stream.Stream, path));
-            return (true, bitmap);
+            var source = pixels.GetReadOnlyArea(0, y + row, (uint)width, 1);
+            var target = bgra.Slice(row * width * 4, width * 4);
+            for (int x = 0, i = 0; x < target.Length; x += 4, i += channels)
+            {
+                target[x] = ToByte(source[i + blue]);
+                target[x + 1] = ToByte(source[i + green]);
+                target[x + 2] = ToByte(source[i + red]);
+                target[x + 3] = alpha < 0 ? (byte)255 : ToByte(source[i + alpha]);
+            }
         }
-        catch
-        {
-            return (false, null);
-        }
-    }
 
-    // Null unless it's a JPEG: a CR3 shot in HDR PQ embeds a bare HEVC preview, which WIC can't read.
-    private static byte[]? EmbeddedJpeg(MagickImage pinged)
-    {
-        var data = pinged.GetProfile("dng:thumbnail")?.ToByteArray();
-        return data != null && ImageFormats.Detect(data) == ImageFormat.Jpeg ? data : null;
+        // Q16 HDRI allows out-of-range and fractional samples. Match Magick's clamp and rounding.
+        static byte ToByte(float value) => (byte)(Math.Clamp(value, 0, 65535) / 257f + 0.5f);
     }
 }

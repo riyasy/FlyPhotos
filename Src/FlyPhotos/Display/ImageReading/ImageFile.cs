@@ -65,7 +65,7 @@ internal sealed class ImageFile : IDisposable
     {
         Path = path;
         Extension = System.IO.Path.GetExtension(path);
-        Format = ImageFormats.FromExtension(Extension);
+        Format = ImageFormats.FromExtension(Extension, CodecDiscovery.Support);
     }
 
     /// <summary>

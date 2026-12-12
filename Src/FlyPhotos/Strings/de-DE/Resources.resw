@@ -457,7 +457,7 @@ Einstellungen &gt; Apps &gt; Standard-Apps.</value>
     <value>Bildschirmprofil verwenden</value>
   </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
-    <value>WIC (Windows Imaging Component): Systemcodecs • Rawler: am schnellsten • ImageMagick: beste Kompatibilität</value>
+    <value>LibRaw: beste Kompatibilität • Rawler: Alternative • WIC (Windows Imaging Component): Systemcodecs</value>
   </data>
   <data name="SettingsCardDecoderPriority.Header" xml:space="preserve">
     <value>RAW-Decoder-Priorität anpassen (Ziehen zum Neuanordnen)</value>

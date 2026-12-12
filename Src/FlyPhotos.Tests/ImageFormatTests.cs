@@ -115,7 +115,7 @@ public sealed class ImageFormatTests
     [TestMethod]
     public void Detected_format_maps_back_to_its_own_extension()
     {
-        foreach (var f in Enum.GetValues<ImageFormat>().Where(f => f != ImageFormat.Other))
+        foreach (var f in Enum.GetValues<ImageFormat>().Where(f => f is not (ImageFormat.Other or ImageFormat.Raw)))
             Assert.AreEqual(f, ImageFormats.FromExtension(ImageFormats.ExtensionOf(f)));
     }
 }

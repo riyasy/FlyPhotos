@@ -112,8 +112,15 @@ internal sealed partial class TiledHqDisplayItem(CanvasBitmap overview, Origin o
     : HqDisplayItem(overview, origin, 0)
 {
     /// <summary>The CPU-side tiles at every level, and the image's full size. Can be gigabytes: only the photo on
-    /// screen keeps one (see PrefetchPlanner).</summary>
+    /// screen keeps one (see PrefetchPlanner). Its tiles are freed with the item.</summary>
     public TilePyramid Pyramid { get; } = pyramid;
+
+    /// <summary>Frees the overview and the tiles.</summary>
+    public override void Free()
+    {
+        base.Free();
+        Pyramid.Dispose();
+    }
 }
 
 /// <summary>

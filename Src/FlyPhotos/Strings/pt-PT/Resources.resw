@@ -457,7 +457,7 @@ Definições &gt; Aplicações &gt; Aplicações predefinidas.</value>
     <value>Utilizar perfil do monitor</value>
   </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
-    <value>WIC (Windows Imaging Component) : Codecs do sistema • Rawler : Mais rápido • ImageMagick : Melhor compatibilidade</value>
+    <value>LibRaw : Melhor compatibilidade • Rawler : Alternativa • WIC (Windows Imaging Component) : Codecs do sistema</value>
   </data>
   <data name="SettingsCardDecoderPriority.Header" xml:space="preserve">
     <value>Ajustar prioridade do descodificador RAW (arrastar para reordenar)</value>

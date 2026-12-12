@@ -16,15 +16,15 @@ public sealed class DecoderChainsTests
         wic: Set(".jpg", ".png", ".gif", ".webp", ".bmp", ".tif", ".heic", ".nef", ".dng", ".jxl", ".dds"),
         wicRaw: Set(".nef", ".dng"),
         magick: Set(".jpg", ".png", ".webp", ".heic", ".avif", ".psd", ".nef", ".dng", ".jxl", ".tga", ".dds"),
-        magickRaw: Set(".nef", ".dng"),
-        rawler: Set(".nef"));
+        rawler: Set(".nef"),
+        libRaw: Set(".nef", ".dng"));
 
-    /// <summary>The app's default settings: embedded previews on, RAW decoders WIC → Rawler → Magick.</summary>
-    private static readonly ReadOptions Defaults = new(false, [RawDecoder.WIC, RawDecoder.Rawler, RawDecoder.ImageMagick]);
+    /// <summary>The app's default settings: embedded previews on, RAW decoders LibRaw → Rawler → WIC.</summary>
+    private static readonly ReadOptions Defaults = new(false, [RawDecoder.LibRaw, RawDecoder.Rawler, RawDecoder.WIC]);
 
     /// <summary>The chain for a file with this extension, its format taken from the extension.</summary>
     private static List<D> Chain(string ext, Purpose purpose, ReadOptions? options = null) =>
-        DecoderChains.For(ImageFormats.FromExtension(ext), ext, purpose, options ?? Defaults, Codecs);
+        DecoderChains.For(ImageFormats.FromExtension(ext, Codecs), ext, purpose, options ?? Defaults, Codecs);
 
     [TestMethod]
     public void Heic_full_image_tries_libheif_then_wic_then_magick() =>
@@ -74,11 +74,11 @@ public sealed class DecoderChainsTests
         // JXL has no thumbnail and no reduced-size decode: only the quick thumbnail attempt is light.
         CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagicScalerResized, D.MagickResized }, Chain(".jxl", Purpose.Preview));
         CollectionAssert.AreEqual(new[] { D.WicEmbedded }, Chain(".jxl", Purpose.PreviewLight));
-        CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagickRawEmbedded }, Chain(".nef", Purpose.PreviewLight));
+        CollectionAssert.AreEqual(new[] { D.LibRawEmbedded, D.WicEmbedded }, Chain(".nef", Purpose.PreviewLight));
         // ImageMagick only: nothing light at all.
         Assert.AreEqual(0, Chain(".tga", Purpose.PreviewLight).Count);
         // The DNG codec may return the full-size image as the thumbnail (iPhone ProRAW).
-        Assert.AreEqual(0, Chain(".dng", Purpose.PreviewLight).Count);
+        CollectionAssert.AreEqual(new[] { D.LibRawEmbedded }, Chain(".dng", Purpose.PreviewLight));
     }
 
     [TestMethod]
@@ -101,7 +101,7 @@ public sealed class DecoderChainsTests
         foreach (var ext in new[] { ".jpg", ".png", ".gif", ".webp", ".bmp", ".tif", ".heic", ".avif", ".psd", ".svg",
                      ".ico", ".dds", ".nef", ".dng", ".jxl", ".tga", ".xyz" })
         {
-            var format = ImageFormats.FromExtension(ext);
+            var format = ImageFormats.FromExtension(ext, Codecs);
             var full = Chain(ext, Purpose.Preview);
             var light = Chain(ext, Purpose.PreviewLight);
 
@@ -116,15 +116,87 @@ public sealed class DecoderChainsTests
     [TestMethod]
     public void Raw_decoders_follow_the_user_priority()
     {
-        CollectionAssert.AreEqual(new[] { D.WicRawHq, D.Rawler, D.MagickRawHq }, Chain(".nef", Purpose.Hq));
-        CollectionAssert.AreEqual(new[] { D.MagickRawHq, D.Rawler, D.WicRawHq },
-            Chain(".nef", Purpose.Hq, Defaults with { RawPriority = [RawDecoder.ImageMagick, RawDecoder.Rawler, RawDecoder.WIC] }));
+        CollectionAssert.AreEqual(new[] { D.LibRawHq, D.Rawler, D.WicRawHq }, Chain(".nef", Purpose.Hq));
+        CollectionAssert.AreEqual(new[] { D.WicRawHq, D.Rawler, D.LibRawHq },
+            Chain(".nef", Purpose.Hq, Defaults with { RawOrder =[RawDecoder.WIC, RawDecoder.Rawler, RawDecoder.LibRaw] }));
     }
 
     [TestMethod]
-    public void Raw_preview_tries_embedded_previews_before_resizing() =>
-        CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagickRawEmbedded, D.MagicScalerResized, D.MagickResized },
+    [DataRow(RawDecoder.LibRaw, RawDecoder.Rawler, RawDecoder.WIC)]
+    [DataRow(RawDecoder.LibRaw, RawDecoder.WIC, RawDecoder.Rawler)]
+    [DataRow(RawDecoder.Rawler, RawDecoder.LibRaw, RawDecoder.WIC)]
+    [DataRow(RawDecoder.Rawler, RawDecoder.WIC, RawDecoder.LibRaw)]
+    [DataRow(RawDecoder.WIC, RawDecoder.LibRaw, RawDecoder.Rawler)]
+    [DataRow(RawDecoder.WIC, RawDecoder.Rawler, RawDecoder.LibRaw)]
+    public void Raw_never_uses_Magick_and_MagicScaler_only_last(RawDecoder first, RawDecoder second, RawDecoder third)
+    {
+        var options = Defaults with { RawOrder = new[] { first, second, third } };
+        foreach (var purpose in Enum.GetValues<Purpose>())
+        {
+            var chain = Chain(".NEF", purpose, options);
+            Assert.IsFalse(chain.Any(step => step is D.MagickResized or D.MagickHq or D.LargeMagick),
+                $"{purpose}: {string.Join(", ", chain)}");
+            int scaler = chain.IndexOf(D.MagicScalerResized);
+            Assert.IsTrue(scaler < 0 || scaler == chain.Count - 1, $"{purpose}: {string.Join(", ", chain)}");
+        }
+
+        CollectionAssert.AreEqual(new[] { D.LargeWic }, Chain(".NEF", Purpose.Large, options));
+        CollectionAssert.AreEqual(Chain(".NEF", Purpose.Hq, options),
+            Chain(".NEF", Purpose.FirstPreview, options with { SkipEmbedded = true }));
+    }
+
+    [TestMethod]
+    public void Any_raw_decoder_makes_an_extension_raw_and_plain_wic_is_the_hq_fallback()
+    {
+        var codecs = new CodecSupport(Set(".nef", ".dng"), Set(".nef"), Set(".nef", ".dng", ".raw"),
+            Set(".raw"), Set(".dng"));
+        foreach (var extension in new[] { ".nef", ".dng", ".raw" })
+            Assert.AreEqual(ImageFormat.Raw, ImageFormats.FromExtension(extension, codecs), extension);
+
+        var options = Defaults with { RawOrder = Array.Empty<RawDecoder>() };
+        CollectionAssert.AreEqual(new[] { D.WicHq },
+            DecoderChains.For(ImageFormat.Raw, ".dng", Purpose.Hq, options, codecs));
+    }
+
+    [TestMethod]
+    public void A_raw_codec_registering_a_known_extension_does_not_take_it_over()
+    {
+        // A WIC codec whose name contains "raw" counts as RAW for every extension it registers.
+        var codecs = new CodecSupport(Set(".tif", ".jpg"), Set(".tif", ".jpg"), Set(), Set(), Set());
+        Assert.AreEqual(ImageFormat.Tiff, ImageFormats.FromExtension(".tif", codecs));
+        Assert.AreEqual(ImageFormat.Jpeg, ImageFormats.FromExtension(".jpg", codecs));
+    }
+
+    [TestMethod]
+    public void Raw_preview_tries_embedded_previews_then_developing_then_a_full_wic_decode() =>
+        CollectionAssert.AreEqual(new[] { D.LibRawEmbedded, D.WicEmbedded, D.LibRawDeveloped, D.MagicScalerResized },
             Chain(".nef", Purpose.Preview));
+
+    [TestMethod]
+    public void Raw_only_wic_reads_still_gets_a_preview()
+    {
+        // .x3f: only the Microsoft Raw Image Decoder lists it.
+        var codecs = new CodecSupport(Set(".x3f"), Set(".x3f"), Set(), Set(), Set());
+        CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagicScalerResized },
+            DecoderChains.For(ImageFormats.FromExtension(".x3f", codecs), ".x3f", Purpose.Preview, Defaults, codecs));
+    }
+
+    [TestMethod]
+    public void First_raw_photo_shows_an_embedded_jpeg_then_the_raw_decoders() =>
+        CollectionAssert.AreEqual(new[] { D.LibRawEmbedded, D.WicEmbedded, D.LibRawHq, D.Rawler, D.WicRawHq },
+            Chain(".nef", Purpose.FirstPreview));
+
+    [TestMethod]
+    public void Imagemagick_is_never_tried_for_raw()
+    {
+        // The stand-in Magick set claims .nef: the RAW decoders own it anyway.
+        foreach (var purpose in new[] { Purpose.FirstPreview, Purpose.Preview, Purpose.Hq })
+            Assert.IsFalse(Chain(".nef", purpose).Any(step => step.ToString().StartsWith("Magick")), purpose.ToString());
+    }
+
+    [TestMethod]
+    public void Raw_develop_preview_is_heavy() =>
+        Assert.IsTrue(DecoderChains.IsHeavy(D.LibRawDeveloped, ImageFormat.Other, ".nef"));
 
     [TestMethod]
     public void Jpeg_aliases_get_the_same_chain() =>

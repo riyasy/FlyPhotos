@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.Threading.Tasks;
-using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 using FlyPhotos.Infra.Interop;
@@ -116,24 +115,9 @@ internal static class WicFrame
     // A SoftwareBitmap, not GetPixelDataAsync: that hands back a managed LOH array per decode.
     private static async Task<SoftwareBitmap> Decode(BitmapFrame frame, BitmapTransform transform,
         ColorManagementMode colorManagement = ColorManagementMode.ColorManageToSRgb,
-        BitmapAlphaMode alpha = BitmapAlphaMode.Premultiplied)
-    {
-        try
-        {
-            return await Get();
-        }
-        catch (Exception ex) when (ex.HResult == E_INVALIDARG)
-        {
-            // Temporary workaround, measured on one PC only (see docs/backlog.md): the Raw Image Extension fails
-            // a CR3's first decode on a new decoder after doing the work, and the retry takes ~80 ms.
-            return await Get();
-        }
-
-        IAsyncOperation<SoftwareBitmap> Get() => frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, alpha, transform,
+        BitmapAlphaMode alpha = BitmapAlphaMode.Premultiplied) =>
+        await frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, alpha, transform,
             ExifOrientationMode.RespectExifOrientation, colorManagement);
-    }
-
-    private const int E_INVALIDARG = unchecked((int)0x80070057);
 
     /// <summary>
     /// Uploads a decoded Bgra8 frame to Win2D at 96 DPI, so its size in DIPs is its pixel size.

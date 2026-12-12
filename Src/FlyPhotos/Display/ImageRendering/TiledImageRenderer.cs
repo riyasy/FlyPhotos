@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using Windows.Foundation;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.Canvas;
+using FlyPhotos.Infra.Interop;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 
@@ -104,8 +105,8 @@ internal partial class TiledImageRenderer : IRenderer
             var (dest, src) = TileRects(level, f, c, r);
             if (i < uploads)
             {
-                var bmp = CanvasBitmap.CreateFromBytes(session.Device, level.Tile(c, r),
-                    TileLevel.Stride, TileLevel.Stride, pyramid.Format, 96f);
+                var bmp = PixelUpload.CreateBitmap(session.Device, level.Tile(c, r),
+                    TileLevel.Stride, TileLevel.Stride, pyramid.Format);
                 _gpuTiles[(k, c, r)] = (bmp, _frame);
                 session.DrawImage(bmp, dest, src, 1f, quality);
             }

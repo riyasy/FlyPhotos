@@ -457,7 +457,7 @@ Asetukset &gt; Sovellukset &gt; Oletussovellukset.</value>
     <value>Käytä näytön profiilia</value>
   </data>
   <data name="SettingsCardDecoderPriority.Description" xml:space="preserve">
-    <value>WIC (Windows Imaging Component): järjestelmäkoodekit • Rawler: nopein • ImageMagick: paras yhteensopivuus</value>
+    <value>LibRaw: paras yhteensopivuus • Rawler: vaihtoehto • WIC (Windows Imaging Component): järjestelmäkoodekit</value>
   </data>
   <data name="SettingsCardDecoderPriority.Header" xml:space="preserve">
     <value>Säädä RAW-dekooderien prioriteettia (vedä järjestääksesi)</value>

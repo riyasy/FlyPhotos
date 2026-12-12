@@ -81,7 +81,7 @@ public sealed class PhotoDecoderTests
     public async Task A_cached_preview_opens_first_with_the_real_size()
     {
         var path = await Png("cached.png", 300, 100);
-        var loaded = await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview);
+        var loaded = await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview, CancellationToken.None);
         Assert.IsNotNull(loaded);
         var preview = loaded;
         await _decoder.PutPreviewInDiskCache(path, preview, 300, 100);
@@ -98,7 +98,7 @@ public sealed class PhotoDecoderTests
     public async Task A_preview_released_before_its_disk_cache_write_is_not_written()
     {
         var path = await Png("released.png", 300, 100);
-        var preview = (await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview))!;
+        var preview = (await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview, CancellationToken.None))!;
         preview.Release();
         Assert.IsTrue(preview.IsFreed);
 
@@ -113,7 +113,7 @@ public sealed class PhotoDecoderTests
         // Thirds: red, green, blue. The centre square of a 300 x 100 image is the green third.
         var path = await Png("thirds.png", 300, 100, x => x < 100 ? ((byte)255, (byte)0, (byte)0)
             : x < 200 ? ((byte)0, (byte)255, (byte)0) : ((byte)0, (byte)0, (byte)255));
-        var preview = (await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview))!;
+        var preview = (await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview, CancellationToken.None))!;
         try
         {
             using var target = new CanvasRenderTarget(Ctrl, 40, 40);

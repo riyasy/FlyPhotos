@@ -198,7 +198,7 @@ internal sealed partial class Settings
         ToggleSlideshowBlackBackground.Toggled += SlideshowSetting_Changed;
         ToggleSlideshowFitToScreen.Toggled += SlideshowSetting_Changed;
         ToggleSlideshowPauseOnFocusLoss.Toggled += SlideshowSetting_Changed;
-        AppConfig.Settings.RawDecoderPriority.CollectionChanged += RawDecoderPriority_CollectionChanged;
+        AppConfig.Settings.RawDecoderOrder.CollectionChanged += RawDecoderOrder_CollectionChanged;
 
         // Initialize codec list view
         ListViewCodecs.ItemsSource = CodecDiscovery.GetAllCodecs();
@@ -228,7 +228,7 @@ internal sealed partial class Settings
         this.CenterOnScreen();
     }
 
-    private async void RawDecoderPriority_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    private async void RawDecoderOrder_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
         // A ListView reorder raises twice (Remove + Add). Handle only the Add part so the save/notify runs once.
         if (e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Add) return;
