@@ -134,7 +134,7 @@ internal static unsafe partial class NativeWic
             pixels = (byte*)NativeMemory.Alloc((nuint)length);
             Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, void*, uint, uint, byte*, int>)VTable(source)[7])(
                 source, null, width * 4, (uint)length, pixels));
-            var image = new NativeImage(NativeImage.Owner.Wic, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized,
+            var image = new NativeImage(NativeImage.Owner.NativeMemory, Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized,
                 (nint)pixels, (int)length, (int)width, (int)height, (int)width, (int)height);
             pixels = null;
             return image;

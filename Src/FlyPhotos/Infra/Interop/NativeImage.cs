@@ -13,7 +13,7 @@ namespace FlyPhotos.Infra.Interop;
 /// free memory that is still being read.</remarks>
 public sealed unsafe class NativeImage : IDisposable
 {
-    internal enum Owner { Heif, Dds, Rust, Wic, Raw }
+    internal enum Owner { Heif, Dds, Rust, NativeMemory, Raw }
 
     private readonly Owner _owner;
     private readonly int _length;
@@ -30,6 +30,16 @@ public sealed unsafe class NativeImage : IDisposable
     /// <summary>A Rust buffer of RGBA8 pixels (rawler, resvg); null for a null pointer.</summary>
     internal static NativeImage? FromRust(nint data, int width, int height) => data == 0 ? null :
         new NativeImage(Owner.Rust, DirectXPixelFormat.R8G8B8A8UIntNormalized, data, width * height * 4, width, height, width, height);
+
+    /// <summary>An unfilled BGRA8 buffer for the caller to write; the caller disposes it.</summary>
+    internal static NativeImage AllocateBgra(int width, int height)
+    {
+        int length = checked(width * height * 4);
+        var image = new NativeImage(Owner.NativeMemory, DirectXPixelFormat.B8G8R8A8UIntNormalized,
+            0, length, width, height, width, height);
+        image._data = (byte*)System.Runtime.InteropServices.NativeMemory.Alloc((nuint)length);
+        return image;
+    }
 
     /// <summary>The layout the decoder wrote, set where the image is made so no caller can mismatch it (#273).</summary>
     public DirectXPixelFormat Format { get; }
@@ -85,7 +95,7 @@ public sealed unsafe class NativeImage : IDisposable
                 // (uint) keeps the exact usize Rust allocated, even when width * height * 4 overflowed int.
                 NativeRustBridge.free_rust_buffer(data, (uint)_length);
                 break;
-            case Owner.Wic:
+            case Owner.NativeMemory:
                 System.Runtime.InteropServices.NativeMemory.Free((void*)data);
                 break;
             case Owner.Raw:

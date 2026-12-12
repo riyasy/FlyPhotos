@@ -173,8 +173,7 @@ internal static class LargeImageReader
     /// prepared as in <see cref="MagickNetWrap.PrepareForExport"/> (sRGB, premultiplied when it has alpha), then
     /// exported as BGRA8 one tile-row strip at a time.
     /// </summary>
-    /// <returns>The tiled item from a premultiplied BGRA pyramid, or null when Magick can't export a strip.</returns>
-    public static TiledHqDisplayItem? DecodeMagick(ICanvasResourceCreatorWithDpi ctrl, string path, CancellationToken ct)
+    public static TiledHqDisplayItem DecodeMagick(ICanvasResourceCreatorWithDpi ctrl, string path, CancellationToken ct)
     {
         using var image = new MagickImage(path);
         ct.ThrowIfCancellationRequested();
@@ -184,21 +183,29 @@ internal static class LargeImageReader
         TileLevel? level0 = new TileLevel((int)image.Width, (int)image.Height);
         try
         {
-            using var pixels = image.GetPixelsUnsafe();
-            for (var row = 0; row < level0.Rows; row++)
-            {
-                ct.ThrowIfCancellationRequested();
-                var (y0, rows) = level0.StripFor(row);
-                var strip = MagickNetWrap.ExportBgra(pixels, 0, y0, (uint)level0.Width, (uint)rows, hasAlpha);
-                if (strip == null) return null;
-                color?.Apply(strip, level0.Width, rows);
-                level0.FillTileRow(row, strip, y0);
-            }
+            FillMagickRows(image, level0, hasAlpha, color, ct);
             return ToItem(ctrl, ref level0, DirectXPixelFormat.B8G8R8A8UIntNormalized, ct);
         }
         finally
         {
             level0?.Dispose();
+        }
+    }
+
+    private static void FillMagickRows(MagickImage image, TileLevel level, bool hasAlpha, ColorTransform? color,
+        CancellationToken ct)
+    {
+        // Reuse one strip including both gutters, and release it before building the smaller levels.
+        using var pixels = image.GetPixelsUnsafe();
+        using var buffer = NativeImage.AllocateBgra(level.Width, Math.Min(level.Height, TileLevel.Stride));
+        for (var row = 0; row < level.Rows; row++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (y0, rows) = level.StripFor(row);
+            var strip = buffer.Pixels[..(level.Width * rows * 4)];
+            MagickNetWrap.ExportBgra(pixels, y0, level.Width, rows, hasAlpha, strip);
+            color?.Apply(strip, level.Width, rows);
+            level.FillTileRow(row, strip, y0);
         }
     }
 }

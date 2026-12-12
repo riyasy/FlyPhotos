@@ -8,8 +8,8 @@ namespace FlyPhotos.Tests;
 
 /// <summary>
 /// HQ load time, peak commit and leftover commit for one file through the real reader, on the GPU. Set
-/// FLY_NATIVE_BENCH to "heif|avif|dds|raw|large|largewic|largemagick;path" and FLY_NATIVE_BENCH_OUT to a file the TSV line is appended
-/// to; inconclusive otherwise. One file per process, so the peak is that file's.
+/// FLY_NATIVE_BENCH to "heif|avif|dds|raw|png|tiff|magick|large|largewic|largemagick;path" and FLY_NATIVE_BENCH_OUT to a TSV file.
+/// Set FLY_NATIVE_BENCH_NO_GC=1 to leave collections to the runtime between loads. One file per process.
 /// </summary>
 [TestClass]
 public sealed class NativeImageMemoryBenchTests
@@ -28,6 +28,8 @@ public sealed class NativeImageMemoryBenchTests
         await Load(kind, path, ctrl); // warm-up
         Collect();
         long afterWarmUp = Commit().current;
+        bool collect = Environment.GetEnvironmentVariable("FLY_NATIVE_BENCH_NO_GC") != "1";
+        long allocated = GC.GetTotalAllocatedBytes(true);
 
         var times = new List<double>();
         for (int i = 0; i < 5; i++)
@@ -35,35 +37,35 @@ public sealed class NativeImageMemoryBenchTests
             var sw = Stopwatch.StartNew();
             await Load(kind, path, ctrl);
             times.Add(sw.Elapsed.TotalMilliseconds);
-            Collect();
+            if (collect) Collect();
         }
+        long perLoad = (GC.GetTotalAllocatedBytes(true) - allocated) / times.Count;
         var (current, peak) = Commit();
         times.Sort();
         File.AppendAllText(outFile, $"{kind}\t{Path.GetFileName(path)}\t{times[2]:F1} ms\tpeak {peak >> 20} MB" +
-                                    $"\tleft after 5 loads {(current - afterWarmUp) >> 20} MB{Environment.NewLine}");
+                                    $"\tleft after 5 loads {(current - afterWarmUp) >> 20} MB" +
+                                    $"\tmanaged per load {perLoad:N0} bytes{Environment.NewLine}");
     }
 
     private static async Task Load(string kind, string path, CanvasRenderTarget ctrl)
     {
+        using var file = new ImageFile(path);
         DisplayItem? item = kind switch
         {
-            "heif" => await NativeHeifReader.GetHq(ctrl, new ImageFile(path)),
-            "avif" => await NativeAvifReader.GetHq(ctrl, new ImageFile(path)),
+            "heif" => await NativeHeifReader.GetHq(ctrl, file),
+            "avif" => await NativeAvifReader.GetHq(ctrl, file),
+            "png" => await PngReader.GetHq(ctrl, file),
+            "tiff" => await TiffReader.GetHq(ctrl, file),
             "dds" => NativeDdsReader.GetHq(ctrl, path),
             "raw" => RawlerWrapper.GetHq(ctrl, path),
+            "magick" => MagickNetWrap.GetHq(ctrl, path),
             "large" => LargeImageReader.DecodeHeif(ctrl, path, CancellationToken.None),
-            "largewic" => await LargeWic(ctrl, path),
+            "largewic" => await LargeImageReader.DecodeWic(ctrl, file, CancellationToken.None),
             "largemagick" => LargeImageReader.DecodeMagick(ctrl, path, CancellationToken.None),
             _ => throw new ArgumentException(kind),
         };
         Assert.IsNotNull(item?.Bitmap);
         item.Release();
-    }
-
-    private static async Task<DisplayItem?> LargeWic(CanvasRenderTarget ctrl, string path)
-    {
-        using var file = new ImageFile(path);
-        return await LargeImageReader.DecodeWic(ctrl, file, CancellationToken.None);
     }
 
     private static void Collect()
