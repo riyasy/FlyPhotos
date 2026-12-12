@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -33,6 +34,17 @@ struct RawImage
     int rotation;
     int fullWidth;  // the full-size develop's size, oriented
     int fullHeight;
+};
+
+struct RawReference
+{
+    uint8_t *pixels;
+    int dataSize;
+    int width;
+    int height;
+    int bits;
+    int cropX;
+    int cropY;
 };
 
 namespace
@@ -158,6 +170,23 @@ int Progress(void *cancel, LibRaw_progress, int, int)
 
 bool IsCancelled(const volatile int *cancel) { return cancel && *cancel; }
 
+int OpenForDevelop(ParallelRaw &raw, const wchar_t *path)
+{
+    auto &p = raw.imgdata.params;
+    p.use_camera_wb = 1;
+    p.gamm[0] = 1 / 2.4; // sRGB output
+    p.gamm[1] = 12.92;
+    p.user_qual = 2; // PPG: AHD's detail at linear's cost (p017 crops)
+
+    int rc = raw.open_file(path);
+    if (rc != LIBRAW_SUCCESS) return rc;
+    const float *mul = raw.imgdata.color.cam_mul;
+    if (!(mul[0] > 0 && mul[2] > 0)) p.use_auto_wb = 1;
+    // X-Trans: linear takes under half the time of 1-pass Markesteijn (p020 sweep).
+    if (raw.imgdata.idata.filters == 9) p.user_qual = 0;
+    return LIBRAW_SUCCESS;
+}
+
 RawError FromLibRaw(int rc)
 {
     if (rc == LIBRAW_CANCELLED_BY_CALLBACK) return Cancelled;
@@ -209,6 +238,33 @@ RawError ToBgra(ParallelRaw &raw, Rect crop, int f, const volatile int *cancel, 
 }
 
 Rect Oriented(Rect r, int flip) { return flip & 4 ? Rect{0, 0, r.h, r.w} : Rect{0, 0, r.w, r.h}; }
+
+int FujiWidth(ParallelRaw &raw)
+{
+    return raw.get_internal_data_pointer()->internal_output_params.fuji_width;
+}
+
+// Match LibRaw's fuji_rotate and stretch so preview and HQ use the same scale.
+Rect FullOutputGeometry(ParallelRaw &raw, Rect defaultCrop)
+{
+    const auto &s = raw.imgdata.sizes;
+    int fujiWidth = FujiWidth(raw);
+    if (!fujiWidth && s.pixel_aspect == 1) return Oriented(defaultCrop, s.flip);
+
+    Rect full{0, 0, s.width, s.height};
+    if (fujiWidth)
+    {
+        const double step = std::sqrt(0.5);
+        const int diagonal = fujiWidth - 1;
+        full.w = int(diagonal / step);
+        full.h = int((s.height - diagonal) / step);
+    }
+    if (s.pixel_aspect < 1)
+        full.h = int(full.h / s.pixel_aspect + 0.5);
+    else if (s.pixel_aspect > 1)
+        full.w = int(full.w * s.pixel_aspect + 0.5);
+    return Oriented(full, s.flip);
+}
 } // namespace
 
 extern "C" {
@@ -232,7 +288,7 @@ __declspec(dllexport) RawError fly_raw_embedded(const wchar_t *path, int minLong
         if (raw->open_file(path) != LIBRAW_SUCCESS) return OpenFailed;
 
         const auto &s = raw->imgdata.sizes;
-        Rect crop = DefaultCrop(s), full = Oriented(crop, s.flip);
+        Rect crop = DefaultCrop(s), full = FullOutputGeometry(*raw, crop);
         int smallest = std::min(minLongSide, std::max(crop.w, crop.h)) / 4;
 
         const auto &list = raw->imgdata.thumbs_list;
@@ -279,32 +335,24 @@ __declspec(dllexport) RawError fly_raw_develop(const wchar_t *path, int maxSide,
     {
         auto raw = std::make_unique<ParallelRaw>();
         raw->set_progress_handler(Progress, const_cast<int *>(cancel));
-        auto &p = raw->imgdata.params;
-        p.use_camera_wb = 1;
-        p.gamm[0] = 1 / 2.4; // sRGB, not LibRaw's BT.709 default
-        p.gamm[1] = 12.92;
-        p.user_qual = 2; // PPG: AHD's detail at linear's cost (p017 crops)
-        p.half_size = halfSize;
-
-        int rc = raw->open_file(path);
+        int rc = OpenForDevelop(*raw, path);
         if (rc != LIBRAW_SUCCESS) return rc == LIBRAW_CANCELLED_BY_CALLBACK ? Cancelled : OpenFailed;
-        const float *mul = raw->imgdata.color.cam_mul;
-        if (!(mul[0] > 0 && mul[2] > 0)) p.use_auto_wb = 1;
-        // X-Trans: PPG means 1-pass Markesteijn, 3.2-3.7 s at 24 MP (p020 sweep); linear is under half that.
-        if (raw->imgdata.idata.filters == 9) p.user_qual = 0;
 
         const auto &s = raw->imgdata.sizes;
         int visibleW = s.width, visibleH = s.height;
-        Rect crop = DefaultCrop(s), full = Oriented(crop, s.flip);
+        Rect crop = DefaultCrop(s), full = FullOutputGeometry(*raw, crop);
+        const bool canCrop = !FujiWidth(*raw) && s.pixel_aspect == 1;
 
+        // Opening at full size preserves odd sensor dimensions for the geometry calculation.
+        raw->imgdata.params.half_size = halfSize;
         if ((rc = raw->unpack()) != LIBRAW_SUCCESS) return FromLibRaw(rc);
         if ((rc = raw->dcraw_process()) != LIBRAW_SUCCESS) return FromLibRaw(rc);
         if (IsCancelled(cancel)) return Cancelled;
         raw->FreeRawData();
 
-        // half_size halves each side; Fuji SuperCCD rotation and pixel-aspect stretch change the size: no crop then.
-        int shift = halfSize && s.width * 2 <= visibleW + 1 ? 1 : 0;
-        if (std::abs((s.width << shift) - visibleW) > 1 || std::abs((s.height << shift) - visibleH) > 1)
+        int shift = halfSize && raw->get_internal_data_pointer()->internal_output_params.shrink ? 1 : 0;
+        // A crop in the original pixel grid is unsafe after LibRaw changes that grid.
+        if (!canCrop || std::abs((s.width << shift) - visibleW) > 1 || std::abs((s.height << shift) - visibleH) > 1)
             crop = {0, 0, s.width, s.height};
         else
             crop = {crop.x >> shift, crop.y >> shift, std::min(crop.w >> shift, s.width - (crop.x >> shift)),
@@ -315,6 +363,35 @@ __declspec(dllexport) RawError fly_raw_develop(const wchar_t *path, int maxSide,
         out->fullWidth = full.w;
         out->fullHeight = full.h;
         return err;
+    }
+    catch (const std::bad_alloc &) { return OutOfMemory; }
+    catch (...) { return DecodeFailed; }
+}
+
+// Test oracle for the output curve; the app does not call it.
+__declspec(dllexport) RawError fly_raw_develop_reference(const wchar_t *path, RawReference *out)
+{
+    if (!path || !out) return InvalidInput;
+    *out = {};
+    try
+    {
+        auto raw = std::make_unique<ParallelRaw>();
+        if (OpenForDevelop(*raw, path) != LIBRAW_SUCCESS) return OpenFailed;
+        Rect crop = DefaultCrop(raw->imgdata.sizes);
+        int rc;
+        if ((rc = raw->unpack()) != LIBRAW_SUCCESS) return FromLibRaw(rc);
+        if ((rc = raw->dcraw_process()) != LIBRAW_SUCCESS) return FromLibRaw(rc);
+
+        std::unique_ptr<libraw_processed_image_t, decltype(&LibRaw::dcraw_clear_mem)>
+            image(raw->dcraw_make_mem_image(&rc), LibRaw::dcraw_clear_mem);
+        if (!image) return FromLibRaw(rc);
+        if (image->type != LIBRAW_IMAGE_BITMAP || image->colors != 3) return DecodeFailed;
+        if (image->data_size > INT_MAX) return OutOfMemory;
+        auto *pixels = static_cast<uint8_t *>(malloc(image->data_size));
+        if (!pixels) return OutOfMemory;
+        memcpy(pixels, image->data, image->data_size);
+        *out = {pixels, int(image->data_size), image->width, image->height, image->bits, crop.x, crop.y};
+        return Ok;
     }
     catch (const std::bad_alloc &) { return OutOfMemory; }
     catch (...) { return DecodeFailed; }

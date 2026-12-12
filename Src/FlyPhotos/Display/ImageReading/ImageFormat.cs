@@ -6,10 +6,10 @@ using System.Collections.Generic;
 namespace FlyPhotos.Display.ImageReading;
 
 /// <summary>
-/// The formats that get their own decoder chain. Everything else (JPEG, BMP, RAW, the WIC/Magick long tail)
+/// The formats that get their own decoder chain. Everything else (JPEG, BMP, the WIC/Magick long tail)
 /// shares the generic chain, which is picked by extension.
 /// </summary>
-internal enum ImageFormat { Other, Jpeg, Png, Gif, Webp, Bmp, Tiff, Ico, Heif, Avif, Psd, Svg, Dds, Pdf }
+internal enum ImageFormat { Other, Jpeg, Png, Gif, Webp, Bmp, Tiff, Ico, Heif, Avif, Psd, Svg, Dds, Pdf, Raw }
 
 /// <summary>Maps extensions and file headers to <see cref="ImageFormat"/>. Pure: no I/O.</summary>
 internal static class ImageFormats
@@ -32,9 +32,13 @@ internal static class ImageFormats
         [".pdf"] = ImageFormat.Pdf
     };
 
-    /// <summary>The format an extension names; <see cref="ImageFormat.Other"/> when it has no chain of its own.</summary>
-    public static ImageFormat FromExtension(string extension) =>
-        ByExtension.TryGetValue(extension, out var format) ? format : ImageFormat.Other;
+    /// <summary>The format an extension names, else <see cref="ImageFormat.Raw"/> when <paramref name="codecs"/> has a
+    /// RAW decoder for it, else <see cref="ImageFormat.Other"/>.</summary>
+    /// <remarks>The table first: any WIC codec with "raw" in its name counts as RAW, whatever it registers.</remarks>
+    public static ImageFormat FromExtension(string extension, CodecSupport? codecs = null) =>
+        ByExtension.TryGetValue(extension, out var format) ? format
+        : codecs?.Raw(extension) == true ? ImageFormat.Raw
+        : ImageFormat.Other;
 
     /// <summary>The extension a file of <paramref name="format"/> normally has, for the extension-keyed codec lookups.</summary>
     public static string ExtensionOf(ImageFormat format) => format switch
@@ -52,7 +56,7 @@ internal static class ImageFormats
         ImageFormat.Svg => ".svg",
         ImageFormat.Dds => ".dds",
         ImageFormat.Pdf => ".pdf",
-        _ => throw new ArgumentOutOfRangeException(nameof(format), format, "Other has no single extension")
+        _ => throw new ArgumentOutOfRangeException(nameof(format), format, "This format has no single extension")
     };
 
     /// <summary>

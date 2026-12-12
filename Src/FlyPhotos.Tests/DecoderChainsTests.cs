@@ -24,7 +24,7 @@ public sealed class DecoderChainsTests
 
     /// <summary>The chain for a file with this extension, its format taken from the extension.</summary>
     private static List<D> Chain(string ext, Purpose purpose, ReadOptions? options = null) =>
-        DecoderChains.For(ImageFormats.FromExtension(ext), ext, purpose, options ?? Defaults, Codecs);
+        DecoderChains.For(ImageFormats.FromExtension(ext, Codecs), ext, purpose, options ?? Defaults, Codecs);
 
     [TestMethod]
     public void Heic_full_image_tries_libheif_then_wic_then_magick() =>
@@ -101,7 +101,7 @@ public sealed class DecoderChainsTests
         foreach (var ext in new[] { ".jpg", ".png", ".gif", ".webp", ".bmp", ".tif", ".heic", ".avif", ".psd", ".svg",
                      ".ico", ".dds", ".nef", ".dng", ".jxl", ".tga", ".xyz" })
         {
-            var format = ImageFormats.FromExtension(ext);
+            var format = ImageFormats.FromExtension(ext, Codecs);
             var full = Chain(ext, Purpose.Preview);
             var light = Chain(ext, Purpose.PreviewLight);
 
@@ -122,9 +122,64 @@ public sealed class DecoderChainsTests
     }
 
     [TestMethod]
-    public void Raw_preview_tries_embedded_previews_before_developing() =>
+    [DataRow(RawDecoder.LibRaw, RawDecoder.Rawler, RawDecoder.WIC)]
+    [DataRow(RawDecoder.LibRaw, RawDecoder.WIC, RawDecoder.Rawler)]
+    [DataRow(RawDecoder.Rawler, RawDecoder.LibRaw, RawDecoder.WIC)]
+    [DataRow(RawDecoder.Rawler, RawDecoder.WIC, RawDecoder.LibRaw)]
+    [DataRow(RawDecoder.WIC, RawDecoder.LibRaw, RawDecoder.Rawler)]
+    [DataRow(RawDecoder.WIC, RawDecoder.Rawler, RawDecoder.LibRaw)]
+    public void Raw_never_uses_Magick_and_MagicScaler_only_last(RawDecoder first, RawDecoder second, RawDecoder third)
+    {
+        var options = Defaults with { RawOrder = new[] { first, second, third } };
+        foreach (var purpose in Enum.GetValues<Purpose>())
+        {
+            var chain = Chain(".NEF", purpose, options);
+            Assert.IsFalse(chain.Any(step => step is D.MagickResized or D.MagickHq or D.LargeMagick),
+                $"{purpose}: {string.Join(", ", chain)}");
+            int scaler = chain.IndexOf(D.MagicScalerResized);
+            Assert.IsTrue(scaler < 0 || scaler == chain.Count - 1, $"{purpose}: {string.Join(", ", chain)}");
+        }
+
+        CollectionAssert.AreEqual(new[] { D.LargeWic }, Chain(".NEF", Purpose.Large, options));
+        CollectionAssert.AreEqual(Chain(".NEF", Purpose.Hq, options),
+            Chain(".NEF", Purpose.FirstPreview, options with { SkipEmbedded = true }));
+    }
+
+    [TestMethod]
+    public void Any_raw_decoder_makes_an_extension_raw_and_plain_wic_is_the_hq_fallback()
+    {
+        var codecs = new CodecSupport(Set(".nef", ".dng"), Set(".nef"), Set(".nef", ".dng", ".raw"),
+            Set(".raw"), Set(".dng"));
+        foreach (var extension in new[] { ".nef", ".dng", ".raw" })
+            Assert.AreEqual(ImageFormat.Raw, ImageFormats.FromExtension(extension, codecs), extension);
+
+        var options = Defaults with { RawOrder = Array.Empty<RawDecoder>() };
+        CollectionAssert.AreEqual(new[] { D.WicHq },
+            DecoderChains.For(ImageFormat.Raw, ".dng", Purpose.Hq, options, codecs));
+    }
+
+    [TestMethod]
+    public void A_raw_codec_registering_a_known_extension_does_not_take_it_over()
+    {
+        // A WIC codec whose name contains "raw" counts as RAW for every extension it registers.
+        var codecs = new CodecSupport(Set(".tif", ".jpg"), Set(".tif", ".jpg"), Set(), Set(), Set());
+        Assert.AreEqual(ImageFormat.Tiff, ImageFormats.FromExtension(".tif", codecs));
+        Assert.AreEqual(ImageFormat.Jpeg, ImageFormats.FromExtension(".jpg", codecs));
+    }
+
+    [TestMethod]
+    public void Raw_preview_tries_embedded_previews_then_developing_then_a_full_wic_decode() =>
         CollectionAssert.AreEqual(new[] { D.LibRawEmbedded, D.WicEmbedded, D.LibRawDeveloped, D.MagicScalerResized },
             Chain(".nef", Purpose.Preview));
+
+    [TestMethod]
+    public void Raw_only_wic_reads_still_gets_a_preview()
+    {
+        // .x3f: only the Microsoft Raw Image Decoder lists it.
+        var codecs = new CodecSupport(Set(".x3f"), Set(".x3f"), Set(), Set(), Set());
+        CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagicScalerResized },
+            DecoderChains.For(ImageFormats.FromExtension(".x3f", codecs), ".x3f", Purpose.Preview, Defaults, codecs));
+    }
 
     [TestMethod]
     public void First_raw_photo_shows_an_embedded_jpeg_then_the_raw_decoders() =>

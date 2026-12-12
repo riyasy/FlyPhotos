@@ -66,14 +66,8 @@ internal sealed class CodecSupport(
     /// <summary>A WIC RAW codec can read the extension.</summary>
     public bool WicRaw(string ext) => wicRaw.Contains(ext);
 
-    /// <summary>WIC can read the extension, and not as RAW.</summary>
-    public bool WicNonRaw(string ext) => wic.Contains(ext) && !wicRaw.Contains(ext);
-
     /// <summary>ImageMagick can read the extension.</summary>
     public bool Magick(string ext) => magick.Contains(ext);
-
-    /// <summary>ImageMagick can read the extension, and it is not a camera RAW.</summary>
-    public bool MagickNonRaw(string ext) => magick.Contains(ext) && !Raw(ext);
 
     /// <summary>Rawler can read the extension.</summary>
     public bool Rawler(string ext) => rawler.Contains(ext);
@@ -113,12 +107,12 @@ internal static class DecoderChains
         // Only JPEG decodes at reduced size. JXL and the long tail decode fully first (129 MB for a 29 MP JXL).
         DecodeStep.MagicScalerResized => format != ImageFormat.Jpeg,
         // The DNG codec returns the full-size image as the thumbnail of an iPhone ProRAW (297 MB at 48 MP).
-        DecodeStep.WicEmbedded => extension.Equals(".dng", StringComparison.OrdinalIgnoreCase),
+        DecodeStep.WicEmbedded => format == ImageFormat.Raw && extension.Equals(".dng", StringComparison.OrdinalIgnoreCase),
         _ => false
     };
 
     /// <summary>The decoders to try, in order, for a file of <paramref name="format"/> and the given purpose.</summary>
-    /// <param name="extension">Used only by the codec-support checks of the generic chain.</param>
+    /// <param name="extension">Used by the codec-support checks and the DNG preview split.</param>
     public static List<DecodeStep> For(ImageFormat format, string extension, Purpose purpose, ReadOptions options,
         CodecSupport codecs)
     {
@@ -141,6 +135,21 @@ internal static class DecoderChains
             case (Purpose.FirstPreview, ImageFormat.Psd):
                 Add(DecodeStep.PsdEmbedded);
                 Add(DecodeStep.MagickHq);
+                break;
+            case (Purpose.FirstPreview or Purpose.Hq, ImageFormat.Raw):
+                if (purpose == Purpose.FirstPreview && !options.SkipEmbedded) AddRawEmbedded();
+                AddRawDecoders();
+                // Some extensions are registered only with a regular WIC decoder.
+                Add(DecodeStep.WicHq, codecs.Wic(extension) && !codecs.WicRaw(extension));
+                break;
+            // MagicScaler (a full WIC decode) last: for a RAW LibRaw can't open and WIC has no thumbnail for.
+            case (Purpose.Preview, ImageFormat.Raw):
+                AddRawEmbedded();
+                Add(DecodeStep.LibRawDeveloped, codecs.LibRaw(extension));
+                Add(DecodeStep.MagicScalerResized, codecs.Wic(extension));
+                break;
+            case (Purpose.Large, ImageFormat.Raw):
+                Add(DecodeStep.LargeWic, codecs.Wic(extension));
                 break;
             // The first photo shows a fast embedded preview where the format has one, then the full image.
             case (Purpose.FirstPreview or Purpose.Hq, _):
@@ -185,13 +194,10 @@ internal static class DecoderChains
                 Add(DecodeStep.LargeMagick, codecs.Magick(extension));
                 break;
 
-            // ImageMagick reads RAW through an older LibRaw than FlyNativeLibRaw's: never tried for RAW.
             case (Purpose.Preview, _):
-                Add(DecodeStep.LibRawEmbedded, codecs.LibRaw(extension));
                 Add(DecodeStep.WicEmbedded, codecs.Wic(extension));
-                Add(DecodeStep.LibRawDeveloped, codecs.LibRaw(extension));
                 Add(DecodeStep.MagicScalerResized, codecs.Wic(extension));
-                Add(DecodeStep.MagickResized, codecs.MagickNonRaw(extension));
+                Add(DecodeStep.MagickResized, codecs.Magick(extension));
                 break;
         }
         return chain;
@@ -213,7 +219,6 @@ internal static class DecoderChains
                     Add(DecodeStep.HeifEmbeddedOnly);
                     break;
                 case ImageFormat.Jpeg or ImageFormat.Bmp or ImageFormat.Other:
-                    Add(DecodeStep.LibRawEmbedded, codecs.LibRaw(extension));
                     Add(DecodeStep.WicEmbedded, codecs.Wic(extension));
                     break;
             }
@@ -242,13 +247,18 @@ internal static class DecoderChains
                 case ImageFormat.Png: Add(DecodeStep.Png); break;
                 case ImageFormat.Ico: Add(DecodeStep.IcoHq); break;
                 case ImageFormat.Tiff: Add(DecodeStep.Tiff); break;
-                // Generic chain (JPEG, BMP, RAW and the long tail), keyed by what each codec says it supports.
+                // Generic chain for JPEG, BMP and other extensions reported by WIC or ImageMagick.
                 default:
-                    AddRawDecoders();
-                    Add(DecodeStep.WicHq, codecs.WicNonRaw(extension));
-                    Add(DecodeStep.MagickHq, codecs.MagickNonRaw(extension));
+                    Add(DecodeStep.WicHq, codecs.Wic(extension));
+                    Add(DecodeStep.MagickHq, codecs.Magick(extension));
                     break;
             }
+        }
+
+        void AddRawEmbedded()
+        {
+            Add(DecodeStep.LibRawEmbedded, codecs.LibRaw(extension));
+            Add(DecodeStep.WicEmbedded, codecs.Wic(extension));
         }
 
         // The RAW decoders that read the extension, in the user's order.
