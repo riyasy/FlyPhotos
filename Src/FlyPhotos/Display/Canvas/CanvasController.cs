@@ -337,15 +337,20 @@ internal sealed class CanvasController : ICanvasController
     /// <summary>The image scaling setting changed: the renderer rebuilds its scaled copies.</summary>
     public void HandleImageScalingQualityChange() => _engine.Post(new Cmd.ScalingQualityChanged());
 
-    // ---------------------------------------------------------------- render loop (W2D thread)
-    // Win2D's CanvasAnimatedControl raises these on its game-loop thread; the engine does the work.
+    // ---------------------------------------------------------------- Win2D callbacks
+    // CreateResources runs on the UI thread before Win2D resumes Update and Draw on the game-loop thread.
 
     /// <summary>
     /// The control made its device, first at load and again after a device loss: device-bound resources (brushes,
     /// scaled copies) must be rebuilt.
     /// </summary>
-    private void Canvas_CreateResources(CanvasAnimatedControl sender, CanvasCreateResourcesEventArgs args) =>
+    private void Canvas_CreateResources(CanvasAnimatedControl sender, CanvasCreateResourcesEventArgs args)
+    {
         _engine.OnDeviceCreated();
+        // Initial layout can report 96 DPI before Win2D picks up the monitor scale.
+        if (args.Reason is CanvasCreateResourcesReason.FirstTime or CanvasCreateResourcesReason.DpiChanged)
+            _engine.Post(new Cmd.Resized(sender.GetSize()));
+    }
 
     /// <summary>Once per frame, before Draw: applies the posted commands and advances the view; pauses the loop when idle.</summary>
     private void Canvas_Update(ICanvasAnimatedControl sender, CanvasAnimatedUpdateEventArgs args) => _engine.Update();
