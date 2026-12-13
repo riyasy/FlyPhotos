@@ -664,9 +664,6 @@ Asetukset &gt; Sovellukset &gt; Oletussovellukset.</value>
   <data name="SettingsPivotItemCodecs.Header" xml:space="preserve">
     <value>Koodekit</value>
   </data>
-  <data name="SettingsPivotItemGeneral.Header" xml:space="preserve">
-    <value>Yleiset</value>
-  </data>
   <data name="Status_FileNotFound" xml:space="preserve">
     <value>Tiedostoa ei löydy</value>
   </data>
@@ -1359,5 +1356,14 @@ High Quality Cubic – Korkealaatuisin skaalaus valokuville.</value>
   </data>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>Keskeytä, kun siirryt toiseen ikkunaan tai pienennät FlyPhotosin.</value>
+  </data>
+  <data name="SettingsNavAppearance.Content" xml:space="preserve">
+    <value>Ulkoasu</value>
+  </data>
+  <data name="SettingsNavViewing.Content" xml:space="preserve">
+    <value>Kuvien katselu</value>
+  </data>
+  <data name="SettingsNavExternalApps.Content" xml:space="preserve">
+    <value>Ulkoiset sovellukset</value>
   </data>
 </root>

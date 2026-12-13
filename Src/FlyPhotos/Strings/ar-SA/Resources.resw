@@ -664,9 +664,6 @@
   <data name="SettingsPivotItemCodecs.Header" xml:space="preserve">
     <value>برامج الترميز</value>
   </data>
-  <data name="SettingsPivotItemGeneral.Header" xml:space="preserve">
-    <value>عام</value>
-  </data>
   <data name="Status_FileNotFound" xml:space="preserve">
     <value>الملف غير موجود</value>
   </data>
@@ -1359,5 +1356,14 @@ High Quality Cubic – تحجيم بأعلى جودة للصور.</value>
   </data>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>الإيقاف المؤقت عند التبديل إلى نافذة أخرى أو تصغير FlyPhotos.</value>
+  </data>
+  <data name="SettingsNavAppearance.Content" xml:space="preserve">
+    <value>المظهر</value>
+  </data>
+  <data name="SettingsNavViewing.Content" xml:space="preserve">
+    <value>عرض الصور</value>
+  </data>
+  <data name="SettingsNavExternalApps.Content" xml:space="preserve">
+    <value>التطبيقات الخارجية</value>
   </data>
 </root>

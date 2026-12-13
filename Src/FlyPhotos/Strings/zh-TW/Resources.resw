@@ -664,9 +664,6 @@
   <data name="SettingsPivotItemCodecs.Header" xml:space="preserve">
     <value>編解碼器</value>
   </data>
-  <data name="SettingsPivotItemGeneral.Header" xml:space="preserve">
-    <value>一般</value>
-  </data>
   <data name="Status_FileNotFound" xml:space="preserve">
     <value>找不到檔案</value>
   </data>
@@ -1359,5 +1356,14 @@ High Quality Cubic – 適合相片的最高品質縮放。</value>
   </data>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>切換到其他視窗或將 FlyPhotos 最小化時暫停。</value>
+  </data>
+  <data name="SettingsNavAppearance.Content" xml:space="preserve">
+    <value>外觀</value>
+  </data>
+  <data name="SettingsNavViewing.Content" xml:space="preserve">
+    <value>照片檢視</value>
+  </data>
+  <data name="SettingsNavExternalApps.Content" xml:space="preserve">
+    <value>外部應用程式</value>
   </data>
 </root>

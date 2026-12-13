@@ -663,9 +663,6 @@ FlyPhotos를 선택한 다음 항상을 선택합니다.</value>
   <data name="SettingsPivotItemCodecs.Header" xml:space="preserve">
     <value>코덱</value>
   </data>
-  <data name="SettingsPivotItemGeneral.Header" xml:space="preserve">
-    <value>일반</value>
-  </data>
   <data name="Status_FileNotFound" xml:space="preserve">
     <value>파일을 찾을 수 없음</value>
   </data>
@@ -1358,5 +1355,14 @@ High Quality Cubic – 사진에 가장 적합한 최고 품질의 크기 조절
   </data>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>다른 창으로 전환하거나 FlyPhotos를 최소화하면 일시 중지합니다.</value>
+  </data>
+  <data name="SettingsNavAppearance.Content" xml:space="preserve">
+    <value>모양</value>
+  </data>
+  <data name="SettingsNavViewing.Content" xml:space="preserve">
+    <value>사진 보기</value>
+  </data>
+  <data name="SettingsNavExternalApps.Content" xml:space="preserve">
+    <value>외부 앱</value>
   </data>
 </root>

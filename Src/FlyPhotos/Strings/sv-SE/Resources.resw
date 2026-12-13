@@ -664,9 +664,6 @@ Inställningar &gt; Appar &gt; Standardappar.</value>
   <data name="SettingsPivotItemCodecs.Header" xml:space="preserve">
     <value>Codecs</value>
   </data>
-  <data name="SettingsPivotItemGeneral.Header" xml:space="preserve">
-    <value>Allmänt</value>
-  </data>
   <data name="Status_FileNotFound" xml:space="preserve">
     <value>Filen hittades inte</value>
   </data>
@@ -1359,5 +1356,14 @@ High Quality Cubic – Skalning med högsta kvalitet för foton.</value>
   </data>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>Pausa när du byter till ett annat fönster eller minimerar FlyPhotos.</value>
+  </data>
+  <data name="SettingsNavAppearance.Content" xml:space="preserve">
+    <value>Utseende</value>
+  </data>
+  <data name="SettingsNavViewing.Content" xml:space="preserve">
+    <value>Fotovisning</value>
+  </data>
+  <data name="SettingsNavExternalApps.Content" xml:space="preserve">
+    <value>Externa appar</value>
   </data>
 </root>

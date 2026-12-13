@@ -663,9 +663,6 @@ FlyPhotosを選択し、「常に」をクリックします。</value>
   <data name="SettingsPivotItemCodecs.Header" xml:space="preserve">
     <value>コーデック</value>
   </data>
-  <data name="SettingsPivotItemGeneral.Header" xml:space="preserve">
-    <value>一般</value>
-  </data>
   <data name="Status_FileNotFound" xml:space="preserve">
     <value>ファイルが見つかりません</value>
   </data>
@@ -1358,5 +1355,14 @@ High Quality Cubic – 写真に最適な最高品質のスケーリングです
   </data>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>別のウィンドウに切り替えたとき、または FlyPhotos を最小化したときに一時停止します。</value>
+  </data>
+  <data name="SettingsNavAppearance.Content" xml:space="preserve">
+    <value>外観</value>
+  </data>
+  <data name="SettingsNavViewing.Content" xml:space="preserve">
+    <value>写真の表示</value>
+  </data>
+  <data name="SettingsNavExternalApps.Content" xml:space="preserve">
+    <value>外部アプリ</value>
   </data>
 </root>

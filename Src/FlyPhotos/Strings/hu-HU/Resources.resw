@@ -663,9 +663,6 @@ Válassza ki a FlyPhotos-t, és válassza a Mindig lehetőséget.</value>
   <data name="SettingsPivotItemCodecs.Header" xml:space="preserve">
     <value>Kodekek</value>
   </data>
-  <data name="SettingsPivotItemGeneral.Header" xml:space="preserve">
-    <value>Általános</value>
-  </data>
   <data name="Status_FileNotFound" xml:space="preserve">
     <value>Fájl nem található</value>
   </data>
@@ -1358,5 +1355,14 @@ High Quality Cubic – A legjobb minőségű méretezés fotókhoz.</value>
   </data>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>Szüneteltetés, ha másik ablakra vált, vagy minimalizálja a FlyPhotost.</value>
+  </data>
+  <data name="SettingsNavAppearance.Content" xml:space="preserve">
+    <value>Megjelenés</value>
+  </data>
+  <data name="SettingsNavViewing.Content" xml:space="preserve">
+    <value>Fényképnézegetés</value>
+  </data>
+  <data name="SettingsNavExternalApps.Content" xml:space="preserve">
+    <value>Külső alkalmazások</value>
   </data>
 </root>

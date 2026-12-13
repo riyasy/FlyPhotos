@@ -10,7 +10,7 @@
     xmlns:ui="using:CommunityToolkit.WinUI"
     xmlns:views="using:FlyPhotos.UI.Views"
     mc:Ignorable="d">
-    <Grid x:Name="MainLayout" Background="Transparent">
+    <Grid x:Name="MainLayout" Background="Transparent" RowDefinitions="Auto,*">
         <Grid.Resources>
             <!--
                 Glyph-only buttons. WinUI's default Button padding (11,5,11,6) and MinWidth/MinHeight
@@ -68,53 +68,93 @@
                 <Setter Property="Opacity" Value="0.6" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
+            <Flyout x:Name="ColorPickerFlyout" Placement="Right">
+                <!--  A StackPanel organizes the content of the flyout  -->
+                <StackPanel MinWidth="300" Spacing="10">
+                    <ColorPicker
+                        x:Name="FlyoutColorPicker"
+                        ColorSpectrumShape="Ring"
+                        IsAlphaEnabled="False"
+                        IsHexInputVisible="True" />
+                    <!--  Buttons to confirm or cancel the selection  -->
+                    <StackPanel
+                        HorizontalAlignment="Right"
+                        Orientation="Horizontal"
+                        Spacing="10">
+                        <Button x:Uid="ColorPickerFlyoutOkButton" Click="ColorFlyOutOkButton_Click" />
+                        <Button x:Uid="ColorPickerFlyoutCancelButton" Click="ColorFlyOutCancelButton_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Flyout>
         </Grid.Resources>
-        <Pivot x:Uid="SettingsPage">
-            <PivotItem x:Uid="SettingsPivotItemGeneral">
-                <ScrollViewer>
-                    <ScrollViewer.Resources>
-                        <Flyout x:Name="ColorPickerFlyout" Placement="Right">
-                            <!--  A StackPanel organizes the content of the flyout  -->
-                            <StackPanel MinWidth="300" Spacing="10">
-                                <ColorPicker
-                                    x:Name="FlyoutColorPicker"
-                                    ColorSpectrumShape="Ring"
-                                    IsAlphaEnabled="False"
-                                    IsHexInputVisible="True" />
-                                <!--  Buttons to confirm or cancel the selection  -->
-                                <StackPanel
-                                    HorizontalAlignment="Right"
-                                    Orientation="Horizontal"
-                                    Spacing="10">
-                                    <Button x:Uid="ColorPickerFlyoutOkButton" Click="ColorFlyOutOkButton_Click" />
-                                    <Button x:Uid="ColorPickerFlyoutCancelButton" Click="ColorFlyOutCancelButton_Click" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Flyout>
-                    </ScrollViewer.Resources>
+        <TitleBar
+            x:Name="SettingsTitleBar"
+            MinHeight="48"
+            Background="Transparent"
+            IsPaneToggleButtonVisible="True"
+            PaneToggleRequested="SettingsTitleBar_PaneToggleRequested">
+            <TitleBar.LeftHeader>
+                <TextBlock
+                    x:Name="SettingsTitleText"
+                    VerticalAlignment="Center"
+                    FontWeight="Bold"
+                    TextTrimming="CharacterEllipsis" />
+            </TitleBar.LeftHeader>
+        </TitleBar>
+        <NavigationView
+            x:Name="SettingsNavigation"
+            Grid.Row="1"
+            CompactModeThresholdWidth="0"
+            ExpandedModeThresholdWidth="780"
+            IsBackButtonVisible="Collapsed"
+            IsPaneToggleButtonVisible="False"
+            IsSettingsVisible="False"
+            IsTitleBarAutoPaddingEnabled="False"
+            OpenPaneLength="180">
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="AppearanceNavigationItem" x:Uid="SettingsNavAppearance" Tag="AppearancePage">
+                    <NavigationViewItem.Icon>
+                        <FontIcon FontFamily="{StaticResource FluentIcons}" Glyph="&#xE790;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Uid="SettingsNavViewing" Icon="Pictures" Tag="ViewingPage" />
+                <NavigationViewItem x:Name="KeyboardNavigationItem" Icon="Keyboard" Tag="KeyboardPage" />
+                <NavigationViewItem x:Name="MouseNavigationItem" Tag="MousePage">
+                    <NavigationViewItem.Icon>
+                        <FontIcon FontFamily="{StaticResource FluentIcons}" Glyph="&#xE8B0;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="SlideshowNavigationItem" Icon="Play" Tag="SlideshowPage" />
+                <NavigationViewItem x:Uid="SettingsNavExternalApps" Icon="OpenWith" Tag="ExternalAppsPage" />
+                <NavigationViewItem x:Name="CachingNavigationItem" Tag="CachingPage">
+                    <NavigationViewItem.Icon>
+                        <FontIcon FontFamily="{StaticResource FluentIcons}" Glyph="&#xE7B8;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="CodecsNavigationItem" Tag="CodecsPage">
+                    <NavigationViewItem.Icon>
+                        <FontIcon FontFamily="{StaticResource FluentIcons}" Glyph="&#xEA86;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="AdvancedNavigationItem" Tag="AdvancedPage">
+                    <NavigationViewItem.Icon>
+                        <FontIcon FontFamily="{StaticResource FluentIcons}" Glyph="&#xEC7A;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem x:Name="AboutNavigationItem" Tag="AboutPage">
+                    <NavigationViewItem.Icon>
+                        <FontIcon FontFamily="{StaticResource FluentIcons}" Glyph="&#xE946;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
 
-                    <StackPanel Margin="0,5,15,30" Orientation="Vertical">
-                        <controls:SettingsCard
-                            x:Name="SettingsCardDeveloperSupport"
-                            x:Uid="SettingsCardDeveloperSupport"
-                            Margin="0,5,0,0">
-                            <controls:SettingsCard.HeaderIcon>
-                                <FontIcon
-                                    x:Name="HeartIcon"
-                                    MinWidth="32"
-                                    MinHeight="32"
-                                    FontFamily="{StaticResource FluentIcons}"
-                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                                    Glyph="&#xEB51;" />
-                            </controls:SettingsCard.HeaderIcon>
-                            <HyperlinkButton x:Uid="DonateButton" NavigateUri="https://github.com/sponsors/riyasy" />
-                        </controls:SettingsCard>
-
-                        <!--  *****************  -->
-
+            <Grid x:Name="SettingsPages" Margin="16,10,0,0">
+                <ScrollViewer x:Name="AppearancePage">
+                    <StackPanel Margin="0,0,15,30" Orientation="Vertical">
                         <TextBlock
                             x:Uid="TextBlockStartupAndAppearance"
-                            Margin="0,20,0,0"
                             Style="{StaticResource BodyStrongTextBlockStyle}" />
 
                         <controls:SettingsCard
@@ -231,11 +271,145 @@
                             <ToggleSwitch x:Name="ButtonOpenExitZoom" />
                         </controls:SettingsCard>
 
-                        <!--  *****************  -->
+                        <TextBlock
+                            x:Uid="TextBlockUIControls"
+                            Margin="0,20,0,0"
+                            Style="{StaticResource BodyStrongTextBlockStyle}" />
+
+                        <controls:SettingsCard
+                            x:Name="SettingsCardShowFileName"
+                            x:Uid="SettingsCardShowFileName"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xED1E;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonShowFileName" />
+                        </controls:SettingsCard>
+
+                        <controls:SettingsCard
+                            x:Name="SettingsCardShowImageDimensions"
+                            x:Uid="SettingsCardShowImageDimensions"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xED1E;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonShowImageDimensions" />
+                        </controls:SettingsCard>
+
+                        <controls:SettingsCard
+                            x:Name="SettingsCardShowZoomPercent"
+                            x:Uid="SettingsCardShowZoomPercent"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE94C;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonShowZoomPercent" />
+                        </controls:SettingsCard>
+
+                        <controls:SettingsCard
+                            x:Name="SettingsCardShowEdgeNavArrows"
+                            x:Uid="SettingsCardShowEdgeNavArrows"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE8AB;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonShowEdgeNavArrows" />
+                        </controls:SettingsCard>
+
+                        <controls:SettingsExpander
+                            x:Name="SettingsCardShowThumbnail"
+                            x:Uid="SettingsCardShowThumbnail"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xF597;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonShowThumbnail" HorizontalAlignment="Right" />
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard
+                                    x:Name="SettingsCardThumbnailAnimation"
+                                    x:Uid="SettingsCardThumbnailAnimation"
+                                    HeaderIcon="{ui:FontIcon Glyph=&#xF4A5;, FontFamily={StaticResource FluentIcons}}"
+                                    IsEnabled="{x:Bind ButtonShowThumbnail.IsOn, Mode=OneWay}">
+                                    <ToggleSwitch x:Name="ButtonThumbnailAnimation" HorizontalAlignment="Right" />
+                                </controls:SettingsCard>
+                                <controls:SettingsCard
+                                    x:Name="SettingsCardThumbnailSize"
+                                    x:Uid="SettingsCardThumbnailSize"
+                                    HeaderIcon="{ui:FontIcon Glyph=&#xE620;, FontFamily={StaticResource FluentIcons}}"
+                                    IsEnabled="{x:Bind ButtonShowThumbnail.IsOn, Mode=OneWay}">
+                                    <Slider
+                                        x:Name="SliderThumbnailSize"
+                                        MinWidth="150"
+                                        Maximum="100"
+                                        Minimum="30"
+                                        SmallChange="10"
+                                        StepFrequency="10"
+                                        Value="40" />
+                                </controls:SettingsCard>
+                                <controls:SettingsCard
+                                    x:Name="SettingsCardThumbnailSelectionColor"
+                                    x:Uid="SettingsCardThumbnailSelectionColor"
+                                    HeaderIcon="{ui:FontIcon Glyph=&#xE790;, FontFamily={StaticResource FluentIcons}}"
+                                    IsEnabled="{x:Bind ButtonShowThumbnail.IsOn, Mode=OneWay}">
+                                    <Button
+                                        x:Name="ButtonSetThumbnailSelColor"
+                                        HorizontalAlignment="Right"
+                                        FlyoutBase.AttachedFlyout="{StaticResource ColorPickerFlyout}"
+                                        Tapped="RectThumbnailSelection_Tapped">
+                                        <ToolTipService.ToolTip>
+                                            <ToolTip x:Uid="ButtonSetThumbnailSelColorToolTip" />
+                                        </ToolTipService.ToolTip>
+                                        <Button.Content>
+                                            <Rectangle
+                                                x:Name="RectThumbnailSelection"
+                                                Width="20"
+                                                Height="20"
+                                                StrokeThickness="3" />
+                                        </Button.Content>
+                                    </Button>
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
 
                         <TextBlock
-                            x:Uid="TextBlockPhotoDisplay"
+                            x:Uid="TextBlockAutoFadeSettings"
                             Margin="0,20,0,0"
+                            Style="{StaticResource BodyStrongTextBlockStyle}" />
+
+                        <controls:SettingsExpander
+                            x:Name="SettingsCardFadeControls"
+                            x:Uid="SettingsCardFadeControls"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE754;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonEnableAutoFade" HorizontalAlignment="Right" />
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard
+                                    x:Name="SettingsCardFadeIntensity"
+                                    x:Uid="SettingsCardFadeIntensity"
+                                    IsEnabled="{x:Bind ButtonEnableAutoFade.IsOn, Mode=OneWay}">
+                                    <Slider
+                                        x:Name="SliderFadeIntensity"
+                                        MinWidth="150"
+                                        Maximum="100"
+                                        Minimum="30"
+                                        SmallChange="10"
+                                        StepFrequency="10"
+                                        Value="50" />
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
+                        <controls:SettingsCard
+                            x:Name="SettingsCardAutoHideMouse"
+                            x:Uid="SettingsCardAutoHideMouse"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xED1A;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonEnableAutoHideMouse" HorizontalAlignment="Right" />
+                        </controls:SettingsCard>
+                        <controls:SettingsCard
+                            x:Name="SettingsCardAutoHideCaptionButtons"
+                            x:Uid="SettingsCardAutoHideCaptionButtons"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xED1A;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonEnableAutoHideCaptionButtons" HorizontalAlignment="Right" />
+                        </controls:SettingsCard>
+
+                    </StackPanel>
+                </ScrollViewer>
+
+                <ScrollViewer x:Name="ViewingPage" Visibility="Collapsed">
+                    <StackPanel Margin="0,0,15,30" Orientation="Vertical">
+                        <TextBlock
+                            x:Uid="TextBlockPhotoDisplay"
                             Style="{StaticResource BodyStrongTextBlockStyle}" />
 
                         <controls:SettingsExpander
@@ -297,7 +471,6 @@
                         </controls:SettingsCard>
 
                         <!--  *****************  -->
-
                         <TextBlock
                             x:Uid="TextBlockBehaviour"
                             Margin="0,20,0,0"
@@ -341,422 +514,14 @@
                                 </controls:SettingsCard>
                             </controls:SettingsExpander.Items>
                         </controls:SettingsExpander>
-
-                        <!--  *****************  -->
-
-                        <TextBlock
-                            x:Uid="TextBlockUIControls"
-                            Margin="0,20,0,0"
-                            Style="{StaticResource BodyStrongTextBlockStyle}" />
-
-                        <controls:SettingsCard
-                            x:Name="SettingsCardShowFileName"
-                            x:Uid="SettingsCardShowFileName"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xED1E;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ButtonShowFileName" />
-                        </controls:SettingsCard>
-
-                        <controls:SettingsCard
-                            x:Name="SettingsCardShowImageDimensions"
-                            x:Uid="SettingsCardShowImageDimensions"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xED1E;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ButtonShowImageDimensions" />
-                        </controls:SettingsCard>
-
-                        <controls:SettingsCard
-                            x:Name="SettingsCardShowCacheStatusExpander"
-                            x:Uid="SettingsCardShowCacheStatusExpander"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xED1E;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ButtonShowCacheStatusExpander" />
-                        </controls:SettingsCard>
-
-                        <controls:SettingsCard
-                            x:Name="SettingsCardShowZoomPercent"
-                            x:Uid="SettingsCardShowZoomPercent"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE94C;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ButtonShowZoomPercent" />
-                        </controls:SettingsCard>
-
-                        <controls:SettingsExpander
-                            x:Name="SettingsCardExternalShortcuts"
-                            x:Uid="SettingsCardExternalShortcuts"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE8A7;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ButtonEnableExternalShortcut" HorizontalAlignment="Right" />
-                            <controls:SettingsExpander.Items>
-                                <controls:SettingsCard
-                                    x:Name="SettingsCardExternalApps"
-                                    x:Uid="SettingsCardExternalApps"
-                                    IsEnabled="{x:Bind ButtonEnableExternalShortcut.IsOn, Mode=OneWay}">
-                                    <!--  Each slot: Grid with the slot button (Children[0]) and its clear X (Children[1]).  -->
-                                    <StackPanel Orientation="Horizontal">
-                                        <Grid>
-                                            <Button
-                                                x:Name="BtnShortcut1"
-                                                Height="50"
-                                                Margin="2"
-                                                Click="OnShortcutButtonClick">
-                                                <FontIcon Glyph="&#xE8E5;" FontFamily="{StaticResource FluentIcons}" />
-                                            </Button>
-                                            <Button Click="OnClearShortcutClick" Style="{StaticResource ShortcutClearButtonStyle}" />
-                                        </Grid>
-                                        <Grid>
-                                            <Button
-                                                x:Name="BtnShortcut2"
-                                                Height="50"
-                                                Margin="2"
-                                                Click="OnShortcutButtonClick">
-                                                <FontIcon Glyph="&#xE8E5;" FontFamily="{StaticResource FluentIcons}" />
-                                            </Button>
-                                            <Button Click="OnClearShortcutClick" Style="{StaticResource ShortcutClearButtonStyle}" />
-                                        </Grid>
-                                        <Grid>
-                                            <Button
-                                                x:Name="BtnShortcut3"
-                                                Height="50"
-                                                Margin="2"
-                                                Click="OnShortcutButtonClick">
-                                                <FontIcon Glyph="&#xE8E5;" FontFamily="{StaticResource FluentIcons}" />
-                                            </Button>
-                                            <Button Click="OnClearShortcutClick" Style="{StaticResource ShortcutClearButtonStyle}" />
-                                        </Grid>
-                                        <Grid>
-                                            <Button
-                                                x:Name="BtnShortcut4"
-                                                Height="50"
-                                                Margin="2"
-                                                Click="OnShortcutButtonClick">
-                                                <FontIcon Glyph="&#xE8E5;" FontFamily="{StaticResource FluentIcons}" />
-                                            </Button>
-                                            <Button Click="OnClearShortcutClick" Style="{StaticResource ShortcutClearButtonStyle}" />
-                                        </Grid>
-                                    </StackPanel>
-                                </controls:SettingsCard>
-                            </controls:SettingsExpander.Items>
-                        </controls:SettingsExpander>
-
-                        <controls:SettingsExpander
-                            x:Name="SettingsCardShowThumbnail"
-                            x:Uid="SettingsCardShowThumbnail"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xF597;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ButtonShowThumbnail" HorizontalAlignment="Right" />
-                            <controls:SettingsExpander.Items>
-                                <controls:SettingsCard
-                                    x:Name="SettingsCardThumbnailAnimation"
-                                    x:Uid="SettingsCardThumbnailAnimation"
-                                    HeaderIcon="{ui:FontIcon Glyph=&#xF4A5;, FontFamily={StaticResource FluentIcons}}"
-                                    IsEnabled="{x:Bind ButtonShowThumbnail.IsOn, Mode=OneWay}">
-                                    <ToggleSwitch x:Name="ButtonThumbnailAnimation" HorizontalAlignment="Right" />
-                                </controls:SettingsCard>
-                                <controls:SettingsCard
-                                    x:Name="SettingsCardThumbnailSize"
-                                    x:Uid="SettingsCardThumbnailSize"
-                                    HeaderIcon="{ui:FontIcon Glyph=&#xE620;, FontFamily={StaticResource FluentIcons}}"
-                                    IsEnabled="{x:Bind ButtonShowThumbnail.IsOn, Mode=OneWay}">
-                                    <Slider
-                                        x:Name="SliderThumbnailSize"
-                                        MinWidth="150"
-                                        Maximum="100"
-                                        Minimum="30"
-                                        SmallChange="10"
-                                        StepFrequency="10"
-                                        Value="40" />
-                                </controls:SettingsCard>
-                                <controls:SettingsCard
-                                    x:Name="SettingsCardThumbnailSelectionColor"
-                                    x:Uid="SettingsCardThumbnailSelectionColor"
-                                    HeaderIcon="{ui:FontIcon Glyph=&#xE790;, FontFamily={StaticResource FluentIcons}}"
-                                    IsEnabled="{x:Bind ButtonShowThumbnail.IsOn, Mode=OneWay}">
-                                    <Button
-                                        x:Name="ButtonSetThumbnailSelColor"
-                                        HorizontalAlignment="Right"
-                                        FlyoutBase.AttachedFlyout="{StaticResource ColorPickerFlyout}"
-                                        Tapped="RectThumbnailSelection_Tapped">
-                                        <ToolTipService.ToolTip>
-                                            <ToolTip x:Uid="ButtonSetThumbnailSelColorToolTip" />
-                                        </ToolTipService.ToolTip>
-                                        <Button.Content>
-                                            <Rectangle
-                                                x:Name="RectThumbnailSelection"
-                                                Width="20"
-                                                Height="20"
-                                                StrokeThickness="3" />
-                                        </Button.Content>
-                                    </Button>
-                                </controls:SettingsCard>
-                            </controls:SettingsExpander.Items>
-                        </controls:SettingsExpander>
-
-                        <controls:SettingsCard
-                            x:Name="SettingsCardShowEdgeNavArrows"
-                            x:Uid="SettingsCardShowEdgeNavArrows"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE8AB;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ButtonShowEdgeNavArrows" />
-                        </controls:SettingsCard>
-
-                        <!--  *****************  -->
-
-                        <TextBlock
-                            x:Uid="TextBlockAutoFadeSettings"
-                            Margin="0,20,0,0"
-                            Style="{StaticResource BodyStrongTextBlockStyle}" />
-
-                        <controls:SettingsExpander
-                            x:Name="SettingsCardFadeControls"
-                            x:Uid="SettingsCardFadeControls"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE754;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ButtonEnableAutoFade" HorizontalAlignment="Right" />
-                            <controls:SettingsExpander.Items>
-                                <controls:SettingsCard
-                                    x:Name="SettingsCardFadeIntensity"
-                                    x:Uid="SettingsCardFadeIntensity"
-                                    IsEnabled="{x:Bind ButtonEnableAutoFade.IsOn, Mode=OneWay}">
-                                    <Slider
-                                        x:Name="SliderFadeIntensity"
-                                        MinWidth="150"
-                                        Maximum="100"
-                                        Minimum="30"
-                                        SmallChange="10"
-                                        StepFrequency="10"
-                                        Value="50" />
-                                </controls:SettingsCard>
-                            </controls:SettingsExpander.Items>
-                        </controls:SettingsExpander>
-                        <controls:SettingsCard
-                            x:Name="SettingsCardAutoHideMouse"
-                            x:Uid="SettingsCardAutoHideMouse"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xED1A;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ButtonEnableAutoHideMouse" HorizontalAlignment="Right" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            x:Name="SettingsCardAutoHideCaptionButtons"
-                            x:Uid="SettingsCardAutoHideCaptionButtons"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xED1A;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ButtonEnableAutoHideCaptionButtons" HorizontalAlignment="Right" />
-                        </controls:SettingsCard>
-
-                        <!--  *****************  -->
-
-                        <TextBlock
-                            x:Uid="TextBlockSlideshow"
-                            Margin="0,20,0,0"
-                            Style="{StaticResource BodyStrongTextBlockStyle}" />
-
-                        <controls:SettingsCard
-                            x:Uid="SettingsCardSlideshowDelay"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE916;, FontFamily={StaticResource FluentIcons}}">
-                            <Slider
-                                x:Name="SliderSlideshowDelay"
-                                MinWidth="150"
-                                Maximum="60"
-                                Minimum="3"
-                                StepFrequency="1" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            x:Uid="SettingsCardSlideshowLoop"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE8EE;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ToggleSlideshowLoop" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            x:Uid="SettingsCardSlideshowAllPages"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE8A5;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ToggleSlideshowAllPages" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            x:Uid="SettingsCardSlideshowFullScreen"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE740;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ToggleSlideshowFullScreen" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            x:Uid="SettingsCardSlideshowBlackBackground"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE790;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ToggleSlideshowBlackBackground" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            x:Uid="SettingsCardSlideshowFitToScreen"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE9A6;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ToggleSlideshowFitToScreen" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            x:Uid="SettingsCardSlideshowPauseOnFocusLoss"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE769;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ToggleSlideshowPauseOnFocusLoss" />
-                        </controls:SettingsCard>
-
-                        <!--  *****************  -->
-
-                        <TextBlock
-                            x:Uid="TextBlockCaching"
-                            Margin="0,20,0,0"
-                            Style="{StaticResource BodyStrongTextBlockStyle}" />
-
-                        <controls:SettingsCard
-                            x:Name="SettingsCardLowResCache"
-                            x:Uid="SettingsCardLowResCache"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xF16A;, FontFamily={StaticResource FluentIcons}}">
-                            <Slider
-                                x:Name="SliderLowResCacheSize"
-                                MinWidth="150"
-                                Maximum="300"
-                                Minimum="50"
-                                SmallChange="10"
-                                StepFrequency="10"
-                                Value="300" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            x:Name="SettingsCardHighResCache"
-                            x:Uid="SettingsCardHighResCache"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xF16A;, FontFamily={StaticResource FluentIcons}}">
-                            <Slider
-                                x:Name="SliderHighResCacheSize"
-                                MinWidth="150"
-                                Maximum="3"
-                                Minimum="1"
-                                SmallChange="1"
-                                StepFrequency="1"
-                                Value="2" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            x:Name="SettingsCardClearDiskCache"
-                            x:Uid="SettingsCardClearDiskCache"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE74D;, FontFamily={StaticResource FluentIcons}}">
-                            <Button
-                                x:Name="ButtonClearDiskCache"
-                                x:Uid="ButtonClearDiskCache"
-                                Click="ButtonClearDiskCache_OnClick" />
-                        </controls:SettingsCard>
-
-                        <!--  *****************  -->
-
-                        <TextBlock
-                            x:Uid="TextBlockAdvanced"
-                            Margin="0,20,0,0"
-                            Style="{StaticResource BodyStrongTextBlockStyle}" />
-
-                        <controls:SettingsExpander
-                            x:Name="SettingsCardDecodeRawData"
-                            x:Uid="SettingsCardDecodeRawData"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE722;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ButtonDecodeRawData" />
-                            <controls:SettingsExpander.Items>
-                                <controls:SettingsCard x:Name="SettingsCardDecoderPriority" x:Uid="SettingsCardDecoderPriority">
-                                    <ListView
-                                        x:Name="PriorityListView"
-                                        Width="Auto"
-                                        HorizontalAlignment="Left"
-                                        AllowDrop="True"
-                                        Background="{ThemeResource LayerFillColorDefaultBrush}"
-                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                        BorderThickness="1"
-                                        CanDragItems="True"
-                                        CanReorderItems="True"
-                                        CornerRadius="8"
-                                        ItemsSource="{x:Bind local:AppConfig.Settings.RawDecoderOrder}"
-                                        ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                                        ScrollViewer.HorizontalScrollMode="Enabled"
-                                        ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                                        ScrollViewer.VerticalScrollMode="Disabled">
-                                        <ListView.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <ItemsStackPanel Orientation="Horizontal" />
-                                            </ItemsPanelTemplate>
-                                        </ListView.ItemsPanel>
-                                        <ListView.ItemTemplate>
-                                            <DataTemplate x:DataType="model:RawDecoder">
-                                                <StackPanel
-                                                    Padding="10"
-                                                    Background="Transparent"
-                                                    Orientation="Horizontal">
-                                                    <!--  We can keep the same icon or change it to a horizontal drag handle  -->
-                                                    <FontIcon
-                                                        Margin="0,0,12,0"
-                                                        FontFamily="{StaticResource FluentIcons}"
-                                                        FontSize="16"
-                                                        Glyph="&#xE76F;" />
-                                                    <TextBlock VerticalAlignment="Center" Text="{x:Bind}" />
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ListView.ItemTemplate>
-                                    </ListView>
-                                </controls:SettingsCard>
-                            </controls:SettingsExpander.Items>
-                        </controls:SettingsExpander>
-
-                        <TeachingTip
-                            x:Name="RawDecodeTeachingTip"
-                            x:Uid="RawDecodeTeachingTip"
-                            IsLightDismissEnabled="True" />
-
-                        <controls:SettingsExpander
-                            x:Name="SettingsCardColorManagement"
-                            x:Uid="SettingsCardColorManagement"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE790;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ButtonColorManagement" />
-                            <controls:SettingsExpander.Items>
-                                <controls:SettingsCard x:Name="SettingsCardMonitorProfile" x:Uid="SettingsCardMonitorProfile">
-                                    <ToggleSwitch x:Name="ButtonUseMonitorProfile" IsEnabled="{x:Bind ButtonColorManagement.IsOn, Mode=OneWay}" />
-                                </controls:SettingsCard>
-                            </controls:SettingsExpander.Items>
-                        </controls:SettingsExpander>
-
-                        <controls:SettingsCard
-                            x:Name="SettingsCardAllowMultiInstance"
-                            x:Uid="SettingsCardAllowMultiInstance"
-                            Margin="0,5,0,0"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE7AA;, FontFamily={StaticResource FluentIcons}}">
-                            <ToggleSwitch x:Name="ButtonAllowMultiInstance" />
-                        </controls:SettingsCard>
-
-                        <!--  *****************  -->
-
-                        <TextBlock
-                            x:Uid="TextBlockLog"
-                            Margin="0,20,0,0"
-                            Style="{StaticResource BodyStrongTextBlockStyle}" />
-
-                        <controls:SettingsCard
-                            x:Name="SettingsCardLog"
-                            x:Uid="SettingsCardLog"
-                            Margin="0,5,0,30"
-                            HeaderIcon="{ui:FontIcon Glyph=&#xE81C;, FontFamily={StaticResource FluentIcons}}">
-                            <StackPanel Orientation="Vertical">
-                                <Button
-                                    x:Name="ButtonOpenLog"
-                                    x:Uid="ButtonOpenLog"
-                                    Click="ButtonOpenLog_OnClick" />
-                            </StackPanel>
-                        </controls:SettingsCard>
                     </StackPanel>
                 </ScrollViewer>
-            </PivotItem>
 
-            <!--
-                Command names, hints and key names come from the catalog in code, which resolves them
-                through L.Get; everything static on the page uses x:Uid as usual.
-            -->
-            <PivotItem x:Uid="SettingsPivotItemKeyboard">
-                <Grid>
+                <!--
+                    Command names, hints and key names come from the catalog in code, which resolves them
+                    through L.Get; everything static on the page uses x:Uid as usual.
+                -->
+                <Grid x:Name="KeyboardPage" Visibility="Collapsed">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
@@ -764,7 +529,7 @@
 
                     <Grid
                         Grid.Row="0"
-                        Margin="0,8,15,4"
+                        Margin="0,0,15,12"
                         ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -781,28 +546,29 @@
                     </Grid>
 
                     <ScrollViewer Grid.Row="1">
-                        <StackPanel Margin="0,5,15,30" Orientation="Vertical">
+                        <StackPanel Margin="0,0,15,30" Orientation="Vertical">
 
                             <TextBlock
                                 x:Name="TxtNoShortcutResults"
                                 x:Uid="TxtNoShortcutResults"
-                                Margin="0,24,0,0"
                                 Opacity="0.7"
                                 Visibility="Collapsed" />
 
                             <ItemsControl x:Name="ShortcutGroupsList">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="views:ShortcutGroup">
-                                        <StackPanel Orientation="Vertical" Visibility="{x:Bind GroupVisibility, Mode=OneWay}">
+                                        <StackPanel
+                                            Margin="0,0,0,20"
+                                            Orientation="Vertical"
+                                            Visibility="{x:Bind GroupVisibility, Mode=OneWay}">
                                             <TextBlock
-                                                Margin="0,20,0,0"
                                                 Style="{StaticResource BodyStrongTextBlockStyle}"
                                                 Text="{x:Bind Name}" />
-                                            <ItemsControl Margin="0,5,0,0" ItemsSource="{x:Bind Rows}">
+                                            <ItemsControl ItemsSource="{x:Bind Rows}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate x:DataType="views:ShortcutRow">
                                                         <controls:SettingsCard
-                                                            Margin="0,0,0,2"
+                                                            Margin="0,5,0,0"
                                                             Description="{x:Bind Description}"
                                                             Header="{x:Bind Name}"
                                                             Visibility="{x:Bind RowVisibility, Mode=OneWay}">
@@ -876,22 +642,20 @@
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
-            </PivotItem>
 
-            <!--
-                Mouse: pickers, not capture. See design doc section 5. Rows are rendered from
-                MouseCatalog, so a new row costs no XAML; only rows with child settings (Shift wheel
-                and Left click outside, between the lists, and Fwd/Back, below them) are hand-written. Its own
-                tab because the Keyboard tab's search box and Reset all apply to key bindings only.
-                Resource keys are unchanged from when these were hand-written cards.
-            -->
-            <PivotItem x:Uid="SettingsPivotItemMouse">
-                <ScrollViewer>
-                    <StackPanel Margin="0,5,15,30" Orientation="Vertical">
+                <!--
+                    Mouse: pickers, not capture. See design doc section 5. Rows are rendered from
+                    MouseCatalog, so a new row costs no XAML; only rows with child settings (Shift wheel
+                    and Left click outside, between the lists, and Fwd/Back, below them) are hand-written. Its own
+                    tab because the Keyboard tab's search box and Reset all apply to key bindings only.
+                    Resource keys are unchanged from when these were hand-written cards.
+                -->
+                <ScrollViewer x:Name="MousePage" Visibility="Collapsed">
+                    <StackPanel Margin="0,0,15,30" Orientation="Vertical">
                         <StackPanel.Resources>
                             <DataTemplate x:Key="MouseRowTemplate" x:DataType="views:MouseRow">
                                 <controls:SettingsCard
-                                    Margin="0,0,0,2"
+                                    Margin="0,0,0,5"
                                     Description="{x:Bind Description}"
                                     Header="{x:Bind Header}">
                                     <controls:SettingsCard.HeaderIcon>
@@ -920,7 +684,7 @@
 
                         <!--  Hand-written: MouseRow has no shape for a child setting.  -->
                         <controls:SettingsExpander
-                            Margin="0,0,0,2"
+                            Margin="0,0,0,5"
                             x:Uid="SettingsCardShiftMouseWheel"
                             HeaderIcon="{ui:FontIcon Glyph=&#xE962;, FontFamily={StaticResource FluentIcons}}">
                             <TextBlock x:Uid="TextShiftMouseWheelAction" Style="{StaticResource FixedMouseActionTextStyle}" />
@@ -941,7 +705,7 @@
 
                         <!--  Hand-written: MouseRow has no shape for a child setting.  -->
                         <controls:SettingsExpander
-                            Margin="0,0,0,2"
+                            Margin="0,0,0,5"
                             x:Uid="SettingsCardLeftClickOutside"
                             HeaderIcon="{ui:FontIcon Glyph=&#xE962;, FontFamily={StaticResource FluentIcons}}">
                             <!--  Items are in enum order.  -->
@@ -975,51 +739,323 @@
                         </controls:SettingsExpander>
                     </StackPanel>
                 </ScrollViewer>
-            </PivotItem>
 
-            <PivotItem x:Uid="SettingsPivotItemCodecs">
-                <ScrollViewer>
-                    <StackPanel Margin="0,5,15,30" Orientation="Vertical">
-                        <TextBlock
-                            x:Uid="TextBlockCodecsInfo"
-                            Margin="0,10,0,0"
-                            Style="{StaticResource BodyTextBlockStyle}" />
-                        <ListView x:Name="ListViewCodecs" Margin="0,10,0,0">
-                            <ListView.HeaderTemplate>
-                                <DataTemplate>
-                                    <Grid Padding="16,0,12,0" ColumnDefinitions="*,120,2*">
-                                        <TextBlock x:Uid="HeaderCodec" FontWeight="Bold" />
-                                        <TextBlock
-                                            x:Uid="HeaderType"
-                                            Grid.Column="1"
-                                            FontWeight="Bold" />
-                                        <TextBlock
-                                            x:Uid="HeaderExtensions"
-                                            Grid.Column="2"
-                                            FontWeight="Bold" />
-                                    </Grid>
-                                </DataTemplate>
-                            </ListView.HeaderTemplate>
+                <ScrollViewer x:Name="SlideshowPage" Visibility="Collapsed">
+                    <StackPanel Margin="0,0,15,30" Orientation="Vertical">
+                        <controls:SettingsCard
+                            x:Uid="SettingsCardSlideshowDelay"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE916;, FontFamily={StaticResource FluentIcons}}">
+                            <Slider
+                                x:Name="SliderSlideshowDelay"
+                                MinWidth="150"
+                                Maximum="60"
+                                Minimum="3"
+                                StepFrequency="1" />
+                        </controls:SettingsCard>
+                        <controls:SettingsCard
+                            x:Uid="SettingsCardSlideshowLoop"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE8EE;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ToggleSlideshowLoop" />
+                        </controls:SettingsCard>
+                        <controls:SettingsCard
+                            x:Uid="SettingsCardSlideshowFullScreen"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE740;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ToggleSlideshowFullScreen" />
+                        </controls:SettingsCard>
+                        <controls:SettingsCard
+                            x:Uid="SettingsCardSlideshowAllPages"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE8A5;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ToggleSlideshowAllPages" />
+                        </controls:SettingsCard>
+                        <controls:SettingsCard
+                            x:Uid="SettingsCardSlideshowBlackBackground"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE790;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ToggleSlideshowBlackBackground" />
+                        </controls:SettingsCard>
+                        <controls:SettingsCard
+                            x:Uid="SettingsCardSlideshowFitToScreen"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE9A6;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ToggleSlideshowFitToScreen" />
+                        </controls:SettingsCard>
+                        <controls:SettingsCard
+                            x:Uid="SettingsCardSlideshowPauseOnFocusLoss"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE769;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ToggleSlideshowPauseOnFocusLoss" />
+                        </controls:SettingsCard>
 
-                            <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="model:CodecInfo">
-                                    <Grid Padding="4" ColumnDefinitions="*,120,2*">
-                                        <TextBlock Text="{x:Bind FriendlyName}" />
-                                        <TextBlock Grid.Column="1" Text="{x:Bind Type}" />
-                                        <TextBlock
-                                            Grid.Column="2"
-                                            Text="{x:Bind ExtensionsDisplay}"
-                                            TextWrapping="Wrap" />
-                                    </Grid>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
                     </StackPanel>
                 </ScrollViewer>
-            </PivotItem>
-            <PivotItem x:Uid="SettingsPivotItemAbout">
-                <ScrollViewer>
+
+                <ScrollViewer x:Name="ExternalAppsPage" Visibility="Collapsed">
                     <StackPanel Margin="0,0,15,30" Orientation="Vertical">
+                        <controls:SettingsExpander
+                            x:Name="SettingsCardExternalShortcuts"
+                            x:Uid="SettingsCardExternalShortcuts"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE8A7;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonEnableExternalShortcut" HorizontalAlignment="Right" />
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard
+                                    x:Name="SettingsCardExternalApps"
+                                    x:Uid="SettingsCardExternalApps"
+                                    IsEnabled="{x:Bind ButtonEnableExternalShortcut.IsOn, Mode=OneWay}">
+                                    <!--  Each slot: Grid with the slot button (Children[0]) and its clear X (Children[1]).  -->
+                                    <StackPanel Orientation="Horizontal">
+                                        <Grid>
+                                            <Button
+                                                x:Name="BtnShortcut1"
+                                                Height="50"
+                                                Margin="2"
+                                                Click="OnShortcutButtonClick">
+                                                <FontIcon Glyph="&#xE8E5;" FontFamily="{StaticResource FluentIcons}" />
+                                            </Button>
+                                            <Button Click="OnClearShortcutClick" Style="{StaticResource ShortcutClearButtonStyle}" />
+                                        </Grid>
+                                        <Grid>
+                                            <Button
+                                                x:Name="BtnShortcut2"
+                                                Height="50"
+                                                Margin="2"
+                                                Click="OnShortcutButtonClick">
+                                                <FontIcon Glyph="&#xE8E5;" FontFamily="{StaticResource FluentIcons}" />
+                                            </Button>
+                                            <Button Click="OnClearShortcutClick" Style="{StaticResource ShortcutClearButtonStyle}" />
+                                        </Grid>
+                                        <Grid>
+                                            <Button
+                                                x:Name="BtnShortcut3"
+                                                Height="50"
+                                                Margin="2"
+                                                Click="OnShortcutButtonClick">
+                                                <FontIcon Glyph="&#xE8E5;" FontFamily="{StaticResource FluentIcons}" />
+                                            </Button>
+                                            <Button Click="OnClearShortcutClick" Style="{StaticResource ShortcutClearButtonStyle}" />
+                                        </Grid>
+                                        <Grid>
+                                            <Button
+                                                x:Name="BtnShortcut4"
+                                                Height="50"
+                                                Margin="2"
+                                                Click="OnShortcutButtonClick">
+                                                <FontIcon Glyph="&#xE8E5;" FontFamily="{StaticResource FluentIcons}" />
+                                            </Button>
+                                            <Button Click="OnClearShortcutClick" Style="{StaticResource ShortcutClearButtonStyle}" />
+                                        </Grid>
+                                    </StackPanel>
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <ScrollViewer x:Name="CachingPage" Visibility="Collapsed">
+                    <StackPanel Margin="0,0,15,30" Orientation="Vertical">
+                        <controls:SettingsCard
+                            x:Name="SettingsCardShowCacheStatusExpander"
+                            x:Uid="SettingsCardShowCacheStatusExpander"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xED1E;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonShowCacheStatusExpander" />
+                        </controls:SettingsCard>
+
+                        <controls:SettingsCard
+                            x:Name="SettingsCardLowResCache"
+                            x:Uid="SettingsCardLowResCache"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xF16A;, FontFamily={StaticResource FluentIcons}}">
+                            <Slider
+                                x:Name="SliderLowResCacheSize"
+                                MinWidth="150"
+                                Maximum="300"
+                                Minimum="50"
+                                SmallChange="10"
+                                StepFrequency="10"
+                                Value="300" />
+                        </controls:SettingsCard>
+                        <controls:SettingsCard
+                            x:Name="SettingsCardHighResCache"
+                            x:Uid="SettingsCardHighResCache"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xF16A;, FontFamily={StaticResource FluentIcons}}">
+                            <Slider
+                                x:Name="SliderHighResCacheSize"
+                                MinWidth="150"
+                                Maximum="3"
+                                Minimum="1"
+                                SmallChange="1"
+                                StepFrequency="1"
+                                Value="2" />
+                        </controls:SettingsCard>
+                        <controls:SettingsCard
+                            x:Name="SettingsCardClearDiskCache"
+                            x:Uid="SettingsCardClearDiskCache"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE74D;, FontFamily={StaticResource FluentIcons}}">
+                            <Button
+                                x:Name="ButtonClearDiskCache"
+                                x:Uid="ButtonClearDiskCache"
+                                Click="ButtonClearDiskCache_OnClick" />
+                        </controls:SettingsCard>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <Grid
+                    x:Name="CodecsPage"
+                    Margin="0,0,15,0"
+                    RowDefinitions="Auto,*"
+                    Visibility="Collapsed">
+                    <TextBlock
+                        x:Uid="TextBlockCodecsInfo"
+                        Style="{StaticResource BodyTextBlockStyle}"
+                        TextWrapping="Wrap" />
+                    <ListView x:Name="ListViewCodecs" Grid.Row="1" Margin="0,10,0,0" Padding="0,0,0,30">
+                        <ListView.Header>
+                            <Grid Padding="16,0,12,0" ColumnDefinitions="*,120,2*">
+                                <TextBlock x:Uid="HeaderCodec" FontWeight="Bold" />
+                                <TextBlock
+                                    x:Uid="HeaderType"
+                                    Grid.Column="1"
+                                    FontWeight="Bold" />
+                                <TextBlock
+                                    x:Uid="HeaderExtensions"
+                                    Grid.Column="2"
+                                    FontWeight="Bold" />
+                            </Grid>
+                        </ListView.Header>
+
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="model:CodecInfo">
+                                <Grid Padding="4" ColumnDefinitions="*,120,2*">
+                                    <TextBlock Text="{x:Bind FriendlyName}" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Type}" />
+                                    <TextBlock
+                                        Grid.Column="2"
+                                        Text="{x:Bind ExtensionsDisplay}"
+                                        TextWrapping="Wrap" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Grid>
+
+                <ScrollViewer x:Name="AdvancedPage" Visibility="Collapsed">
+                    <StackPanel Margin="0,0,15,30" Orientation="Vertical">
+                        <controls:SettingsExpander
+                            x:Name="SettingsCardDecodeRawData"
+                            x:Uid="SettingsCardDecodeRawData"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE722;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonDecodeRawData" />
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard x:Name="SettingsCardDecoderPriority" x:Uid="SettingsCardDecoderPriority">
+                                    <ListView
+                                        x:Name="PriorityListView"
+                                        Width="Auto"
+                                        HorizontalAlignment="Left"
+                                        AllowDrop="True"
+                                        Background="{ThemeResource LayerFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CanDragItems="True"
+                                        CanReorderItems="True"
+                                        CornerRadius="8"
+                                        ItemsSource="{x:Bind local:AppConfig.Settings.RawDecoderOrder}"
+                                        ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                        ScrollViewer.HorizontalScrollMode="Enabled"
+                                        ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                        ScrollViewer.VerticalScrollMode="Disabled">
+                                        <ListView.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <ItemsStackPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ListView.ItemsPanel>
+                                        <ListView.ItemTemplate>
+                                            <DataTemplate x:DataType="model:RawDecoder">
+                                                <StackPanel
+                                                    Padding="10"
+                                                    Background="Transparent"
+                                                    Orientation="Horizontal">
+                                                    <!--  We can keep the same icon or change it to a horizontal drag handle  -->
+                                                    <FontIcon
+                                                        Margin="0,0,12,0"
+                                                        FontFamily="{StaticResource FluentIcons}"
+                                                        FontSize="16"
+                                                        Glyph="&#xE76F;" />
+                                                    <TextBlock VerticalAlignment="Center" Text="{x:Bind}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListView.ItemTemplate>
+                                    </ListView>
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
+
+                        <TeachingTip
+                            x:Name="RawDecodeTeachingTip"
+                            x:Uid="RawDecodeTeachingTip"
+                            IsLightDismissEnabled="True" />
+
+                        <controls:SettingsExpander
+                            x:Name="SettingsCardColorManagement"
+                            x:Uid="SettingsCardColorManagement"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE790;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonColorManagement" />
+                            <controls:SettingsExpander.Items>
+                                <controls:SettingsCard
+                                    x:Name="SettingsCardMonitorProfile"
+                                    x:Uid="SettingsCardMonitorProfile"
+                                    IsEnabled="{x:Bind ButtonColorManagement.IsOn, Mode=OneWay}">
+                                    <ToggleSwitch x:Name="ButtonUseMonitorProfile" />
+                                </controls:SettingsCard>
+                            </controls:SettingsExpander.Items>
+                        </controls:SettingsExpander>
+
+                        <controls:SettingsCard
+                            x:Name="SettingsCardAllowMultiInstance"
+                            x:Uid="SettingsCardAllowMultiInstance"
+                            Margin="0,5,0,0"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE7AA;, FontFamily={StaticResource FluentIcons}}">
+                            <ToggleSwitch x:Name="ButtonAllowMultiInstance" />
+                        </controls:SettingsCard>
+
+                        <TextBlock
+                            x:Uid="TextBlockLog"
+                            Margin="0,20,0,0"
+                            Style="{StaticResource BodyStrongTextBlockStyle}" />
+
+                        <controls:SettingsCard
+                            x:Name="SettingsCardLog"
+                            x:Uid="SettingsCardLog"
+                            Margin="0,5,0,30"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE81C;, FontFamily={StaticResource FluentIcons}}">
+                            <StackPanel Orientation="Vertical">
+                                <Button
+                                    x:Name="ButtonOpenLog"
+                                    x:Uid="ButtonOpenLog"
+                                    Click="ButtonOpenLog_OnClick" />
+                            </StackPanel>
+                        </controls:SettingsCard>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <ScrollViewer x:Name="AboutPage" Visibility="Collapsed">
+                    <StackPanel Margin="0,0,15,30" Orientation="Vertical">
+                        <controls:SettingsCard x:Name="SettingsCardDeveloperSupport" x:Uid="SettingsCardDeveloperSupport">
+                            <controls:SettingsCard.HeaderIcon>
+                                <FontIcon
+                                    x:Name="HeartIcon"
+                                    MinWidth="32"
+                                    MinHeight="32"
+                                    FontFamily="{StaticResource FluentIcons}"
+                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                    Glyph="&#xEB51;" />
+                            </controls:SettingsCard.HeaderIcon>
+                            <HyperlinkButton x:Uid="DonateButton" NavigateUri="https://github.com/sponsors/riyasy" />
+                        </controls:SettingsCard>
                         <controls:SettingsCard
                             x:Name="SettingsCardVersion"
                             x:Uid="SettingsCardVersion"
@@ -1112,7 +1148,7 @@
                         </controls:SettingsCard>
                     </StackPanel>
                 </ScrollViewer>
-            </PivotItem>
-        </Pivot>
+            </Grid>
+        </NavigationView>
     </Grid>
 </Window>

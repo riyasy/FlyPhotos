@@ -661,9 +661,6 @@
   <data name="SettingsPivotItemCodecs.Header" xml:space="preserve">
     <value>കോഡെക്കുകൾ</value>
   </data>
-  <data name="SettingsPivotItemGeneral.Header" xml:space="preserve">
-    <value>പൊതുവായവ</value>
-  </data>
   <data name="Status_FileNotFound" xml:space="preserve">
     <value>ഫയൽ കണ്ടെത്തിയില്ല</value>
   </data>
@@ -1356,5 +1353,14 @@ High Quality Cubic – ഫോട്ടോകൾക്ക് ഏറ്റവു�
   </data>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>മറ്റൊരു വിൻഡോയിലേക്ക് മാറുമ്പോഴോ FlyPhotos മിനിമൈസ് ചെയ്യുമ്പോഴോ താൽക്കാലികമായി നിർത്തുക.</value>
+  </data>
+  <data name="SettingsNavAppearance.Content" xml:space="preserve">
+    <value>രൂപം</value>
+  </data>
+  <data name="SettingsNavViewing.Content" xml:space="preserve">
+    <value>ഫോട്ടോ കാണൽ</value>
+  </data>
+  <data name="SettingsNavExternalApps.Content" xml:space="preserve">
+    <value>മറ്റ് ആപ്പുകൾ</value>
   </data>
 </root>

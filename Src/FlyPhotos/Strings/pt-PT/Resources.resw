@@ -664,9 +664,6 @@ Definições &gt; Aplicações &gt; Aplicações predefinidas.</value>
   <data name="SettingsPivotItemCodecs.Header" xml:space="preserve">
     <value>Codecs</value>
   </data>
-  <data name="SettingsPivotItemGeneral.Header" xml:space="preserve">
-    <value>Geral</value>
-  </data>
   <data name="Status_FileNotFound" xml:space="preserve">
     <value>Ficheiro não encontrado</value>
   </data>
@@ -1359,5 +1356,14 @@ High Quality Cubic – Redimensionamento de alta qualidade para fotos.</value>
   </data>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>Pausar ao mudar para outra janela ou minimizar o FlyPhotos.</value>
+  </data>
+  <data name="SettingsNavAppearance.Content" xml:space="preserve">
+    <value>Aspeto</value>
+  </data>
+  <data name="SettingsNavViewing.Content" xml:space="preserve">
+    <value>Visualização de fotos</value>
+  </data>
+  <data name="SettingsNavExternalApps.Content" xml:space="preserve">
+    <value>Aplicações externas</value>
   </data>
 </root>

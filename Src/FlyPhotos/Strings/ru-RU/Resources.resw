@@ -664,9 +664,6 @@
   <data name="SettingsPivotItemCodecs.Header" xml:space="preserve">
     <value>Кодеки</value>
   </data>
-  <data name="SettingsPivotItemGeneral.Header" xml:space="preserve">
-    <value>Общие</value>
-  </data>
   <data name="Status_FileNotFound" xml:space="preserve">
     <value>Файл не найден</value>
   </data>
@@ -1359,5 +1356,14 @@ High Quality Cubic – Масштабирование наивысшего ка�
   </data>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>Приостанавливать, когда вы переключаетесь на другое окно или сворачиваете FlyPhotos.</value>
+  </data>
+  <data name="SettingsNavAppearance.Content" xml:space="preserve">
+    <value>Внешний вид</value>
+  </data>
+  <data name="SettingsNavViewing.Content" xml:space="preserve">
+    <value>Просмотр фото</value>
+  </data>
+  <data name="SettingsNavExternalApps.Content" xml:space="preserve">
+    <value>Внешние приложения</value>
   </data>
 </root>

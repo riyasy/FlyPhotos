@@ -664,9 +664,6 @@ w Ustawieniach &gt; Aplikacje &gt; Aplikacje domyślne.</value>
   <data name="SettingsPivotItemCodecs.Header" xml:space="preserve">
     <value>Kodeki</value>
   </data>
-  <data name="SettingsPivotItemGeneral.Header" xml:space="preserve">
-    <value>Ogólne</value>
-  </data>
   <data name="Status_FileNotFound" xml:space="preserve">
     <value>Nie znaleziono pliku</value>
   </data>
@@ -1359,5 +1356,14 @@ High Quality Cubic – Najwyższej jakości skalowanie dla zdjęć.</value>
   </data>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>Wstrzymuj, gdy przełączysz się do innego okna lub zminimalizujesz FlyPhotos.</value>
+  </data>
+  <data name="SettingsNavAppearance.Content" xml:space="preserve">
+    <value>Wygląd</value>
+  </data>
+  <data name="SettingsNavViewing.Content" xml:space="preserve">
+    <value>Wyświetlanie zdjęć</value>
+  </data>
+  <data name="SettingsNavExternalApps.Content" xml:space="preserve">
+    <value>Aplikacje zewnętrzne</value>
   </data>
 </root>

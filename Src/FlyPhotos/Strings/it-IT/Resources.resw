@@ -664,9 +664,6 @@ Impostazioni &gt; App &gt; App predefinite.</value>
   <data name="SettingsPivotItemCodecs.Header" xml:space="preserve">
     <value>Codec</value>
   </data>
-  <data name="SettingsPivotItemGeneral.Header" xml:space="preserve">
-    <value>Generale</value>
-  </data>
   <data name="Status_FileNotFound" xml:space="preserve">
     <value>File non trovato</value>
   </data>
@@ -1359,5 +1356,14 @@ High Quality Cubic – Ridimensionamento della massima qualità per le foto.</va
   </data>
   <data name="SettingsCardSlideshowPauseOnFocusLoss.Description" xml:space="preserve">
     <value>Metti in pausa quando passi a un'altra finestra o riduci a icona FlyPhotos.</value>
+  </data>
+  <data name="SettingsNavAppearance.Content" xml:space="preserve">
+    <value>Aspetto</value>
+  </data>
+  <data name="SettingsNavViewing.Content" xml:space="preserve">
+    <value>Visualizzazione foto</value>
+  </data>
+  <data name="SettingsNavExternalApps.Content" xml:space="preserve">
+    <value>App esterne</value>
   </data>
 </root>

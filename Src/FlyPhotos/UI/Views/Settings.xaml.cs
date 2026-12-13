@@ -40,6 +40,8 @@ namespace FlyPhotos.UI.Views;
 internal sealed partial class Settings
 {
     private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
+    // Allow for the icon column and horizontal spacing in WinUI's left-pane item template.
+    private const double NavigationPaneItemChromeWidth = 80;
 
     public event Action<Setting>? SettingChanged;
 
@@ -49,6 +51,7 @@ internal sealed partial class Settings
     private readonly List<LanguageInfo> _supportedLanguages = [];
 
     private readonly WindowAppearanceManager _windAppearanceManager;
+    private FrameworkElement _activeSettingsPage;
 
     /// <summary>Which swatch opened the shared <c>ColorPickerFlyout</c>.</summary>
     private bool _pickingWindowBackgroundColor;
@@ -68,11 +71,23 @@ internal sealed partial class Settings
 
         RtlLayoutBehavior.ApplyFlowDirection((FrameworkElement)Content, AppConfig.Settings.Language);
 
-        // Title property is used only by TaskBar label. Actual TitleBar is customized using AppWindow.TitleBar.
-        Title = L.Get("SettingsPage/Title").Replace("FlyPhotos - ", string.Empty);
+        KeyboardNavigationItem.Content = L.Get("SettingsPivotItemKeyboard/Header");
+        MouseNavigationItem.Content = L.Get("SettingsPivotItemMouse/Header");
+        SlideshowNavigationItem.Content = L.Get("TextBlockSlideshow/Text");
+        CachingNavigationItem.Content = L.Get("TextBlockCaching/Text");
+        CodecsNavigationItem.Content = L.Get("SettingsPivotItemCodecs/Header");
+        AdvancedNavigationItem.Content = L.Get("TextBlockAdvanced/Text");
+        AboutNavigationItem.Content = L.Get("SettingsPivotItemAbout/Header");
+        _activeSettingsPage = AppearancePage;
+        SettingsNavigation.SelectedItem = AppearanceNavigationItem;
+        SettingsNavigation.SelectionChanged += SettingsNavigation_SelectionChanged;
+
+        var settingsTitle = L.Get("SettingsPage/Title");
+        Title = settingsTitle.Replace("FlyPhotos - ", string.Empty);
+        SettingsTitleText.Text = settingsTitle;
 
         _windAppearanceManager = new WindowAppearanceManager(this, WindowBackdropType.Acrylic);
-        _windAppearanceManager.SetupTransparentTitleBar(null);
+        _windAppearanceManager.SetupTransparentTitleBar(SettingsTitleBar);
 
         SettingsCardVersion.Description = 
             string.Format(L.Get("SettingsCardVersion/Description"), Constants.AppVersion);
@@ -239,22 +254,68 @@ internal sealed partial class Settings
 
     private async void ButtonEnableExternalShortcut_OnToggled(object sender, RoutedEventArgs e)
     {
+        ExpandWhenOn(SettingsCardExternalShortcuts, ButtonEnableExternalShortcut.IsOn);
         AppConfig.Settings.ShowExternalAppShortcuts = ButtonEnableExternalShortcut.IsOn;
         SettingChanged?.Invoke(Setting.ExtShortcutsShowHide);
         await AppConfig.SaveAsync();
     }
 
+    // Opens the sub-settings a user just unlocked; never closes them.
+    private static void ExpandWhenOn(CommunityToolkit.WinUI.Controls.SettingsExpander expander, bool on)
+    {
+        if (on) expander.IsExpanded = true;
+    }
+
+    private void SettingsNavigation_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (args.SelectedItem is not NavigationViewItem { Tag: string pageName } ||
+            SettingsPages.FindName(pageName) is not FrameworkElement page || page == _activeSettingsPage)
+            return;
+
+        StopHeartBeat();
+        _activeSettingsPage.Visibility = Visibility.Collapsed;
+        _activeSettingsPage = page;
+        page.Visibility = Visibility.Visible;
+
+        // The developer-support card is collapsed when packaged.
+        if (page == AboutPage && !PathResolver.IsPackagedApp)
+            StartHeartBeat();
+    }
+
+    private void SettingsTitleBar_PaneToggleRequested(Microsoft.UI.Xaml.Controls.TitleBar sender, object args)
+    {
+        SettingsNavigation.IsPaneOpen = !SettingsNavigation.IsPaneOpen;
+    }
+
     private async void Settings_Loaded(object sender, RoutedEventArgs e)
     {
+        SizeNavigationPaneToLabels();
+
         await SetButtonIconFromAppData(BtnShortcut1, AppConfig.Settings.ExternalApp1);
         await SetButtonIconFromAppData(BtnShortcut2, AppConfig.Settings.ExternalApp2);
         await SetButtonIconFromAppData(BtnShortcut3, AppConfig.Settings.ExternalApp3);
         await SetButtonIconFromAppData(BtnShortcut4, AppConfig.Settings.ExternalApp4);
+    }
 
-        // The developer-support card (and its heart icon) is collapsed when packaged,
-        // so only animate it for unpackaged builds.
-        if (!PathResolver.IsPackagedApp)
-            StartHeartBeat();
+    private void SizeNavigationPaneToLabels()
+    {
+        var measureConstraint = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
+        var paneWidth = SettingsNavigation.OpenPaneLength;
+        foreach (var item in SettingsNavigation.MenuItems.Concat(SettingsNavigation.FooterMenuItems).OfType<NavigationViewItem>())
+        {
+            var label = new TextBlock
+            {
+                Text = (string)item.Content,
+                FontFamily = item.FontFamily,
+                FontSize = item.FontSize,
+                FontWeight = item.FontWeight,
+                FlowDirection = item.FlowDirection
+            };
+            label.Measure(measureConstraint);
+            paneWidth = Math.Max(paneWidth, Math.Ceiling(label.DesiredSize.Width) + NavigationPaneItemChromeWidth);
+        }
+
+        SettingsNavigation.OpenPaneLength = paneWidth;
     }
 
     private static async Task SetButtonIconFromAppData(Button btnShortcut, string appShortCut)
@@ -281,6 +342,7 @@ internal sealed partial class Settings
     // Either colour toggle: stores both. The photo window re-decodes its HQ images with the new target.
     private async void ColorManagementSetting_Toggled(object sender, RoutedEventArgs e)
     {
+        if (sender == ButtonColorManagement) ExpandWhenOn(SettingsCardColorManagement, ButtonColorManagement.IsOn);
         AppConfig.Settings.ColorManagement = ButtonColorManagement.IsOn;
         AppConfig.Settings.UseMonitorProfile = ButtonUseMonitorProfile.IsOn;
         await AppConfig.SaveAsync();
@@ -516,6 +578,7 @@ internal sealed partial class Settings
 
     private async void ButtonEnableAutoFade_OnToggled(object sender, RoutedEventArgs e)
     {
+        ExpandWhenOn(SettingsCardFadeControls, ButtonEnableAutoFade.IsOn);
         AppConfig.Settings.AutoFade = ButtonEnableAutoFade.IsOn;
         SettingChanged?.Invoke(Setting.AutoFadeToggle);
         await AppConfig.SaveAsync();
@@ -540,6 +603,8 @@ internal sealed partial class Settings
     private async void ComboBackGround_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var backGroundEnum = GetBackdropForIndex(ComboBackGround.SelectedIndex);
+        ExpandWhenOn(SettingsCardWindowBackground,
+            ShouldEnableTransparencySlider(ComboBackGround.SelectedIndex) || backGroundEnum == WindowBackdropType.Custom);
         AppConfig.Settings.WindowBackdrop = backGroundEnum;
         SettingChanged?.Invoke(Setting.BackDrop);
         await AppConfig.SaveAsync();
@@ -547,6 +612,7 @@ internal sealed partial class Settings
 
     private async void ButtonShowThumbnail_OnToggled(object sender, RoutedEventArgs e)
     {
+        ExpandWhenOn(SettingsCardShowThumbnail, ButtonShowThumbnail.IsOn);
         AppConfig.Settings.ShowThumbnails = ButtonShowThumbnail.IsOn;
         await AppConfig.SaveAsync();
         SettingChanged?.Invoke(Setting.ThumbnailShowHide);
@@ -1011,9 +1077,6 @@ internal sealed partial class Settings
         UpdateHeartPivot(heartVisual);
         _heartSizeChangedHandler = (_, _) => UpdateHeartPivot(heartVisual);
         HeartIcon.SizeChanged += _heartSizeChangedHandler;
-        // Stop the render-thread animation when the icon leaves the visual tree so the
-        // compositor isn't ticking a transform for a page that is no longer shown.
-        HeartIcon.Unloaded += HeartIcon_Unloaded;
         // Use a single Vector3 animation instead of two Scalar animations
         var scaleAnimation = compositor.CreateVector3KeyFrameAnimation();
         // Set the total duration to 3 seconds
@@ -1042,20 +1105,12 @@ internal sealed partial class Settings
         heartVisual.CenterPoint = new Vector3((float)HeartIcon.ActualWidth / 2, (float)HeartIcon.ActualHeight / 2, 0);
     }
 
-    private void HeartIcon_Unloaded(object sender, RoutedEventArgs e)
-    {
-        StopHeartBeat();
-    }
-
-    // Idempotent teardown: safe to call from Unloaded and from the window's Closed event
-    // (WinUI doesn't reliably raise Unloaded on window close), and a no-op when the beat
-    // was never started (e.g. packaged builds).
+    // Idempotent: runs on every page switch and on Closed, so a hidden heart never animates.
     private void StopHeartBeat()
     {
         _heartVisual?.StopAnimation("Scale");
         if (_heartSizeChangedHandler != null)
             HeartIcon.SizeChanged -= _heartSizeChangedHandler;
-        HeartIcon.Unloaded -= HeartIcon_Unloaded;
         _heartSizeChangedHandler = null;
         _heartVisual = null;
         // Allow the beat to restart cleanly if the icon is reloaded into the tree.
