@@ -11,10 +11,10 @@
 
 #define FLYRAW_VER_MAJOR  2
 #define FLYRAW_VER_MINOR  8
-#define FLYRAW_VER_PATCH  0
+#define FLYRAW_VER_PATCH  1
 #define FLYRAW_VER_BUILD  0
 
-#define FLYRAW_VER_STRING "2.8.0.0"
+#define FLYRAW_VER_STRING "2.8.1.0"
 
 #define FLYRAW_COMPANY    "RYFTools"
 #define FLYRAW_PRODUCT    "FlyPhotos"

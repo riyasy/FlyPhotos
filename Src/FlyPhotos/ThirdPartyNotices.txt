@@ -2326,13 +2326,15 @@ Copyright (C) 2008-2026 LibRaw LLC (http://www.libraw.org, info@libraw.org)
 
 LibRaw is dual-licensed (LGPL-2.1 or CDDL-1.0); FlyPhotos uses it under the
 Common Development and Distribution License (CDDL) Version 1.0, whose text
-follows. FlyPhotos does not modify any LibRaw source file.
+follows. FlyPhotos modifies LibRaw to decode independent lossless DNG tiles in parallel.
 
 Source code: LibRaw commit c0775147f3f6b8f5d92b62daec04f195c227740b
 https://github.com/LibRaw/LibRaw/tree/c0775147f3f6b8f5d92b62daec04f195c227740b
 built with LibRaw-cmake commit eb98e4325aef2ce85d2eb031c2ff18640ca616d3
 (https://github.com/LibRaw/LibRaw-cmake). The vcpkg port used for the build:
 https://github.com/riyasy/FlyPhotos/tree/main/Src/build_libraw
+FlyPhotos source modifications:
+https://github.com/riyasy/FlyPhotos/blob/main/Src/build_libraw/ports/libraw/parallel-dng-tiles.patch
 
 LibRaw uses code from dcraw.c -- Dave Coffin's raw photo decoder,
 dcraw.c is copyright 1997-2018 by Dave Coffin. LibRaw does not use

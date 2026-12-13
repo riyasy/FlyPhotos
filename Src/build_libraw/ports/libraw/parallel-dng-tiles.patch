@@ -1,0 +1,344 @@
+--- a/libraw/libraw_internal.h
++++ b/libraw/libraw_internal.h
+@@ -232,6 +232,9 @@
+   int t_width, t_height, bps, comp, phint, t_flip, samples, extrasamples;
+   INT64 offset, bytes;
+   int t_tile_width, t_tile_length, sample_format, predictor;
++  INT64 tile_offsets_pos, tile_byte_counts_pos;
++  unsigned tile_offsets_count, tile_byte_counts_count;
++  int planar_configuration;
+   int rows_per_strip;
+   INT64 *strip_offsets;
+   int strip_offsets_count;
+--- a/src/metadata/tiff.cpp
++++ b/src/metadata/tiff.cpp
+@@ -675,6 +675,9 @@
+     case 0x013d: // 317
+       tiff_ifd[ifd].predictor = getint(type);
+       break;
++    case 0x011c: /* 284, PlanarConfiguration */
++      tiff_ifd[ifd].planar_configuration = getint(type);
++      break;
+     case 0x0142: /* 322, TileWidth */
+       tiff_ifd[ifd].t_tile_width = getint(type);
+       break;
+@@ -682,6 +685,12 @@
+       tiff_ifd[ifd].t_tile_length = getint(type);
+       break;
+     case 0x0144: /* 324, TileOffsets */
++      tiff_ifd[ifd].tile_offsets_count = 0;
++      if (len > 1 && type == LIBRAW_EXIFTAG_TYPE_LONG)
++      {
++        tiff_ifd[ifd].tile_offsets_pos = ftell(ifp);
++        tiff_ifd[ifd].tile_offsets_count = len;
++      }
+       tiff_ifd[ifd].offset = len > 1 ? ftell(ifp) : get4(); // FIXME: get8 for BigTIFF
+       if (len == 1)
+         tiff_ifd[ifd].t_tile_width = tiff_ifd[ifd].t_tile_length = 0;
+@@ -692,6 +701,12 @@
+       }
+       break;
+     case 0x0145: // 325
++      tiff_ifd[ifd].tile_byte_counts_count = 0;
++      if (len > 1 && type == LIBRAW_EXIFTAG_TYPE_LONG)
++      {
++        tiff_ifd[ifd].tile_byte_counts_pos = ftell(ifp);
++        tiff_ifd[ifd].tile_byte_counts_count = len;
++      }
+       tiff_ifd[ifd].bytes = len > 1 ? ftell(ifp) : get4(); // FIXME: get8 for BigTIFF
+       break;
+     case 0x014a: /* 330, SubIFDs */
+--- a/internal/libraw_internal_funcs.h
++++ b/internal/libraw_internal_funcs.h
+@@ -169,6 +169,7 @@
+ // Adobe DNG
+ 	void        adobe_copy_pixel (unsigned int row, unsigned int col, ushort **rp);
+ 	void        lossless_dng_load_raw();
++	bool        try_parallel_lossless_dng();
+ 	void        deflate_dng_load_raw();
+ 	void        packed_dng_load_raw();
+     void        packed_tiled_dng_load_raw();
+--- a/src/decoders/dng.cpp
++++ b/src/decoders/dng.cpp
+@@ -16,6 +16,54 @@
+
+  */
+
++#if defined(_MSC_VER) && defined(_OPENMP) && !defined(LIBRAW_NOTHREADS)
++#include <algorithm>
++#include <atomic>
++#include <cstdint>
++#include <memory>
++#include <mutex>
++#include <vector>
++#include <omp.h>
++#define LIBRAW_LIBRARY_BUILD
++#define LIBRAW_IO_REDEFINED
++#include "../../libraw/libraw.h"
++#undef LIBRAW_IO_REDEFINED
++#undef LIBRAW_LIBRARY_BUILD
++
++namespace
++{
++constexpr size_t dng_batch_bytes = 64 * 1024 * 1024;
++constexpr unsigned dng_batch_tiles = 16;
++std::mutex dng_parallel_slot;
++
++struct DngTile
++{
++  unsigned offset, bytes, left, top, columns, rows;
++  size_t memory_bytes;
++};
++
++struct DngTileBuffers
++{
++  std::vector<uint8_t> compressed;
++  std::vector<uint16_t> samples;
++};
++
++void set_dng_tile_input(LibRaw &worker, LibRaw_buffer_datastream &stream,
++                        unsigned version, unsigned flags)
++{
++  auto *state = worker.get_internal_data_pointer();
++  state->internal_data.input = &stream;
++  state->unpacker_data.load_flags = flags;
++  worker.imgdata.idata.dng_version = version;
++}
++
++bool dng_tile_has_errors(LibRaw &worker)
++{
++  return worker.get_internal_data_pointer()->unpacker_data.data_error != 0;
++}
++}
++#endif
++
+ #include "../../internal/dcraw_defs.h"
+
+ void LibRaw::vc5_dng_load_raw_placeholder()
+@@ -54,8 +102,226 @@
+   if (tiff_samples == 2 && shot_select)
+     (*rp)--;
+ }
++#if defined(_MSC_VER) && defined(_OPENMP) && !defined(LIBRAW_NOTHREADS)
++bool LibRaw::try_parallel_lossless_dng()
++{
++  const bool mosaic = raw_image && !image && tiff_samples == 1 && (filters || colors == 1);
++  const bool linear = image && !raw_image && tiff_samples == 3 && !filters && colors == 3;
++  if (!dng_version || (!mosaic && !linear) || shot_select || !raw_width || !raw_height ||
++      !tile_width || !tile_length || tile_width >= INT_MAX || tile_length >= INT_MAX ||
++      omp_in_parallel())
++    return false;
++
++  const int workers = (std::min)({4, omp_get_num_procs(), omp_get_max_threads()});
++  if (workers < 2)
++    return false;
++
++  const auto selected = libraw_internal_data.unpacker_data.dng_frames[0];
++  const unsigned index = (selected >> 8) & 0xff;
++  if ((selected & 0xff) || index >= LIBRAW_IFD_MAXCOUNT ||
++      index >= tiff_nifds)
++    return false;
++  const auto &frame = tiff_ifd[index];
++  const unsigned across = 1 + (raw_width - 1) / tile_width;
++  const unsigned down = 1 + (raw_height - 1) / tile_length;
++  const INT64 tile_count = INT64(across) * down;
++  const INT64 length = ifp->size();
++  if (tile_count < 2 || tile_count > 65536 || frame.comp != 7 || frame.extrasamples ||
++      (frame.planar_configuration != 0 && frame.planar_configuration != 1) ||
++      (frame.sample_format != 0 && frame.sample_format != 1) ||
++      (mosaic ? frame.phint != 32803 : frame.phint != 34892) ||
++      frame.t_width != int(raw_width) || frame.t_height != int(raw_height) ||
++      frame.t_tile_width != int(tile_width) || frame.t_tile_length != int(tile_length) ||
++      frame.tile_offsets_count != tile_count || frame.tile_byte_counts_count != tile_count ||
++      frame.tile_offsets_pos != ftell(ifp) ||
++      frame.tile_offsets_pos <= 0 || frame.tile_byte_counts_pos <= 0 ||
++      frame.tile_offsets_pos > length - 4 * tile_count || frame.tile_byte_counts_pos > length - 4 * tile_count)
++    return false;
++
++  // One image can use the tile worker pool and its scratch budget at a time.
++  std::unique_lock<std::mutex> slot(dng_parallel_slot, std::try_to_lock);
++  if (!slot.owns_lock())
++    return false;
++
++  const int count = int(tile_count);
++  const unsigned channels = mosaic ? 1u : 3u;
++  std::vector<DngTile> tiles(count);
++  if (fseek(ifp, frame.tile_offsets_pos, SEEK_SET))
++    return false;
++  for (auto &tile : tiles)
++    tile.offset = get4();
++  if (fseek(ifp, frame.tile_byte_counts_pos, SEEK_SET))
++    return false;
++  for (int i = 0; i < count; ++i)
++  {
++    auto &tile = tiles[i];
++    tile.bytes = get4();
++    tile.left = (i % across) * tile_width;
++    tile.top = (i / across) * tile_length;
++    tile.columns = (std::min)(tile_width, unsigned(raw_width - tile.left));
++    tile.rows = (std::min)(tile_length, unsigned(raw_height - tile.top));
++    const auto memory = uint64_t(tile.columns) * tile.rows * channels * sizeof(ushort) + tile.bytes;
++    if (tile.bytes < 4 || INT64(tile.offset) + tile.bytes > length || memory > dng_batch_bytes)
++      return false;
++    tile.memory_bytes = size_t(memory);
++  }
++  const unsigned encoded_columns = (std::min)(tile_width, unsigned(raw_width));
++  const auto *linearization = curve;
++  auto *mosaic_pixels = raw_image;
++  auto *linear_pixels = image;
++  const size_t stride = raw_width;
++
++  const auto poll_cancel = [&]() {
++    checkCancel();
++    RUN_CALLBACK(LIBRAW_PROGRESS_LOAD_RAW, 0, 2);
++  };
++
++  for (int first = 0; first < count;)
++  {
++    // Keep the compressed and decoded scratch bounded. Commit only complete batches in serial order.
++    poll_cancel();
++    std::vector<DngTileBuffers> batch;
++    batch.reserve(dng_batch_tiles);
++    size_t batch_bytes = 0;
++    int last = first;
++    for (; last < count && batch.size() < dng_batch_tiles; ++last)
++    {
++      const auto &tile = tiles[last];
++      if (tile.memory_bytes > dng_batch_bytes - batch_bytes)
++        break;
++      poll_cancel();
++      batch.emplace_back();
++      auto &buffer = batch.back();
++      buffer.compressed.resize(tile.bytes);
++      buffer.samples.resize(size_t(tile.columns) * tile.rows * channels);
++      if (fseek(ifp, tile.offset, SEEK_SET) ||
++          fread(buffer.compressed.data(), 1, tile.bytes, ifp) != int(tile.bytes) ||
++          buffer.compressed[0] != 0xff || buffer.compressed[1] != 0xd8 ||
++          buffer.compressed[tile.bytes - 2] != 0xff || buffer.compressed[tile.bytes - 1] != 0xd9)
++        return false;
++      batch_bytes += tile.memory_bytes;
++    }
++    std::atomic<bool> failed{false}, cancelled{false};
++    const int batch_workers = (std::min)(workers, last - first);
++    #pragma omp parallel for num_threads(batch_workers) schedule(dynamic, 1)
++    for (int i = first; i < last; ++i)
++    {
++      if (failed.load(std::memory_order_relaxed) || cancelled.load(std::memory_order_relaxed))
++        continue;
++      try
++      {
++        const auto &tile = tiles[i];
++        auto &buffer = batch[i - first];
++        LibRaw_buffer_datastream stream(buffer.compressed.data(), buffer.compressed.size());
++        auto worker = std::make_unique<LibRaw>(LIBRAW_OPIONS_NO_DATAERR_CALLBACK);
++        set_dng_tile_input(*worker, stream, dng_version, load_flags);
++        jhead header{};
++        try
++        {
++          if (!worker->ljpeg_start(&header, 0) || header.algo != 0xc3 || header.sraw || !header.row)
++            throw LIBRAW_EXCEPTION_IO_CORRUPT;
++          const unsigned row_width = mosaic ? header.wide * header.clrs : header.wide;
++          // Match the stock column wrap, including on padded edge tiles.
++          if (row_width != encoded_columns || (linear && header.clrs != 3) ||
++              (mosaic && header.clrs > 1 && row_width * header.clrs == raw_width) ||
++              unsigned(header.high) < tile.rows || unsigned(header.high) > tile_length)
++            throw LIBRAW_EXCEPTION_IO_CORRUPT;
++
++          const size_t row_samples = size_t(tile.columns) * channels;
++          for (int y = 0; y < header.high; ++y)
++          {
++            if (failed.load(std::memory_order_relaxed) || cancelled.load(std::memory_order_relaxed))
++              break;
++            checkCancel();
++            if ((y & 127) == 0 && omp_get_thread_num() == 0)
++              poll_cancel();
++            const ushort *samples = worker->ljpeg_row(y, &header);
++            if (unsigned(y) < tile.rows)
++            {
++              auto *target = buffer.samples.data() + size_t(y) * row_samples;
++              for (size_t x = 0; x < row_samples; ++x)
++                target[x] = linearization[samples[x]];
++            }
++          }
++          if (dng_tile_has_errors(*worker))
++            throw LIBRAW_EXCEPTION_IO_CORRUPT;
++        }
++        catch (...)
++        {
++          worker->ljpeg_end(&header);
++          throw;
++        }
++        worker->ljpeg_end(&header);
++      }
++      catch (LibRaw_exceptions error)
++      {
++        if (error == LIBRAW_EXCEPTION_CANCELLED_BY_CALLBACK)
++          cancelled.store(true, std::memory_order_relaxed);
++        else
++          failed.store(true, std::memory_order_relaxed);
++      }
++      catch (...)
++      {
++        failed.store(true, std::memory_order_relaxed);
++      }
++    }
++    if (cancelled.load())
++      throw LIBRAW_EXCEPTION_CANCELLED_BY_CALLBACK;
++    poll_cancel();
++    if (failed.load())
++      return false;
++
++    for (int i = first; i < last; ++i)
++    {
++      const auto &tile = tiles[i];
++      const auto *samples = batch[i - first].samples.data();
++      for (unsigned y = 0; y < tile.rows; ++y)
++      {
++        const size_t start = size_t(tile.top + y) * stride + tile.left;
++        if (mosaic)
++        {
++          memcpy(mosaic_pixels + start, samples, size_t(tile.columns) * sizeof(*samples));
++          samples += tile.columns;
++        }
++        else
++        {
++          auto *target = linear_pixels + start;
++          for (unsigned x = 0; x < tile.columns; ++x)
++          {
++            target[x][0] = *samples++;
++            target[x][1] = *samples++;
++            target[x][2] = *samples++;
++          }
++        }
++      }
++    }
++    first = last;
++  }
++
++  fseek(ifp, frame.tile_offsets_pos + 4 * tile_count, SEEK_SET);
++  return true;
++}
++#endif
++
+ void LibRaw::lossless_dng_load_raw()
+ {
++#if defined(_MSC_VER) && defined(_OPENMP) && !defined(LIBRAW_NOTHREADS)
++  const INT64 position = ftell(ifp);
++  if (position >= 0)
++  {
++    try
++    {
++      if (try_parallel_lossless_dng())
++        return;
++    }
++    catch (const std::bad_alloc &)
++    {
++      // Retry with the original decoder's smaller scratch requirement.
++    }
++    if (ftell(ifp) != position && fseek(ifp, position, SEEK_SET))
++      throw LIBRAW_EXCEPTION_IO_EOF;
++  }
++#endif
+   unsigned trow = 0, tcol = 0, jwide, jrow, jcol, row, col, i, j;
+   INT64 save;
+   struct jhead jh;

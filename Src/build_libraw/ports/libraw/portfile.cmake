@@ -4,6 +4,8 @@ vcpkg_from_github(
     REF c0775147f3f6b8f5d92b62daec04f195c227740b
     SHA512 dc3a73b8d69ceaa88b71379afe9b0e76aebdecf4fd17ae64d27403aa039201697b82f6a667ba57b6e7f9b1011da8ecaf028e7d4c464f43faa6a9d430b7f0733e
     HEAD_REF master
+    PATCHES
+        parallel-dng-tiles.patch
 )
 
 vcpkg_from_github(

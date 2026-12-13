@@ -10,6 +10,8 @@ ports\libraw is an overlay of vcpkg's 0.22.3 port:
   - jasper (RED R3D only) and lcms (custom camera profiles) are off.
   - The "openmp" feature is on: dcraw_process runs on vcomp140.dll, which 03_native_dlls.ps1 copies to
     FlyPhotos\External. zlib is linked statically (deflate DNG).
+  - parallel-dng-tiles.patch extends the thread-safe LibRaw build to unpack independent lossless
+    JPEG DNG tiles in parallel. Unsupported layouts use LibRaw's serial decoder.
 
 Licence: LibRaw is dual LGPL-2.1 / CDDL-1.0; Fly uses it under CDDL-1.0 (static linking allowed). The
 source pointer and the bundled notices (DCB/FBDD, X3F, Adobe DNG SDK, zlib) are in ThirdPartyNotices.txt.
