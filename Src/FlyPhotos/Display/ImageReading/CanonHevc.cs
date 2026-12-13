@@ -171,7 +171,7 @@ internal static class CanonHevc
             var extents = new List<byte>();
             foreach (var (id, at, length) in tiles.Select((t, i) => (i + 1, sampleStart + (uint)t.Offset, t.Length))
                          .Append((gridId, sampleStart + (uint)sampleLength, gridData.Length)))
-                extents.AddRange([.. U16(id), .. U16(0), .. U16(1), .. U32(at), .. U32((uint)length)]);
+                extents.AddRange((byte[])[.. U16(id), .. U16(0), .. U16(1), .. U32(at), .. U32((uint)length)]);
             var iloc = Box("iloc", [.. full0, 0x44, 0x00, .. U16(gridId), .. extents]);
             return Box("meta", [.. full0, .. hdlr, .. pitm, .. iloc, .. iinf, .. iref, .. iprp]);
         }

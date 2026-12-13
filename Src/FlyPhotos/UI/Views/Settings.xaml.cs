@@ -342,7 +342,7 @@ internal sealed partial class Settings
     // Either colour toggle: stores both. The photo window re-decodes its HQ images with the new target.
     private async void ColorManagementSetting_Toggled(object sender, RoutedEventArgs e)
     {
-        if (sender == ButtonColorManagement) ExpandWhenOn(SettingsCardColorManagement, ButtonColorManagement.IsOn);
+        if (ReferenceEquals(sender, ButtonColorManagement)) ExpandWhenOn(SettingsCardColorManagement, ButtonColorManagement.IsOn);
         AppConfig.Settings.ColorManagement = ButtonColorManagement.IsOn;
         AppConfig.Settings.UseMonitorProfile = ButtonUseMonitorProfile.IsOn;
         await AppConfig.SaveAsync();
