@@ -12,6 +12,8 @@ ports\libraw is an overlay of vcpkg's 0.22.3 port:
     FlyPhotos\External. zlib is linked statically (deflate DNG).
   - parallel-dng-tiles.patch extends the thread-safe LibRaw build to unpack independent lossless
     JPEG DNG tiles in parallel. Unsupported layouts use LibRaw's serial decoder.
+  - cached-dng-strips.patch accelerates eligible 14-bit, predictor-1 CFA DNG strips with a
+    Huffman difference cache and falls back to LibRaw's original decoder on rejection.
 
 Licence: LibRaw is dual LGPL-2.1 / CDDL-1.0; Fly uses it under CDDL-1.0 (static linking allowed). The
 source pointer and the bundled notices (DCB/FBDD, X3F, Adobe DNG SDK, zlib) are in ThirdPartyNotices.txt.

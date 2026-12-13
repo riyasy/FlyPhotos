@@ -1,0 +1,348 @@
+--- /dev/null
++++ b/internal/dng_strip.h
+@@ -0,0 +1,167 @@
++// FlyPhotos bounded lossless JPEG reader for DNG strips.
++class DngStripBits
++{
++public:
++  DngStripBits(const uint8_t *begin, const uint8_t *end) : next(begin), end(end) {}
++
++  unsigned peek(unsigned count)
++  {
++    while (available < count && next < end)
++    {
++      if (end - next >= 4 && next[0] != 0xff && next[1] != 0xff &&
++          next[2] != 0xff && next[3] != 0xff)
++      {
++        bits = (bits << 32) | (uint32_t(next[0]) << 24) | (uint32_t(next[1]) << 16) |
++               (uint32_t(next[2]) << 8) | next[3];
++        next += 4;
++        available += 32;
++        continue;
++      }
++      const unsigned byte = *next++;
++      if (byte == 0xff)
++      {
++        if (next == end)
++          throw LIBRAW_EXCEPTION_IO_CORRUPT;
++        const unsigned marker = *next++;
++        if (marker == 0xd9)
++        {
++          next = end;
++          break;
++        }
++        if (marker != 0)
++          throw LIBRAW_EXCEPTION_IO_CORRUPT;
++      }
++      bits = (bits << 8) | byte;
++      available += 8;
++    }
++    const uint64_t prefix = available >= count ? bits >> (available - count) : bits << (count - available);
++    return unsigned(prefix) & ((1u << count) - 1);
++  }
++
++  void consume(unsigned count)
++  {
++    if (count > available)
++      throw LIBRAW_EXCEPTION_IO_CORRUPT;
++    available -= count;
++  }
++
++private:
++  const uint8_t *next, *end;
++  uint64_t bits = 0;
++  unsigned available = 0;
++};
++
++class DngStripDiff
++{
++public:
++  explicit DngStripDiff(const uint16_t *table) : codes(table + 1), code_bits(table[0])
++  {
++    if (!code_bits || code_bits > 16)
++      throw LIBRAW_EXCEPTION_IO_CORRUPT;
++    for (unsigned prefix = 0; prefix < cache.size(); ++prefix)
++    {
++      const unsigned entry = codes[code_bits <= cache_bits ? prefix >> (cache_bits - code_bits)
++                                                         : prefix << (code_bits - cache_bits)];
++      const unsigned code = entry >> 8, width = entry & 255;
++      if (code && width < 16 && code + width <= cache_bits)
++      {
++        const unsigned value = (prefix >> (cache_bits - code - width)) & ((1u << width) - 1);
++        cache[prefix] = ((code + width) << 16) | uint16_t(extend(value, width));
++      }
++    }
++  }
++
++  int read(DngStripBits &bits) const
++  {
++    const unsigned hit = cache[bits.peek(cache_bits)];
++    if (hit)
++    {
++      bits.consume(hit >> 16);
++      return int16_t(hit & 0xffff);
++    }
++    const unsigned entry = codes[bits.peek(code_bits)];
++    const unsigned code = entry >> 8, width = entry & 255;
++    if (!code || width > 14)
++      throw LIBRAW_EXCEPTION_IO_CORRUPT;
++    bits.consume(code);
++    const unsigned value = bits.peek(width);
++    bits.consume(width);
++    return extend(value, width);
++  }
++
++private:
++  static int extend(unsigned value, unsigned width)
++  {
++    return width && value < (1u << (width - 1)) ? int(value) - int((1u << width) - 1) : int(value);
++  }
++
++  static constexpr unsigned cache_bits = 13;
++  const uint16_t *codes;
++  unsigned code_bits;
++  std::array<unsigned, 1u << cache_bits> cache{};
++};
++
++bool dng_strip_header(const uint8_t *data, size_t length, unsigned columns,
++                      unsigned rows, const uint8_t *&scan, const uint8_t *&table)
++{
++  if (data[0] != 0xff || data[1] != 0xd8 ||
++      data[length - 2] != 0xff || data[length - 1] != 0xd9)
++    return false;
++
++  bool frame = false;
++  size_t pos = 2;
++  while (length - pos >= 4 && data[pos] == 0xff)
++  {
++    const unsigned marker = data[pos + 1];
++    const unsigned size = (data[pos + 2] << 8) | data[pos + 3];
++    pos += 2;
++    if (size < 2 || size > length - pos)
++      return false;
++    const auto *segment = data + pos + 2;
++    const unsigned bytes = size - 2;
++    pos += size;
++
++    if (marker == 0xc3)
++    {
++      const uint8_t components[] = {2, 0, 0x11, 0, 1, 0x11, 0};
++      if (frame || bytes != 12 || segment[0] != 14 ||
++          unsigned((segment[1] << 8) | segment[2]) != rows ||
++          2u * ((segment[3] << 8) | segment[4]) != columns ||
++          memcmp(segment + 5, components, sizeof components) != 0)
++        return false;
++      frame = true;
++    }
++    else if (marker == 0xc4)
++    {
++      if (table || bytes < 18 || segment[0] != 0)
++        return false;
++      unsigned symbols = 0;
++      int remaining = 1;
++      for (int i = 1; i <= 16; ++i)
++      {
++        remaining = 2 * remaining - segment[i];
++        if (remaining < 0)
++          return false;
++        symbols += segment[i];
++      }
++      if (symbols != bytes - 17 || symbols > 256)
++        return false;
++      for (unsigned i = 17; i < bytes; ++i)
++        if (segment[i] > 14)
++          return false;
++      table = segment + 1;
++    }
++    else if (marker == 0xda)
++    {
++      const uint8_t predictor_one[] = {2, 0, 0, 1, 0, 1, 0, 0};
++      if (!frame || !table || bytes != sizeof predictor_one ||
++          memcmp(segment, predictor_one, sizeof predictor_one) != 0)
++        return false;
++      scan = data + pos;
++      return true;
++    }
++    else if ((marker < 0xe0 || marker > 0xef) && marker != 0xfe)
++      return false;
++  }
++  return false;
++}
+--- a/libraw/libraw_internal.h
++++ b/libraw/libraw_internal.h
+@@ -236,6 +236,7 @@
+   unsigned tile_offsets_count, tile_byte_counts_count;
+   int planar_configuration;
+   int rows_per_strip;
++  INT64 single_strip_offset, single_strip_bytes;
+   INT64 *strip_offsets;
+   int strip_offsets_count;
+   INT64 *strip_byte_counts;
+--- a/internal/libraw_internal_funcs.h
++++ b/internal/libraw_internal_funcs.h
+@@ -170,6 +170,7 @@
+ 	void        adobe_copy_pixel (unsigned int row, unsigned int col, ushort **rp);
+ 	void        lossless_dng_load_raw();
+ 	bool        try_parallel_lossless_dng();
++	bool        try_cached_dng_strip(INT64 position);
+ 	void        deflate_dng_load_raw();
+ 	void        packed_dng_load_raw();
+     void        packed_tiled_dng_load_raw();
+--- a/src/metadata/tiff.cpp
++++ b/src/metadata/tiff.cpp
+@@ -105,6 +105,8 @@
+       case 0x0201: /* 513, JpegIFOffset */
+       case 0xf007: // 61447
+         tiff_ifd[ifd].offset = get4() + base;
++        tiff_ifd[ifd].single_strip_offset =
++            tag == 273 && len == 1 && type == LIBRAW_EXIFTAG_TYPE_LONG ? tiff_ifd[ifd].offset : 0;
+         if (!tiff_ifd[ifd].bps && tiff_ifd[ifd].offset > 0)
+         {
+           fseek(ifp, tiff_ifd[ifd].offset, SEEK_SET);
+@@ -641,6 +643,12 @@
+       tiff_ifd[ifd].extrasamples = (getint(type) & 0xff) + 1024;
+       break;
+     case 0x0117: /* 279, StripByteCounts */
++      tiff_ifd[ifd].single_strip_bytes = 0;
++      if (len == 1 && type == LIBRAW_EXIFTAG_TYPE_LONG)
++      {
++        tiff_ifd[ifd].bytes = tiff_ifd[ifd].single_strip_bytes = get4();
++        break;
++      }
+       if (len > 1 && len < 16384)
+       {
+         INT64 sav = ftell(ifp);
+--- a/src/decoders/dng.cpp
++++ b/src/decoders/dng.cpp
+@@ -18,6 +18,8 @@
+
+ #if defined(_MSC_VER) && defined(_OPENMP) && !defined(LIBRAW_NOTHREADS)
+ #include <algorithm>
++#include <array>
++#include <cstring>
+ #include <atomic>
+ #include <cstdint>
+ #include <memory>
+@@ -34,7 +36,9 @@
+ {
+ constexpr size_t dng_batch_bytes = 64 * 1024 * 1024;
+ constexpr unsigned dng_batch_tiles = 16;
+-std::mutex dng_parallel_slot;
++std::mutex dng_decode_slot;
++
++#include "../../internal/dng_strip.h"
+
+ struct DngTile
+ {
+@@ -139,7 +143,7 @@
+     return false;
+
+   // One image can use the tile worker pool and its scratch budget at a time.
+-  std::unique_lock<std::mutex> slot(dng_parallel_slot, std::try_to_lock);
++  std::unique_lock<std::mutex> slot(dng_decode_slot, std::try_to_lock);
+   if (!slot.owns_lock())
+     return false;
+
+@@ -301,6 +305,87 @@
+   fseek(ifp, frame.tile_offsets_pos + 4 * tile_count, SEEK_SET);
+   return true;
+ }
++bool LibRaw::try_cached_dng_strip(INT64 position)
++{
++  if (dng_version < 0x1010000 || tile_width != INT_MAX || tile_length != INT_MAX ||
++      !raw_image || image || !filters || tiff_samples != 1 || tiff_bps != 14 ||
++      shot_select || !raw_width || !raw_height || !position)
++    return false;
++  const auto selected = libraw_internal_data.unpacker_data.dng_frames[0];
++  const unsigned index = (selected >> 8) & 0xff;
++  if ((selected & 0xff) || index >= LIBRAW_IFD_MAXCOUNT || index >= tiff_nifds)
++    return false;
++  const auto &frame = tiff_ifd[index];
++  const auto pixels = size_t(raw_width) * raw_height;
++  const auto bytes = frame.single_strip_bytes;
++  constexpr size_t strip_scratch_bytes = 128 * 1024 * 1024;
++  if (frame.comp != 7 || frame.phint != 32803 || frame.extrasamples ||
++      (frame.planar_configuration != 0 && frame.planar_configuration != 1) ||
++      (frame.sample_format != 0 && frame.sample_format != 1) ||
++      frame.rows_per_strip != raw_height || frame.t_width != raw_width ||
++      frame.t_height != raw_height || frame.single_strip_offset != position ||
++      bytes < 4 || bytes > 64 * 1024 * 1024 || bytes > ifp->size() - position ||
++      pixels > (strip_scratch_bytes - size_t(bytes)) / sizeof(ushort))
++    return false;
++
++  std::unique_lock<std::mutex> slot(dng_decode_slot, std::try_to_lock);
++  if (!slot.owns_lock())
++    return false;
++  std::unique_ptr<uchar[]> compressed(new uchar[size_t(bytes)]);
++  for (size_t offset = 0; offset < size_t(bytes);)
++  {
++    checkCancel();
++    RUN_CALLBACK(LIBRAW_PROGRESS_LOAD_RAW, 0, 2);
++    const size_t chunk = (std::min)(size_t(1024 * 1024), size_t(bytes) - offset);
++    if (fread(compressed.get() + offset, 1, chunk, ifp) != int(chunk))
++      return false;
++    offset += chunk;
++  }
++
++  const uint8_t *scan = nullptr, *table = nullptr;
++  if (!dng_strip_header(compressed.get(), size_t(bytes), raw_width, raw_height, scan, table))
++    return false;
++  const auto release_table = [this](ushort *value) { free(value); };
++  const std::unique_ptr<ushort, decltype(release_table)> huffman(make_decoder(table), release_table);
++  if (!huffman)
++    return false;
++  const DngStripDiff diff(huffman.get());
++  DngStripBits bits(scan, compressed.get() + bytes);
++  std::unique_ptr<ushort[]> samples(new ushort[pixels]);
++
++  // Keep the original RAW plane intact until the complete strip has decoded.
++  int first_even = 8192, first_odd = 8192;
++  for (unsigned y = 0; y < raw_height; ++y)
++  {
++    checkCancel();
++    if ((y & 63) == 0)
++    {
++      RUN_CALLBACK(LIBRAW_PROGRESS_LOAD_RAW, 0, 2);
++    }
++    auto *target = samples.get() + size_t(y) * raw_width;
++    first_even += diff.read(bits);
++    first_odd += diff.read(bits);
++    int even = first_even, odd = first_odd;
++    for (unsigned x = 0; x < raw_width; x += 2)
++    {
++      if (unsigned(even) >= 16384 || unsigned(odd) >= 16384)
++        return false;
++      target[x] = curve[even];
++      target[x + 1] = curve[odd];
++      if (x + 2 < raw_width)
++      {
++        even += diff.read(bits);
++        odd += diff.read(bits);
++      }
++    }
++  }
++  checkCancel();
++  RUN_CALLBACK(LIBRAW_PROGRESS_LOAD_RAW, 0, 2);
++  if (fseek(ifp, position + 4, SEEK_SET))
++    return false;
++  memcpy(raw_image, samples.get(), pixels * sizeof(ushort));
++  return true;
++}
+ #endif
+
+ void LibRaw::lossless_dng_load_raw()
+@@ -311,8 +396,13 @@
+   {
+     try
+     {
+-      if (try_parallel_lossless_dng())
++      if (try_parallel_lossless_dng() || try_cached_dng_strip(position))
+         return;
++    }
++    catch (LibRaw_exceptions error)
++    {
++      if (error != LIBRAW_EXCEPTION_IO_CORRUPT && error != LIBRAW_EXCEPTION_ALLOC)
++        throw;
+     }
+     catch (const std::bad_alloc &)
+     {

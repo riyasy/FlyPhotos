@@ -6,6 +6,7 @@ vcpkg_from_github(
     HEAD_REF master
     PATCHES
         parallel-dng-tiles.patch
+        cached-dng-strips.patch
 )
 
 vcpkg_from_github(
