@@ -31,11 +31,14 @@ internal sealed class DisplaySlots
     public HqDisplayItem? Hq => _hq;
     /// <summary>The fast, smaller image shown until the HQ is ready, or null. Lease it to use it, as <see cref="Hq"/>.</summary>
     public PreviewDisplayItem? Preview => _preview;
-    /// <summary>Leases a drawable preview for the strip. The caller releases it after drawing; null shows a placeholder.</summary>
+    /// <summary>
+    /// Leases the preview for the strip, an error indicator included; null (nothing loaded yet) shows the loading tile.
+    /// The caller releases it after drawing.
+    /// </summary>
     public PreviewDisplayItem? AcquireThumbnailPreview()
     {
         var preview = _preview;
-        if (preview == null || preview.IsErrorOrUndefined() || !preview.TryAcquire()) return null;
+        if (preview == null || preview.Origin == Origin.Undefined || !preview.TryAcquire()) return null;
         if (preview.Bitmap != null) return preview;
         preview.Release();
         return null;

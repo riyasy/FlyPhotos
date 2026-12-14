@@ -127,6 +127,18 @@ public sealed class DisplaySlotsTests
     }
 
     [TestMethod]
+    public void The_strip_draws_an_error_preview_but_not_a_placeholder()
+    {
+        var slots = new DisplaySlots();
+        var error = Preview(Origin.ErrorScreen);
+        slots.TryAttachPreview(error);
+        Assert.AreSame(error, slots.AcquireThumbnailPreview(), "a failed preview shows its indicator, not a loading tile");
+
+        slots.TryAttachPreview(Preview(Origin.Undefined));
+        Assert.IsNull(slots.AcquireThumbnailPreview());
+    }
+
+    [TestMethod]
     public void Error_and_placeholder_items_are_shared_and_never_freed()
     {
         var bitmap = TestGpu.Bitmap();
