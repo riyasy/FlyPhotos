@@ -426,7 +426,7 @@ FlyPhotos를 선택한 다음 항상을 선택합니다.</value>
     <value>파일 삭제 전 확인</value>
   </data>
   <data name="SettingsCardCredits.Description" xml:space="preserve">
-    <value>FlyPhotos는 Resvg, Magick.NET, MagicScaler, Rawler, NLog, WinUIEx에 감사합니다.</value>
+    <value>FlyPhotos는 libde265, libheif, libpng, LibRaw, Magick.NET, MagicScaler, MetadataExtractor, NLog, Rawler, Rayon, resvg, SQLite, SQLitePCLRaw, Windows Community Toolkit, WinUIEx, libc, zlib 프로젝트의 개발자와 기여자에게 감사드립니다.</value>
   </data>
   <data name="SettingsCardCredits.Header" xml:space="preserve">
     <value>크레딧</value>

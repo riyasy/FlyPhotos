@@ -427,7 +427,7 @@
     <value>刪除前確認</value>
   </data>
   <data name="SettingsCardCredits.Description" xml:space="preserve">
-    <value>FlyPhotos 感謝 Resvg、Magick.NET、MagicScaler、Rawler、NLog 和 WinUIEx。</value>
+    <value>FlyPhotos 感謝libde265、libheif、libpng、LibRaw、Magick.NET、MagicScaler、MetadataExtractor、NLog、Rawler、Rayon、resvg、SQLite、SQLitePCLRaw、Windows Community Toolkit、WinUIEx、libc和 zlib 的開發者與貢獻者。</value>
   </data>
   <data name="SettingsCardCredits.Header" xml:space="preserve">
     <value>致謝</value>

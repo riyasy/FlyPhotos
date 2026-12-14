@@ -427,7 +427,7 @@ Settings &gt; Apps &gt; Default apps.</value>
     <value>Confirm before deleting files</value>
   </data>
   <data name="SettingsCardCredits.Description" xml:space="preserve">
-    <value>FlyPhotos thanks Resvg, Magick.NET, MagicScaler, Rawler, NLog, and WinUIEx.</value>
+    <value>FlyPhotos thanks the developers and contributors of libde265, libheif, libpng, LibRaw, Magick.NET, MagicScaler, MetadataExtractor, NLog, Rawler, Rayon, resvg, SQLite, SQLitePCLRaw, the Windows Community Toolkit, WinUIEx, libc, and zlib.</value>
   </data>
   <data name="SettingsCardCredits.Header" xml:space="preserve">
     <value>Credits</value>

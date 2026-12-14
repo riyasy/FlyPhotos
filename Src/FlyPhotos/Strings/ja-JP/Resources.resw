@@ -426,7 +426,7 @@ FlyPhotosを選択し、「常に」をクリックします。</value>
     <value>ファイルを削除する前に確認する</value>
   </data>
   <data name="SettingsCardCredits.Description" xml:space="preserve">
-    <value>FlyPhotosは、Resvg、Magick.NET、MagicScaler、Rawler、NLog、およびWinUIExに感謝します。</value>
+    <value>FlyPhotosは、libde265、libheif、libpng、LibRaw、Magick.NET、MagicScaler、MetadataExtractor、NLog、Rawler、Rayon、resvg、SQLite、SQLitePCLRaw、Windows Community Toolkit、WinUIEx、libc、およびzlibの開発者と貢献者に感謝します。</value>
   </data>
   <data name="SettingsCardCredits.Header" xml:space="preserve">
     <value>クレジット</value>

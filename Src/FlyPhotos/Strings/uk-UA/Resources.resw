@@ -427,7 +427,7 @@
     <value>Підтверджувати перед видаленням файлів</value>
   </data>
   <data name="SettingsCardCredits.Description" xml:space="preserve">
-    <value>FlyPhotos дякує Resvg, Magick.NET, MagicScaler, Rawler, NLog та WinUIEx.</value>
+    <value>FlyPhotos дякує розробникам та учасникам проєктів libde265, libheif, libpng, LibRaw, Magick.NET, MagicScaler, MetadataExtractor, NLog, Rawler, Rayon, resvg, SQLite, SQLitePCLRaw, Windows Community Toolkit, WinUIEx, libc та zlib.</value>
   </data>
   <data name="SettingsCardCredits.Header" xml:space="preserve">
     <value>Подяки</value>
