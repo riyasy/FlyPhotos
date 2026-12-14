@@ -30,6 +30,9 @@ internal sealed class ThumbnailTiles : IDisposable
     /// <summary>The tiles, laid out relative to the origin photo; the caller moves this visual.</summary>
     public ContainerVisual Visual { get; }
 
+    /// <summary>A tile has drawn a preview, or its error indicator, since the last <see cref="Release"/>.</summary>
+    public bool HasDrawn { get; private set; }
+
     // Lets the photo show through the strip.
     private const float RowOpacity = 0.8f;
     // The loading graphic's corner radius, as a fraction of the tile's side.
@@ -118,6 +121,7 @@ internal sealed class ThumbnailTiles : IDisposable
             {
                 bool canDraw = preview != null && ReferenceEquals(preview.Bitmap.Device, _device);
                 if (canDraw) Draw(tile!.Surface, preview!, tileSize);
+                HasDrawn |= canDraw;
                 tile!.Brush.Surface = canDraw ? tile.Surface : _placeholder;
                 tile.Preview = preview ?? candidate;
             }
@@ -152,6 +156,7 @@ internal sealed class ThumbnailTiles : IDisposable
         foreach (var tile in _spare) tile.Dispose();
         _tiles.Clear();
         _spare.Clear();
+        HasDrawn = false;
         _placeholder?.Dispose();
         _placeholder = null;
         _brush?.Dispose();

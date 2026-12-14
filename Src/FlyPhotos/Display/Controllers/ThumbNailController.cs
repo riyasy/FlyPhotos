@@ -246,8 +246,10 @@ internal sealed class ThumbNailController : IThumbnailController
         float centreLeft = ((float)_host.ActualWidth - TileSize) / 2;
         _tiles.Update(device, nav, _getPhoto, _origin, _boxSize, centreLeft,
             StripLayout.Reach(_visibleRadius, animate), resetLayout, _pixelScale);
-        _selection.Visibility = Visibility.Visible;
-        _tiles.Visual.IsVisible = true;
+        // An opened photo often arrives as HQ only; a row of loading tiles until its preview loads is just noise.
+        bool show = _tiles.HasDrawn;
+        _selection.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _tiles.Visual.IsVisible = show;
 
         if (!animate)
         {
@@ -371,7 +373,7 @@ internal sealed class ThumbNailController : IThumbnailController
         var pointer = e.GetCurrentPoint(_host);
         if (pointer.Properties.PointerUpdateKind is not Microsoft.UI.Input.PointerUpdateKind.LeftButtonPressed) return;
         var nav = _getNav?.Invoke();
-        if (nav == null || nav.Position < 0 || _origin < 0 || !ReferenceEquals(_keys, nav.Keys)) return;
+        if (nav == null || nav.Position < 0 || _origin < 0 || !_tiles.HasDrawn || !ReferenceEquals(_keys, nav.Keys)) return;
 
         SampleMotion();
         int position = StripLayout.HitPosition(pointer.Position.X, _host.ActualWidth, _spring.Position, _boxSize, _origin);
