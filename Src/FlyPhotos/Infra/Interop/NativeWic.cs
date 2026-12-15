@@ -22,7 +22,9 @@ internal static unsafe partial class NativeWic
     /// <summary>Larger profiles are treated as malformed.</summary>
     public const int MaxProfileSize = 4 << 20;
     private static readonly Guid IID_IStream = new("0000000c-0000-0000-C000-000000000046");
+    private static readonly Guid PixelFormat24bppBGR = new("6fddc324-4e03-4bfe-b185-3d77768dc90c");
     private static readonly Guid PixelFormat32bppBGRA = new("6fddc324-4e03-4bfe-b185-3d77768dc90f");
+    private static readonly Guid PixelFormat32bppPBGRA = new("6fddc324-4e03-4bfe-b185-3d77768dc910");
 
     /// <summary>The WIC factory, made once: it is free-threaded and lives as long as the process.</summary>
     private static readonly nint Factory = CreateFactory();
@@ -30,12 +32,120 @@ internal static unsafe partial class NativeWic
     /// <summary>The ICC profile of page <paramref name="index"/>, or null and whether its EXIF says Adobe RGB (a camera's
     /// mode: ColorSpace uncalibrated, Interop R03). WIC, so every container WIC reads works. Moves the stream.</summary>
     public static (byte[]? Icc, bool AdobeRgb) FromImage(IRandomAccessStream stream, uint index = 0) =>
-        OnFrame(stream, index, &Profile);
+        OnFrame(stream, index, Profile);
 
     /// <summary>Page <paramref name="index"/> as BGRA8 with straight alpha in memory of our own, EXIF-oriented, with no
     /// colour management, for a conversion that premultiplies (<c>Layout.StraightBgra</c>): no SoftwareBitmap, so the
     /// pixels exist once. Null for CMYK or no codec. Moves the stream.</summary>
-    public static NativeImage? Decode(IRandomAccessStream stream, uint index = 0) => OnFrame(stream, index, &Pixels);
+    public static NativeImage? Decode(IRandomAccessStream stream, uint index = 0) => OnFrame(stream, index, Pixels);
+
+    internal delegate void CopyRows(int y, int count, Span<byte> pixels);
+
+    public static bool HasIdentityOrientation(IRandomAccessStream stream) =>
+        OnFrame(stream, 0, frame => Orientation(frame) == 0);
+
+    public static bool SupportsTiffBands(IRandomAccessStream stream, int maxRowsPerStrip = 1024) => OnFrame(stream, 0, frame =>
+    {
+        Guid format;
+        Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, Guid*, int>)VTable(frame)[4])(frame, &format));
+        if (format != PixelFormat24bppBGR && format != PixelFormat32bppBGRA && format != PixelFormat32bppPBGRA)
+            return false;
+        if (Orientation(frame) != 0) return false;
+
+        uint width, height;
+        Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, uint*, uint*, int>)VTable(frame)[3])(frame, &width, &height));
+        return HasIndependentTiffBands(frame, height, maxRowsPerStrip);
+    });
+
+    // Parallel band reads only help when WIC can seek to strips/tiles independently: uncompressed, tiled, or small strips.
+    private static bool HasIndependentTiffBands(nint frame, uint height, int maxRowsPerStrip)
+    {
+        nint reader = QueryReader(frame);
+        if (reader == 0) return false;
+        try
+        {
+            if (ReadUInt(reader, "/ifd/{ushort=259}") == 1) return true; // Compression: uncompressed
+            if (ReadUInt(reader, "/ifd/{ushort=322}") > 0) return true;  // TileWidth: tiled TIFF
+            int rowsPerStrip = ReadUInt(reader, "/ifd/{ushort=278}");    // RowsPerStrip
+            return rowsPerStrip > 0 && rowsPerStrip <= maxRowsPerStrip && (uint)rowsPerStrip < height;
+        }
+        finally
+        {
+            Release(reader);
+        }
+    }
+
+    /// <summary>Reads an unrotated RGB or grayscale JPEG through one WIC source. Callers must request
+    /// consecutive rows to keep WIC from restarting the JPEG decode.</summary>
+    public static bool WithJpegRows(IRandomAccessStream stream, int width, Action<CopyRows> read) =>
+        OnFrame(stream, 0, frame =>
+        {
+            Guid format;
+            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, Guid*, int>)VTable(frame)[4])(frame, &format));
+            if (IsCmyk(format) || Orientation(frame) != 0) return false;
+
+            var converter = CreateBgraConverter(frame);
+            try
+            {
+                read((y, count, pixels) => CopyBgraRows(converter, width, y, count, pixels));
+                return true;
+            }
+            finally
+            {
+                Release(converter);
+            }
+        });
+
+    public static void DecodeJpegBand(ReadOnlySpan<byte> jpeg, int width, int y, int count, Span<byte> pixels)
+    {
+        fixed (byte* data = jpeg)
+        {
+            nint stream = CreateMemoryStream(data, (uint)jpeg.Length);
+            nint decoder = 0;
+            try
+            {
+                decoder = DecoderFromStream(stream);
+                if (decoder == 0) throw new System.IO.InvalidDataException("WIC could not open the JPEG band.");
+                DecodeBgraBand(decoder, width, y, count, pixels);
+            }
+            finally
+            {
+                Release(decoder);
+                Release(stream);
+            }
+        }
+    }
+
+    public static void DecodeTiffBand(string path, int width, int y, int count, Span<byte> pixels)
+    {
+        var decoder = DecoderFromFile(path);
+        try { DecodeBgraBand(decoder, width, y, count, pixels, premultiplied: true); }
+        finally { Release(decoder); }
+    }
+
+    private static void DecodeBgraBand(nint decoder, int width, int y, int count, Span<byte> pixels,
+        bool premultiplied = false)
+    {
+        nint frame = GetFrame(decoder, 0), converter = 0;
+        try
+        {
+            converter = CreateBgraConverter(frame, premultiplied);
+            CopyBgraRows(converter, width, y, count, pixels);
+        }
+        finally
+        {
+            Release(converter);
+            Release(frame);
+        }
+    }
+
+    private static void CopyBgraRows(nint source, int width, int y, int count, Span<byte> pixels)
+    {
+        int* bounds = stackalloc int[4] { 0, y, width, count };
+        fixed (byte* p = pixels)
+            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, int*, uint, uint, byte*, int>)VTable(source)[7])(
+                source, bounds, (uint)width * 4, (uint)pixels.Length, p));
+    }
 
     /// <summary>Whether the RAW at <paramref name="path"/> was shot in the camera's Adobe RGB mode, which its embedded
     /// preview is then encoded in. False when no codec reads it.</summary>
@@ -48,7 +158,7 @@ internal static unsafe partial class NativeWic
             fixed (char* name = path)
                 if (((delegate* unmanaged[Stdcall]<nint, char*, Guid*, uint, int, nint*, int>)VTable(Factory)[3])(
                         Factory, name, null, GenericRead, 0, &decoder) < 0) return false;
-            return OnFrame(decoder, 0, &RawFrameSaysAdobeRgb);
+            return OnFrame(decoder, 0, RawFrameSaysAdobeRgb);
         }
         finally
         {
@@ -57,7 +167,7 @@ internal static unsafe partial class NativeWic
     }
 
     // Opens page index of the stream for read; default when no codec takes it.
-    private static T? OnFrame<T>(IRandomAccessStream stream, uint index, delegate*<nint, T> read)
+    private static T? OnFrame<T>(IRandomAccessStream stream, uint index, Func<nint, T> read)
     {
         nint ras = MarshalInterface<IRandomAccessStream>.FromManaged(stream);
         nint istream = 0, decoder = 0;
@@ -84,19 +194,33 @@ internal static unsafe partial class NativeWic
             Factory, stream, null, 0, &decoder) < 0 ? 0 : decoder;
     }
 
-    private static T OnFrame<T>(nint decoder, uint index, delegate*<nint, T> read)
+    private static nint DecoderFromFile(string path)
     {
-        nint frame = 0;
+        nint decoder;
+        fixed (char* name = path)
+            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, char*, Guid*, uint, int, nint*, int>)VTable(Factory)[3])(
+                Factory, name, null, GenericRead, 0, &decoder));
+        return decoder;
+    }
+
+    private static T OnFrame<T>(nint decoder, uint index, Func<nint, T> read)
+    {
+        nint frame = GetFrame(decoder, index);
         try
         {
-            // IWICBitmapDecoder::GetFrame (slot 13).
-            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)VTable(decoder)[13])(decoder, index, &frame));
             return read(frame);
         }
         finally
         {
             Release(frame);
         }
+    }
+
+    private static nint GetFrame(nint decoder, uint index)
+    {
+        nint frame;
+        Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)VTable(decoder)[13])(decoder, index, &frame));
+        return frame;
     }
 
     private static (byte[]? Icc, bool AdobeRgb) Profile(nint frame) =>
@@ -114,11 +238,7 @@ internal static unsafe partial class NativeWic
         byte* pixels = null;
         try
         {
-            // IWICImagingFactory::CreateFormatConverter (slot 10): no dither, palette or alpha threshold.
-            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint*, int>)VTable(Factory)[10])(Factory, &converter));
-            var bgra = PixelFormat32bppBGRA;
-            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, Guid*, int, nint, double, int, int>)VTable(converter)[8])(
-                converter, frame, &bgra, 0, 0, 0.0, 0));
+            converter = CreateBgraConverter(frame);
             nint source = converter;
             if (Orientation(frame) is var options and not 0)
             {
@@ -145,6 +265,20 @@ internal static unsafe partial class NativeWic
             Release(converter);
             Release(rotator);
         }
+    }
+
+    private static nint CreateBgraConverter(nint frame, bool premultiplied = false)
+    {
+        nint converter;
+        // IWICImagingFactory::CreateFormatConverter (slot 10): no dither, palette or alpha threshold.
+        Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint*, int>)VTable(Factory)[10])(Factory, &converter));
+        var bgra = premultiplied ? PixelFormat32bppPBGRA : PixelFormat32bppBGRA;
+        int hr = ((delegate* unmanaged[Stdcall]<nint, nint, Guid*, int, nint, double, int, int>)VTable(converter)[8])(
+            converter, frame, &bgra, 0, 0, 0.0, 0);
+        if (hr >= 0) return converter;
+        Release(converter);
+        Marshal.ThrowExceptionForHR(hr);
+        return 0;
     }
 
     // GUID_WICPixelFormat32bppCMYK, 64bppCMYK, 40bppCMYKAlpha and 80bppCMYKAlpha differ from BGRA in the last byte only.
@@ -268,13 +402,12 @@ internal static unsafe partial class NativeWic
         {
             var jpeg = Blob(reader, "/ifd/{ushort=46}", &v);
             if (jpeg.IsEmpty) return false;
-            // IWICImagingFactory::CreateStream (slot 14) and IWICStream::InitializeFromMemory (slot 16): reads the blob in place.
-            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint*, int>)VTable(Factory)[14])(Factory, &stream));
             fixed (byte* data = jpeg)
-                Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, byte*, uint, int>)VTable(stream)[16])(
-                    stream, data, (uint)jpeg.Length));
-            decoder = DecoderFromStream(stream);
-            return decoder != 0 && OnFrame(decoder, 0, &ExifSaysAdobeRgb);
+            {
+                stream = CreateMemoryStream(data, (uint)jpeg.Length);
+                decoder = DecoderFromStream(stream);
+                return decoder != 0 && OnFrame(decoder, 0, ExifSaysAdobeRgb);
+            }
         }
         finally
         {
@@ -282,6 +415,19 @@ internal static unsafe partial class NativeWic
             Release(stream);
             PropVariantClear(&v);
         }
+    }
+
+    // IWICImagingFactory::CreateStream (slot 14) and IWICStream::InitializeFromMemory (slot 16).
+    // The caller keeps the input buffer alive until all reads have finished.
+    private static nint CreateMemoryStream(byte* data, uint length)
+    {
+        nint stream;
+        Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint*, int>)VTable(Factory)[14])(Factory, &stream));
+        int hr = ((delegate* unmanaged[Stdcall]<nint, byte*, uint, int>)VTable(stream)[16])(stream, data, length);
+        if (hr >= 0) return stream;
+        Release(stream);
+        Marshal.ThrowExceptionForHR(hr);
+        return 0;
     }
 
     // Nikon: "Nikon\0", a version, a TIFF header its offsets count from (tag 0x1E, 2 Adobe RGB). Pentax: "AOC\0" or

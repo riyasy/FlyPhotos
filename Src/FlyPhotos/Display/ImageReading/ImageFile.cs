@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
 using Windows.Storage.Streams;
 using FlyPhotos.Infra.Interop;
 using FlyPhotos.Services;
@@ -42,8 +43,11 @@ internal sealed class ImageFile : IDisposable
     /// </summary>
     private IRandomAccessStream? _stream;
 
-    /// <summary>Owns <see cref="_stream"/> when it reads <see cref="_bytes"/>; disposing it disposes the stream.</summary>
+    /// <summary>Owns <see cref="_stream"/> when backed by <see cref="_bytes"/> or a network partial-read handle.</summary>
     private ClosableStream.Opened? _overBytes;
+
+    /// <summary>Open handle backing a network partial-read stream; reused if promoted to a full read, closed with <see cref="_overBytes"/>.</summary>
+    private SafeFileHandle? _partialHandle;
 
     /// <summary>
     /// <see cref="_stream"/> serves a full read. Matters for a local file, whose partial-read stream is promoted on
@@ -112,8 +116,14 @@ internal sealed class ImageFile : IDisposable
         if (_bytes != null) return _bytes;
         if (IsNetwork)
         {
-            // A stream open here reads the share in place (a full-read one would have set _bytes): close it, so
-            // the handle isn't held while the reader decodes. A later full read wraps these bytes.
+            // A stream open here reads the share in place (a full-read one would have set _bytes): read from
+            // the same handle and close it, so the handle isn't held while the reader decodes.
+            if (_partialHandle is { } handle)
+            {
+                try { _bytes = await ReadAllBytesAsync(handle); }
+                finally { CloseStreamOnly(); }
+                return _bytes;
+            }
             CloseStreamOnly();
             return _bytes = await File.ReadAllBytesAsync(Path);
         }
@@ -174,10 +184,10 @@ internal sealed class ImageFile : IDisposable
     public void Dispose() => CloseStream();
 
     /// <summary>
-    /// Whether the file is on a network share (UNC path or mapped drive). Cached for readability, not speed
-    /// (the check costs ~1.5 µs). Private: readers ask for "the bytes, if cheaper", never "is this a share".
+    /// Whether the file is on a network share (UNC path or mapped drive). Parallel path readers use this to
+    /// avoid opening separate streams over the network.
     /// </summary>
-    private bool IsNetwork => _isNetwork ??= StorageOps.ShouldBufferFile(Path);
+    internal bool IsNetwork => _isNetwork ??= StorageOps.ShouldBufferFile(Path);
 
     /// <summary>Opens the shared stream on first use, or replaces a network partial-read one for a full read.</summary>
     private async Task<IRandomAccessStream> OpenStreamAsync(bool fullRead)
@@ -185,16 +195,37 @@ internal sealed class ImageFile : IDisposable
         // A local stream opened for a partial read serves a full read as it is; a network one is replaced.
         if (_stream != null && fullRead && !_streamReadyForFullRead)
         {
-            if (IsNetwork) CloseStreamOnly();
+            if (IsNetwork)
+            {
+                try
+                {
+                    if (_bytes == null && _partialHandle != null)
+                        _bytes = await ReadAllBytesAsync(_partialHandle);
+                }
+                finally
+                {
+                    CloseStreamOnly();
+                }
+            }
             else _streamReadyForFullRead = true;
         }
 
         if (_stream == null)
         {
-            if (fullRead && IsNetwork)
+            if (IsNetwork)
             {
-                _bytes ??= await File.ReadAllBytesAsync(Path);
-                _overBytes = ClosableStream.Open(_bytes);
+                if (fullRead)
+                {
+                    _bytes ??= await File.ReadAllBytesAsync(Path);
+                    _overBytes = ClosableStream.Open(_bytes);
+                }
+                else
+                {
+                    var handle = File.OpenHandle(Path, FileMode.Open, FileAccess.Read,
+                        FileShare.ReadWrite | FileShare.Delete);
+                    _overBytes = ClosableStream.Open(handle);
+                    _partialHandle = handle;
+                }
                 _stream = _overBytes.Stream;
             }
             else
@@ -207,6 +238,22 @@ internal sealed class ImageFile : IDisposable
         return _stream;
     }
 
+    private static async Task<byte[]> ReadAllBytesAsync(SafeFileHandle handle)
+    {
+        long length = RandomAccess.GetLength(handle);
+        if (length > Array.MaxLength)
+            throw new IOException("The file is larger than 2 GB.");
+        var bytes = new byte[length];
+        int offset = 0;
+        while (offset < bytes.Length)
+        {
+            int read = await RandomAccess.ReadAsync(handle, bytes.AsMemory(offset), offset);
+            if (read == 0) break;
+            offset += read;
+        }
+        return offset == bytes.Length ? bytes : bytes[..offset];
+    }
+
     /// <summary>Closes the stream and drops the bytes.</summary>
     private void CloseStream()
     {
@@ -217,8 +264,8 @@ internal sealed class ImageFile : IDisposable
     /// <summary>Closes the stream but keeps the bytes, which a network full read is about to use.</summary>
     private void CloseStreamOnly()
     {
-        if (_overBytes != null) _overBytes.Dispose(); // disposes _stream too
+        if (_overBytes != null) _overBytes.Dispose(); // disposes _stream and any _partialHandle too
         else _stream?.Dispose();
-        (_stream, _overBytes) = (null, null);
+        (_stream, _overBytes, _partialHandle) = (null, null, null);
     }
 }

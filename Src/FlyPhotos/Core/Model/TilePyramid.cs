@@ -116,9 +116,15 @@ internal sealed unsafe class TileLevel : IDisposable
                     src.Slice(x0 * 4, Stride * 4).CopyTo(dst);
                     continue;
                 }
-                // Edge tile: clamp each pixel into the image.
-                for (var lx = 0; lx < Stride; lx++)
-                    src.Slice(Math.Clamp(x0 + lx, 0, Width - 1) * 4, 4).CopyTo(dst.Slice(lx * 4, 4));
+                // Copy the valid run in bulk and extend the edge pixels into the clamped area.
+                var srcPixels = MemoryMarshal.Cast<byte, uint>(src);
+                var dstPixels = MemoryMarshal.Cast<byte, uint>(dst);
+                int left = Math.Max(0, -x0);
+                int start = x0 + left;
+                int count = Math.Min(Stride - left, Width - start);
+                dstPixels[..left].Fill(srcPixels[0]);
+                srcPixels.Slice(start, count).CopyTo(dstPixels[left..]);
+                dstPixels[(left + count)..].Fill(srcPixels[^1]);
             }
         }
     }

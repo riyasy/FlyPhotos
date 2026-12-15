@@ -96,6 +96,9 @@ internal sealed class ViewController
     /// <summary>Only the loading placeholder is up: nothing of the photo's own to remember.</summary>
     private bool _onPlaceholder;
 
+    /// <summary>The first photo showed its loading placeholder first, so open-zoom waits for its first real image.</summary>
+    private bool _openZoomPending;
+
     /// <summary>
     /// The remembered view restored for the photo on screen, or (Retain) the view on the last image left. Kept until
     /// the photo's HQ arrives, which gets its exact scale if it is an image of that size, or until the user changes the view.
@@ -231,12 +234,19 @@ internal sealed class ViewController
         {
             case ViewArrival.FirstPhoto:
                 _view = _view with { ImageRect = Layout(imageSize) };
+                _openZoomPending = placeholder;
+                ShowDefault(exifRotation, openZoom: !placeholder);
+                break;
+            case ViewArrival.FirstRealImage when _openZoomPending:
+                _openZoomPending = false;
+                _view = _view with { ImageRect = Layout(imageSize) };
                 ShowDefault(exifRotation, openZoom: true);
                 break;
             case ViewArrival.SameImageUpgrade:
                 Upgrade(imageSize, exifDelta, perPhoto);
                 break;
             default:
+                _openZoomPending = false;
                 Navigate(imageSize, exifRotation, exifDelta, arrival, perPhoto, level);
                 break;
         }

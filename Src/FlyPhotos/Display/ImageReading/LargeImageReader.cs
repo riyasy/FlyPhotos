@@ -1,5 +1,8 @@
 #nullable enable
 using System;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Graphics.DirectX;
@@ -8,32 +11,30 @@ using FlyPhotos.Core.Model;
 using FlyPhotos.Infra.Interop;
 using ImageMagick;
 using Microsoft.Graphics.Canvas;
+using NLog;
+using IRandomAccessStream = Windows.Storage.Streams.IRandomAccessStream;
 
 namespace FlyPhotos.Display.ImageReading;
 
 /// <summary>
 /// Decodes images larger than the GPU's maximum bitmap size into a CPU-side <see cref="TilePyramid"/>,
 /// drawn by TiledImageRenderer, and uploads the pyramid's top level as the overview bitmap. WIC decodes in
-/// one pass when the image fits a byte[] and in tile-row strips beyond that; Magick always goes in strips;
-/// libheif only offers a whole-image decode. Which of them to try is decided by <see cref="DecoderChains"/>.
+/// one pass when the image fits a byte[] and in tile-row strips beyond that. Supported TIFF and JPEG layouts decode
+/// their tile rows in parallel.
+/// Magick always goes in strips, and libheif only offers a whole-image decode.
 /// Cancellation (the user left the photo) is honoured between strips and pyramid levels, and surfaces as
 /// <see cref="OperationCanceledException"/>.
 /// </summary>
 internal static class LargeImageReader
 {
+    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+
     /// <summary>
-    /// Header-only size check (no pixel decode): WIC, then a Magick ping for what WIC can't read.
-    /// Only called after a normal HQ read has failed, so normal images never pay for it. False when the
-    /// size can't be read, i.e. the file is broken rather than too big.
+    /// Header-only fallback size check (no pixel decode): WIC, then a Magick ping for what WIC can't read.
     /// </summary>
     public static async Task<bool> IsOversizedAsync(ImageFile file, int maxSize)
     {
-        try
-        {
-            var decoder = await BitmapDecoder.CreateAsync(await file.GetPartialReadStreamAsync());
-            return decoder.PixelWidth > maxSize || decoder.PixelHeight > maxSize;
-        }
-        catch (Exception) { /* not WIC-readable; try Magick */ }
+        if (await TryWicIsOversizedAsync(file, maxSize) is { } oversized) return oversized;
 
         try
         {
@@ -44,6 +45,20 @@ internal static class LargeImageReader
         catch (Exception)
         {
             return false;
+        }
+    }
+
+    /// <summary>Header-only WIC size check; null when WIC cannot open the file.</summary>
+    public static async Task<bool?> TryWicIsOversizedAsync(ImageFile file, int maxSize)
+    {
+        try
+        {
+            var decoder = await BitmapDecoder.CreateAsync(await file.GetPartialReadStreamAsync());
+            return decoder.PixelWidth > maxSize || decoder.PixelHeight > maxSize;
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 
@@ -105,15 +120,56 @@ internal static class LargeImageReader
         CancellationToken ct)
     {
         var stream = await file.GetStreamAsync();
-        var color = ColorManagement.For(stream);
         var decoder = await BitmapDecoder.CreateAsync(stream);
-        var frame = await decoder.GetFrameAsync(0);
         TileLevel? level0 = new TileLevel((int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight);
         try
         {
+            var codecId = decoder.DecoderInformation.CodecId;
+            var fitsWhole = (long)level0.Width * level0.Height * 4 <= Array.MaxLength;
+            var level = level0;
+            if (codecId == BitmapDecoder.TiffDecoderId && level0.Rows > 1 && !file.IsNetwork)
+            {
+                if (TryNativeRows(() =>
+                    {
+                        stream.Seek(0);
+                        if (!NativeWic.SupportsTiffBands(stream, TileLevel.Size)) return false;
+                        stream.Seek(0);
+                        return ColorManagement.TryForNativeRows(stream, out var tiffColor) &&
+                               FillTiffRows(file.ReleaseForPathReader(), level, tiffColor, ct);
+                    }, file.Path, "parallel TIFF", ct))
+                    return ToItem(ctrl, ref level0, DirectXPixelFormat.B8G8R8A8UIntNormalized, ct);
+            }
+
+            if (!fitsWhole && codecId == BitmapDecoder.JpegDecoderId)
+            {
+                ColorTransform? jpegColor = null;
+                if (TryNativeRows(() =>
+                    {
+                        stream.Seek(0);
+                        return ColorManagement.TryForNativeRows(stream, out jpegColor);
+                    }, file.Path, "JPEG profile", ct))
+                {
+                    if (level.Rows > 1 && !file.IsNetwork &&
+                        TryNativeRows(() => NativeWic.HasIdentityOrientation(stream) &&
+                            ParallelJpegReader.TryFill(file.ReleaseForPathReader(), level, jpegColor, ct),
+                            file.Path, "parallel JPEG", ct))
+                        return ToItem(ctrl, ref level0, DirectXPixelFormat.B8G8R8A8UIntNormalized, ct);
+
+                    var jpegStream = await file.GetStreamAsync();
+                    if (TryNativeRows(() => TryFillJpegRows(jpegStream, level, jpegColor, ct), file.Path, "sequential JPEG", ct))
+                        return ToItem(ctrl, ref level0, DirectXPixelFormat.B8G8R8A8UIntNormalized, ct);
+                }
+            }
+
+            var fallbackStream = await file.GetStreamAsync();
+            if (!ReferenceEquals(stream, fallbackStream))
+                decoder = await BitmapDecoder.CreateAsync(fallbackStream);
+            stream = fallbackStream;
+            var color = ColorManagement.For(stream);
+            var frame = await decoder.GetFrameAsync(0);
             // WIC re-decodes from the top of the file for every strip (strip n costs ~n× strip 0), so decode
             // in one pass whenever the whole image fits in one buffer. Strips only for the truly huge.
-            if ((long)level0.Width * level0.Height * 4 <= Array.MaxLength)
+            if (fitsWhole)
             {
                 using var pixels = await GetPixels(frame, new BitmapTransform());
                 ct.ThrowIfCancellationRequested();
@@ -121,7 +177,7 @@ internal static class LargeImageReader
             }
             else
             {
-                // O(n²) in strips; a native sequential IWICBitmapFrameDecode::CopyPixels export fixes it if these are common.
+                // WinRT revisits earlier rows when a format or orientation needs nonsequential access.
                 for (var row = 0; row < level0.Rows; row++)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -136,16 +192,102 @@ internal static class LargeImageReader
                 }
             }
             return ToItem(ctrl, ref level0, DirectXPixelFormat.B8G8R8A8UIntNormalized, ct);
+
+            Task<SoftwareBitmap> GetPixels(BitmapFrame f, BitmapTransform transform) => f.GetSoftwareBitmapAsync(
+                BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform, ExifOrientationMode.RespectExifOrientation,
+                color == null ? ColorManagementMode.ColorManageToSRgb : ColorManagementMode.DoNotColorManage).AsTask();
         }
         finally
         {
             level0?.Dispose();
         }
+    }
 
-        // Without a conversion of our own, WIC colour-manages to sRGB; with one, it is applied in FillRows.
-        Task<SoftwareBitmap> GetPixels(BitmapFrame f, BitmapTransform transform) => f.GetSoftwareBitmapAsync(
-            BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform, ExifOrientationMode.RespectExifOrientation,
-            color == null ? ColorManagementMode.ColorManageToSRgb : ColorManagementMode.DoNotColorManage).AsTask();
+    private static bool TryNativeRows(Func<bool> attempt, string path, string reader, CancellationToken ct)
+    {
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            return attempt();
+        }
+        catch (Exception ex) when (CanRetryNativeRead(ex))
+        {
+            ct.ThrowIfCancellationRequested();
+            Logger.Warn(ex, "{0} fast path failed for {1}; trying the next reader", reader, path);
+            return false;
+        }
+    }
+
+    private static bool CanRetryNativeRead(Exception ex) => ex switch
+    {
+        AggregateException aggregate => aggregate.Flatten().InnerExceptions.All(CanRetryNativeRead),
+        TypeInitializationException { InnerException: { } cause } => CanRetryNativeRead(cause),
+        IOException or InvalidDataException or UnauthorizedAccessException or ExternalException or ArgumentException => true,
+        _ => false
+    };
+
+    internal static bool FillTiffRows(string path, TileLevel level, ColorTransform? color, CancellationToken ct)
+    {
+        // Independent WIC decoders can seek to TIFF strips without sharing a file position.
+        FillRowsInParallel(level, color, ct, (y, count, pixels) =>
+            NativeWic.DecodeTiffBand(path, level.Width, y, count, pixels));
+        return true;
+    }
+
+    internal static void FillRowsInParallel(TileLevel level, ColorTransform? color, CancellationToken ct,
+        NativeWic.CopyRows decodeBand)
+    {
+        // Each worker holds a decoded strip (up to hundreds of MiB) until it finishes its rows.
+        const int maxWorkers = 4;
+        var options = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = maxWorkers };
+        int maxRows = Math.Min(level.Height, TileLevel.Stride);
+        int rowBytes = checked(level.Width * 4);
+        Parallel.For(0, level.Rows, options, () => NativeImage.AllocateBgra(level.Width, maxRows),
+            (row, _, buffer) =>
+            {
+                var (y, count) = level.StripFor(row);
+                var pixels = buffer.Pixels[..(rowBytes * count)];
+                decodeBand(y, count, pixels);
+                ct.ThrowIfCancellationRequested();
+                color?.ApplyBand(pixels, level.Width, count);
+                level.FillTileRow(row, pixels, y);
+                return buffer;
+            },
+            buffer => buffer.Dispose());
+    }
+
+    internal static bool TryFillJpegRows(IRandomAccessStream stream, TileLevel level, ColorTransform? color,
+        CancellationToken ct)
+    {
+        stream.Seek(0);
+        return NativeWic.WithJpegRows(stream, level.Width, copyRows =>
+        {
+            using var buffer = NativeImage.AllocateBgra(level.Width, Math.Min(level.Height, TileLevel.Stride));
+            var rowBytes = level.Width * 4;
+            var nextY = 0;
+            for (var row = 0; row < level.Rows; row++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var (y0, rows) = level.StripFor(row);
+                var newRows = y0 + rows - nextY;
+                if (newRows > 0)
+                {
+                    var pixels = buffer.Pixels.Slice((nextY - y0) * rowBytes, newRows * rowBytes);
+                    copyRows(nextY, newRows, pixels);
+                    color?.Apply(pixels, level.Width, newRows);
+                }
+                level.FillTileRow(row, buffer.Pixels, y0);
+                nextY += newRows;
+
+                // Carry the already-decoded gutter rows into the next strip to keep reads strictly forward.
+                if (row + 1 < level.Rows)
+                {
+                    var (nextStart, _) = level.StripFor(row + 1);
+                    buffer.Pixels.Slice((nextStart - y0) * rowBytes, (nextY - nextStart) * rowBytes)
+                        .CopyTo(buffer.Pixels);
+                }
+            }
+        });
     }
 
     /// <summary>

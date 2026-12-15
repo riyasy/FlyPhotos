@@ -129,6 +129,40 @@ public sealed class PhotoDecoderTests
     }
 
     [TestMethod]
+    [DataRow("tif")]
+    [DataRow("png")]
+    [DataRow("bmp")]
+    public async Task Oversized_images_start_hq_without_waiting_for_a_resized_preview(string extension)
+    {
+        using var gpu = new CanvasDevice();
+        int max = gpu.MaximumBitmapSizeInPixels;
+        if (max > 65536) Assert.Inconclusive($"This device takes bitmaps up to {max} px: too big to test cheaply");
+        using var target = new CanvasRenderTarget(gpu, 1, 1, 96);
+        _decoder = new PhotoDecoder(target);
+
+        var path = Path.Combine(_folder, $"wide.{extension}");
+        using (var image = new ImageMagick.MagickImage(ImageMagick.MagickColors.Red, (uint)(max + 16), 17))
+            image.Write(path);
+        var photo = NewPhoto(path);
+
+        Assert.IsTrue(await _decoder.LoadFirstPreview(photo));
+        Assert.IsNull(photo.Slots.Preview);
+        Assert.IsTrue(photo.Slots.KnownOversized);
+
+        var hq = await _decoder.LoadHq(photo, allowLarge: true, CancellationToken.None);
+        try
+        {
+            Assert.IsInstanceOfType<TiledHqDisplayItem>(hq);
+            var pyramid = ((TiledHqDisplayItem)hq).Pyramid;
+            Assert.AreEqual((max + 16, 17), (pyramid.FullWidth, pyramid.FullHeight));
+        }
+        finally
+        {
+            hq?.Release();
+        }
+    }
+
+    [TestMethod]
     public async Task An_oversized_image_is_marked_deferred_for_a_neighbour_and_heals_a_stale_cached_size()
     {
         // The software device takes bitmaps up to 8 million pixels a side; a GPU's limit (16384 typically) is what

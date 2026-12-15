@@ -21,7 +21,7 @@ namespace FlyPhotos.Display.ImageReading;
 ///     both the first decoded frame (for immediate display before animation begins) and the raw
 ///     file bytes (consumed by <see cref="FlyPhotos.Display.Animators.PngAnimator" /> for
 ///     frame-accurate playback).
-///     Animation detection is performed by <see cref="IsAnimatedPngAsync" />, which scans only
+///     Animation detection is performed by <see cref="ReadHeaderAsync" />, which scans only
 ///     the first 4 KB of the file for the APNG <c>acTL</c> chunk rather than performing a
 ///     second full decode pass.
 /// </remarks>
@@ -90,11 +90,18 @@ internal static class PngReader
     /// </remarks>
     public static async Task<HqDisplayItem?> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file)
     {
-        var stream = await file.GetStreamAsync();
-        if (await IsAnimatedPngAsync(stream) is not { } isAnimated) return null;
+        var (isAnimated, width, height) = await ReadHeaderAsync(await file.GetPartialReadStreamAsync());
+        if (isAnimated == null) return null;
+        int maxSize = ctrl.Device.MaximumBitmapSizeInPixels;
+        if (width > maxSize || height > maxSize)
+        {
+            file.Oversized = true;
+            return null;
+        }
 
+        var stream = await file.GetStreamAsync();
         // Read before the bitmap exists, so a failed read leaves no GPU bitmap behind.
-        var bytes = isAnimated ? await file.GetBytesAsync() : null;
+        var bytes = isAnimated.Value ? await file.GetBytesAsync() : null;
 
         stream.Seek(0);
         var color = ColorManagement.For(stream);
@@ -105,17 +112,15 @@ internal static class PngReader
     }
 
     /// <summary>
-    ///     Detects whether the PNG stream contains an APNG animation control chunk (<c>acTL</c>),
-    ///     indicating the file is an animated PNG.
+    ///     Reads the PNG dimensions and detects the APNG animation control chunk (<c>acTL</c>).
     /// </summary>
     /// <param name="stream">
     ///     A seekable stream positioned anywhere within the file. The method resets it to
     ///     position 0 on entry and leaves the stream at whatever position the scan reached.
     /// </param>
     /// <returns>
-    ///     <c>true</c> if an <c>acTL</c> chunk is found before any <c>IDAT</c> or <c>IEND</c>
-    ///     chunk; <c>false</c> otherwise or on any read or parse error; <c>null</c> when the data is
-    ///     another format that <see cref="ImageFormats.Detect"/> recognises (it has its own reader).
+    ///     The dimensions (zero when unavailable) and whether <c>acTL</c> precedes the pixel data.
+    ///     The animation flag is null for a different format with its own reader.
     /// </returns>
     /// <remarks>
     ///     <para>
@@ -133,7 +138,7 @@ internal static class PngReader
     ///         standard static PNG and must be treated as such by decoders.
     ///     </para>
     /// </remarks>
-    private static async Task<bool?> IsAnimatedPngAsync(IRandomAccessStream stream)
+    private static async Task<(bool? Animated, uint Width, uint Height)> ReadHeaderAsync(IRandomAccessStream stream)
     {
         try
         {
@@ -144,12 +149,20 @@ internal static class PngReader
             const uint readSize = 4096;
             var buffer = new byte[(uint)Math.Min(readSize, stream.Size)];
             var read = await stream.ReadAsync(buffer.AsBuffer(), (uint)buffer.Length, InputStreamOptions.None);
-            if (read.Length < 8) return false;
+            if (read.Length < 8) return (false, 0, 0);
 
             var data = buffer.AsSpan(0, (int)read.Length);
 
             // Not PNG: hand back data whose format has its own reader; anything else WIC decodes as a still.
-            if (!data[..8].SequenceEqual(PngSignature)) return ImageFormats.Detect(data) is null ? false : null;
+            if (!data[..8].SequenceEqual(PngSignature))
+                return (ImageFormats.Detect(data) is null ? false : null, 0, 0);
+
+            uint width = 0, height = 0;
+            if (data.Length >= 24 && data.Slice(12, 4).SequenceEqual("IHDR"u8))
+            {
+                width = BinaryPrimitives.ReadUInt32BigEndian(data[16..]);
+                height = BinaryPrimitives.ReadUInt32BigEndian(data[20..]);
+            }
 
             int offset = 8;
             while (offset + PngChunkHeaderSize <= data.Length)
@@ -157,20 +170,21 @@ internal static class PngReader
                 uint chunkLength = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(offset, 4));
                 var chunkType = data.Slice(offset + 4, 4);
 
-                if (chunkType.SequenceEqual(ChunkAcTL)) return true; // Animation control → APNG
-                if (chunkType.SequenceEqual(ChunkIDAT)) return false; // Image data before acTL → static
-                if (chunkType.SequenceEqual(ChunkIEND)) return false; // End of file
+                if (chunkType.SequenceEqual(ChunkAcTL)) return (true, width, height);
+                if (chunkType.SequenceEqual(ChunkIDAT) || chunkType.SequenceEqual(ChunkIEND) ||
+                    chunkLength > data.Length - offset - PngChunkHeaderSize - PngChunkCrcSize)
+                    break;
 
                 // Advance past: length(4) + type(4) + data(chunkLength) + CRC(4)
                 offset += PngChunkHeaderSize + (int)chunkLength + PngChunkCrcSize;
             }
 
-            return false;
+            return (false, width, height);
         }
         catch (Exception ex)
         {
             Logger.Warn(ex, "Could not determine if PNG is animated. Assuming not.");
-            return false;
+            return (false, 0, 0);
         }
     }
 }

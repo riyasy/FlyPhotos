@@ -35,7 +35,8 @@ internal static class ColorManagement
     });
 
     /// <summary>What HQ images are converted to; set on the UI thread, read by the decoders.</summary>
-    private static volatile Target _target = new(RgbSpace.Srgb, null, null);
+    private static readonly Target SrgbTarget = new(RgbSpace.Srgb, null, null);
+    private static volatile Target _target = SrgbTarget;
 
     // UI thread. The monitor profile file behind _target and its write time; default when the target isn't one, null
     // when the target was set from bytes, so the next monitor target always applies.
@@ -58,6 +59,32 @@ internal static class ColorManagement
         {
             Logger.Warn(ex, "Could not read the colour profile; decoding without colour management");
             return null;
+        }
+        finally
+        {
+            stream.Seek(0);
+        }
+    }
+
+    /// <summary>Conversion for native RGB bands. Leave unsupported embedded profiles to WinRT.</summary>
+    internal static bool TryForNativeRows(IRandomAccessStream stream, out ColorTransform? color)
+    {
+        color = null;
+        var enabled = AppConfig.Settings.ColorManagement;
+        var target = enabled ? _target : SrgbTarget;
+        try
+        {
+            var (icc, adobeRgb) = NativeWic.FromImage(stream);
+            if (icc == null)
+            {
+                color = To(enabled && adobeRgb ? RgbSpace.AdobeRgb : RgbSpace.Srgb, default, target);
+                return true;
+            }
+            if (!RgbSpace.IsRgbProfile(icc)) return false;
+
+            var source = RgbSpace.FromIcc(icc);
+            color = To(source, icc, target);
+            return source != null || color != null;
         }
         finally
         {
@@ -162,21 +189,22 @@ internal static class ColorManagement
         var space = icc == null ? null : RgbSpace.FromIcc(icc);
         if (icc != null && space == null) Logger.Info("The monitor profile is not a matrix/TRC profile; converting to sRGB");
         _target = space == null
-            ? new Target(RgbSpace.Srgb, null, null)
+            ? SrgbTarget
             : new Target(space, icc, ColorTransform.Create(RgbSpace.Srgb, space));
     }
 
     private static ColorTransform? ByProfile(byte[]? icc, bool adobeRgb)
     {
-        if (icc == null) return To(adobeRgb ? RgbSpace.AdobeRgb : RgbSpace.Srgb);
+        var target = _target;
+        if (icc == null) return To(adobeRgb ? RgbSpace.AdobeRgb : RgbSpace.Srgb, default, target);
         // WIC applies a CMYK profile itself in every colour mode, so those pixels arrive as sRGB.
-        return icc.Length >= 20 && icc.AsSpan(16, 4).SequenceEqual("CMYK"u8) ? _target.FromSrgb : To(RgbSpace.FromIcc(icc), icc);
+        return icc.Length >= 20 && icc.AsSpan(16, 4).SequenceEqual("CMYK"u8) ? target.FromSrgb : To(RgbSpace.FromIcc(icc), icc, target);
     }
 
     // sRGB-tagged files are common: they reuse the cached transform.
-    private static ColorTransform? To(RgbSpace? source, ReadOnlySpan<byte> icc = default)
+    private static ColorTransform? To(RgbSpace? source, ReadOnlySpan<byte> icc = default, Target? target = null)
     {
-        var target = _target;
+        target ??= _target;
         if (source != null) return source.SameAs(RgbSpace.Srgb) ? target.FromSrgb : ColorTransform.Create(source, target.Space);
         // A LUT profile (camera, scanner): Windows' engine. Not an HDR one.
         return RgbSpace.IsRgbProfile(icc) && (target.Icc ?? SrgbIcc.Value) is { } targetIcc ? ColorTransform.Create(icc, targetIcc) : null;

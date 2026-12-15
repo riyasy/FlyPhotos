@@ -77,6 +77,9 @@ internal sealed class PhotoDecoder : IPhotoDecoder
         var first = await Task.Run(() => ImageReader.GetFirstPreviewSpecialHandlingAsync(_device, photo.FilePath));
         switch (first)
         {
+            case null:
+                photo.Slots.KnownOversized = true;
+                return true;
             case PreviewDisplayItem preview:
                 photo.Slots.TryAttachPreview(preview);
                 return true;

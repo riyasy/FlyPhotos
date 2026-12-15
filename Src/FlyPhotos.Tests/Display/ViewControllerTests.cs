@@ -1761,6 +1761,20 @@ public sealed class ViewControllerTests
     }
 
     [TestMethod]
+    public void OpenExitZoom_WaitsForFirstRealImage_WhenFirstPhotoStartsOnPlaceholder()
+    {
+        AppConfig.Settings.OpenExitZoom = true;
+        var r = new Rig();
+        var photo = new Photo("A");
+
+        r.M.Install(photo, "A", new Size(256, 256), 0, DisplayLevel.PlaceHolder);
+        Assert.IsFalse(r.M.IsAnimating, "placeholder must not play open-zoom");
+
+        r.M.Install(photo, "A", new Size(20000, 10000), 0, DisplayLevel.Hq);
+        Assert.IsTrue(r.M.IsAnimating, "first real image after placeholder plays open-zoom");
+    }
+
+    [TestMethod]
     public void ShrugInterruptedByNavigation_LeavesNoOffset()
     {
         SetMode(PanZoomBehaviourOnNavigation.RetainFromLastPhoto);

@@ -75,6 +75,7 @@ public sealed class DecoderChainsTests
         CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagicScalerResized, D.MagickResized }, Chain(".jxl", Purpose.Preview));
         CollectionAssert.AreEqual(new[] { D.WicEmbedded }, Chain(".jxl", Purpose.PreviewLight));
         CollectionAssert.AreEqual(new[] { D.LibRawEmbedded, D.WicEmbedded }, Chain(".nef", Purpose.PreviewLight));
+        CollectionAssert.AreEqual(new[] { D.WicEmbedded }, Chain(".tif", Purpose.PreviewLight));
         // ImageMagick only: nothing light at all.
         Assert.AreEqual(0, Chain(".tga", Purpose.PreviewLight).Count);
         // The DNG codec may return the full-size image as the thumbnail (iPhone ProRAW).
@@ -84,7 +85,7 @@ public sealed class DecoderChainsTests
     [TestMethod]
     public void Light_preview_is_the_whole_chain_when_nothing_in_it_is_heavy()
     {
-        foreach (var ext in new[] { ".png", ".gif", ".bmp", ".tif", ".psd", ".svg", ".ico", ".dds" })
+        foreach (var ext in new[] { ".png", ".gif", ".bmp", ".psd", ".svg", ".ico", ".dds" })
             CollectionAssert.AreEqual(Chain(ext, Purpose.Preview), Chain(ext, Purpose.PreviewLight), ext);
     }
 

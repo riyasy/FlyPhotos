@@ -106,6 +106,8 @@ internal static class DecoderChains
         DecodeStep.HeifResized => true,
         // Only JPEG decodes at reduced size. JXL and the long tail decode fully first (129 MB for a 29 MP JXL).
         DecodeStep.MagicScalerResized => format != ImageFormat.Jpeg,
+        // A TIFF may need its entire image decoded even when WIC is only returning a thumbnail.
+        DecodeStep.WicResized => format == ImageFormat.Tiff,
         // The DNG codec returns the full-size image as the thumbnail of an iPhone ProRAW (297 MB at 48 MP).
         DecodeStep.WicEmbedded => format == ImageFormat.Raw && extension.Equals(".dng", StringComparison.OrdinalIgnoreCase),
         _ => false

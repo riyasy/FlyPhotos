@@ -230,6 +230,19 @@ public sealed class ColorManagementTests
     }
 
     [TestMethod]
+    [DataRow("adobe-exif.jpg", false, false)]
+    [DataRow("adobe-exif.jpg", true, true)]
+    [DataRow("adobe-v2.jpg", false, true)]
+    public async Task Native_bands_use_embedded_profiles_and_respect_the_adobe_exif_setting(
+        string filename, bool enabled, bool converts)
+    {
+        AppConfig.Settings.ColorManagement = enabled;
+        using var image = new ImageFile(Path.Combine(Dir, filename));
+        Assert.IsTrue(ColorManagement.TryForNativeRows(await image.GetStreamAsync(), out var color));
+        Assert.AreEqual(converts, color != null);
+    }
+
+    [TestMethod]
     public async Task Every_page_of_a_tiff_has_its_own_conversion()
     {
         using var image = new ImageFile(Path.Combine(Dir, "p3-v4-3pages.tif"));

@@ -180,9 +180,10 @@ internal partial class PhotoDisplayController
         bool continueLoadingHq = await _decoder.LoadFirstPreview(firstPhoto);
         if (_cts.IsCancellationRequested) return; // closed meanwhile
 
-        // The open-zoom animation begins on the FIRST SetSource below. Arm the completion wait now
-        // so the W2D subscribe is enqueued (FIFO) before that SetSource installs/starts the animation.
-        Task openZoomAnimation = AppConfig.Settings.OpenExitZoom
+        bool hasFirstImage = firstPhoto.Slots.Preview != null || firstPhoto.Slots.Hq != null;
+        // The open-zoom animation begins on the first real image SetSource below. Arm the completion wait
+        // right before that SetSource so the W2D subscribe is enqueued (FIFO) ahead of it.
+        Task openZoomAnimation = hasFirstImage && AppConfig.Settings.OpenExitZoom
             ? _canvasController.WaitForPanZoomAnimationAsync(Constants.PanZoomAnimationDurationNormal * 2)
             : Task.CompletedTask;
 
@@ -192,6 +193,9 @@ internal partial class PhotoDisplayController
             if (await _decoder.LoadHq(firstPhoto, allowLarge: true, _cts.Token) is { } hq)
                 firstPhoto.Slots.TryAttachHq(hq);
         }
+
+        if (!hasFirstImage && AppConfig.Settings.OpenExitZoom)
+            openZoomAnimation = _canvasController.WaitForPanZoomAnimationAsync(Constants.PanZoomAnimationDurationNormal * 2);
 
         await SetSourceAsync(firstPhoto, DisplayLevel.Hq);
 

@@ -1,5 +1,9 @@
 using System.Runtime.InteropServices.WindowsRuntime;
+using FlyPhotos.Core.Model;
 using FlyPhotos.Display.ImageReading;
+using FlyPhotos.Infra.Interop;
+using ImageMagick;
+using ImageMagick.Formats;
 using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -102,15 +106,221 @@ public sealed class WicFrameTests
         Assert.IsTrue(watch.ElapsedMilliseconds < 5000, $"{watch.ElapsedMilliseconds} ms");
     }
 
+    [TestMethod]
+    public async Task Sequential_jpeg_rows_preserve_pixels_across_tile_gutters()
+    {
+        using var stream = await Jpeg(300, TileLevel.Size * 2 + 1, rowPattern: true);
+        using var expected = NativeWic.Decode(stream)!;
+        using var tiles = new TileLevel(expected.Width, expected.Height);
+
+        Assert.IsTrue(LargeImageReader.TryFillJpegRows(stream, tiles, null, CancellationToken.None));
+        AssertTileRowsEqual(expected.Pixels, tiles);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task Parallel_jpeg_rows_require_restarts_and_preserve_tile_gutters(bool restart)
+    {
+        const int width = 304, height = TileLevel.Size * 2 + 1;
+        var path = Path.Combine(Path.GetTempPath(), $"fly_restart_{Guid.NewGuid():N}.jpg");
+        try
+        {
+            using (var source = await Jpeg(width, height, rowPattern: true))
+            using (var image = new MagickImage(source.AsStreamForRead()))
+            {
+                image.Write(path, new JpegWriteDefines
+                {
+                    SamplingFactor = JpegSamplingFactor.Ratio444,
+                    RestartInterval = restart ? width / 8 : 0
+                });
+            }
+
+            using var file = File.OpenRead(path);
+            using var stream = file.AsRandomAccessStream();
+            using var expected = NativeWic.Decode(stream)!;
+            using var tiles = new TileLevel(width, height);
+            Assert.AreEqual(restart, ParallelJpegReader.TryFill(path, tiles, null, CancellationToken.None));
+            if (restart) AssertTileRowsEqual(expected.Pixels, tiles);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Parallel_tiff_rows_match_the_whole_decode_across_tile_gutters(bool alpha)
+    {
+        const int width = 304, height = TileLevel.Size * 2 + 1;
+        var path = Path.Combine(Path.GetTempPath(), $"fly_tiff_bands_{Guid.NewGuid():N}.tif");
+        try
+        {
+            using (var source = await Jpeg(width, height, rowPattern: true))
+            using (var image = new MagickImage(source.AsStreamForRead()))
+            {
+                image.Depth = 8;
+                image.ColorType = ColorType.TrueColor;
+                if (alpha)
+                {
+                    image.Alpha(AlphaAction.Set);
+                    image.Evaluate(Channels.Alpha, EvaluateOperator.Set, new Percentage(50));
+                }
+                image.Settings.Compression = CompressionMethod.LZW;
+                image.Settings.SetDefine(MagickFormat.Tiff, "rows-per-strip", 2);
+                image.Write(path);
+            }
+
+            using var file = File.OpenRead(path);
+            using var stream = file.AsRandomAccessStream();
+            Assert.IsTrue(NativeWic.SupportsTiffBands(stream));
+            stream.Seek(0);
+            var frame = await (await BitmapDecoder.CreateAsync(stream)).GetFrameAsync(0);
+            using var bitmap = await frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                new BitmapTransform(), ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage);
+            var expected = new byte[width * height * 4];
+            bitmap.CopyToBuffer(expected.AsBuffer());
+            if (alpha) Assert.AreEqual(128, expected[3], 1);
+            using var tiles = new TileLevel(width, height);
+
+            Assert.IsTrue(LargeImageReader.FillTiffRows(path, tiles, null, CancellationToken.None));
+            AssertTileRowsEqual(expected, tiles);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static void AssertTileRowsEqual(ReadOnlySpan<byte> expected, TileLevel tiles)
+    {
+        int rowBytes = tiles.Width * 4;
+        for (int row = 0; row < tiles.Rows; row++)
+        {
+            var tile = tiles.Tile(0, row);
+            for (int localY = 0; localY < TileLevel.Stride; localY++)
+            {
+                int y = Math.Clamp(row * TileLevel.Size + localY - TileLevel.Gutter, 0, tiles.Height - 1);
+                var actual = tile.Slice((localY * TileLevel.Stride + TileLevel.Gutter) * 4, rowBytes);
+                Assert.IsTrue(expected.Slice(y * rowBytes, rowBytes).SequenceEqual(actual), $"tile {row}, row {localY}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(TileLevel.Size + 1)]
+    [DataRow(TileLevel.Size * 3 + 5)]
+    public void Tile_rows_copy_real_pixels_and_clamp_the_horizontal_gutters(int width)
+    {
+        const int height = 3;
+        using var level = new TileLevel(width, height);
+        var pixels = new byte[width * height * 4];
+        new Random(42).NextBytes(pixels);
+        var source = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(pixels);
+        level.FillAll(pixels);
+        for (int col = 0; col < level.Cols; col++)
+        {
+            var tile = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(level.Tile(col, 0));
+            for (int y = 0; y < height + TileLevel.Gutter * 2; y++)
+            {
+                int sourceY = Math.Clamp(y - TileLevel.Gutter, 0, height - 1);
+                for (int x = 0; x < TileLevel.Stride; x++)
+                {
+                    int sourceX = Math.Clamp(col * TileLevel.Size + x - TileLevel.Gutter, 0, width - 1);
+                    Assert.AreEqual(source[sourceY * width + sourceX], tile[y * TileLevel.Stride + x]);
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(CompressionMethod.LZW, 2, true)]
+    [DataRow(CompressionMethod.LZW, 64, false)]
+    [DataRow(CompressionMethod.NoCompression, 64, true)]
+    public async Task SupportsTiffBands_requires_independent_strips_or_uncompressed_data(
+        CompressionMethod compression, int rowsPerStrip, bool expected)
+    {
+        const int width = 32, height = 64;
+        var path = Path.Combine(Path.GetTempPath(), $"fly_tiff_layout_{Guid.NewGuid():N}.tif");
+        try
+        {
+            using (var image = new MagickImage(MagickColors.SteelBlue, width, height))
+            {
+                image.Depth = 8;
+                image.ColorType = ColorType.TrueColor;
+                image.Settings.Compression = compression;
+                image.Settings.SetDefine(MagickFormat.Tiff, "rows-per-strip", rowsPerStrip);
+                image.Write(path);
+            }
+
+            using var file = new ImageFile(path);
+            Assert.AreEqual(expected, NativeWic.SupportsTiffBands(await file.GetStreamAsync()));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [TestMethod]
+    public async Task TryWicIsOversized_returns_null_for_non_wic_data()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"fly_not_wic_{Guid.NewGuid():N}.jpg");
+        try
+        {
+            await File.WriteAllTextAsync(path, "not an image");
+            using var file = new ImageFile(path);
+            Assert.IsNull(await LargeImageReader.TryWicIsOversizedAsync(file, 16384));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [TestMethod]
+    public async Task Network_hq_decode_releases_file_handle_immediately()
+    {
+        const string path = @"Q:\fly_test_data_3\arw_issues_cropping_015.jpg";
+        if (!File.Exists(path)) Assert.Inconclusive("Network test file on Q: is not mounted.");
+
+        FlyPhotos.Infra.Configuration.AppConfig.Settings = new FlyPhotos.Infra.Configuration.AppSettings();
+        using var gpu = new Microsoft.Graphics.Canvas.CanvasDevice();
+        using var target = new Microsoft.Graphics.Canvas.CanvasRenderTarget(gpu, 1, 1, 96);
+        ImageReader.Initialize(target);
+
+        var (item, oversized) = await ImageReader.GetHqImage(target, path);
+        try
+        {
+            Assert.IsNotNull(item);
+            Assert.IsFalse(oversized);
+        }
+        finally
+        {
+            item?.Release();
+        }
+
+        // ImageFile is disposed: opening exclusively must succeed with no phantom WinRT handle.
+        using var exclusive = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        Assert.IsTrue(exclusive.Length > 0);
+    }
+
     /// <summary>A grey JPEG of the given size in memory, optionally with an EXIF orientation tag and a red
     /// 300 px square in its stored top-left corner.</summary>
-    private static async Task<IRandomAccessStream> Jpeg(uint w, uint h, ushort orientation = 0, bool marker = false)
+    private static async Task<IRandomAccessStream> Jpeg(uint w, uint h, ushort orientation = 0, bool marker = false, bool rowPattern = false)
     {
         var pixels = Enumerable.Repeat((byte)128, (int)(w * h * 4)).ToArray();
         if (marker)
             for (int y = 0; y < 300; y++)
                 for (int x = 0; x < 300; x++)
                     (pixels[(y * w + x) * 4], pixels[(y * w + x) * 4 + 1], pixels[(y * w + x) * 4 + 2]) = ((byte)0, (byte)0, (byte)255);
+        if (rowPattern)
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    pixels[(y * w + x) * 4 + 2] = (byte)(y % 251);
         var stream = new InMemoryRandomAccessStream();
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, stream);
         encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, w, h, 96, 96, pixels);

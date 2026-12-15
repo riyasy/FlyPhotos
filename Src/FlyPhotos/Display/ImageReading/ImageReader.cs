@@ -42,9 +42,9 @@ internal static class ImageReader
 
     /// <summary>
     /// Loads the best available display item for the first photo: a fast embedded preview where the format
-    /// has one, otherwise the full image.
+    /// has one, otherwise the full image. Null defers an oversized image to the tiled HQ load.
     /// </summary>
-    public static async Task<DisplayItem> GetFirstPreviewSpecialHandlingAsync(
+    public static async Task<DisplayItem?> GetFirstPreviewSpecialHandlingAsync(
         ICanvasResourceCreatorWithDpi d2dCanvas, string path)
     {
         if (!File.Exists(path)) return new StaticHqDisplayItem(_indicators.FileNotFound, Origin.ErrorScreen);
@@ -59,13 +59,25 @@ internal static class ImageReader
         using var file = new ImageFile(path);
         if (await Decode(d2dCanvas, file, Purpose.FirstPreview) is { } item) return item;
 
-        // For PNG, GIF, TIFF, etc. the first-photo chain is the full-image readers, which all fail on an
-        // image over the GPU's maximum bitmap size. Return a preview instead, so the caller's HQ load
-        // (GetHqImage) runs next and takes the large-image path while the preview is on screen.
-        if (await IsOversized(d2dCanvas, file) && await Decode(d2dCanvas, file, Purpose.Preview) is { } preview)
-            return preview;
+        // The single-bitmap path cannot upload oversized images. Prefer a cheap preview before tiled HQ.
+        if (await IsOversized(d2dCanvas, file))
+        {
+            // Resizing an oversized TIFF can take a full decode. Let the tiled HQ be its first decode.
+            if (file.Format == ImageFormat.Tiff)
+                return await Decode(d2dCanvas, file, Purpose.PreviewLight);
+            // A resized PNG or BMP repeats the full decode that the tiled reader has to do next.
+            if (file.Format is ImageFormat.Png or ImageFormat.Bmp)
+                return null;
+            if (await Decode(d2dCanvas, file, Purpose.Preview) is { } preview)
+                return preview;
+        }
         return HqFailed();
     }
+
+    private static bool IsJpegXr(string extension) =>
+        extension.Equals(".jxr", StringComparison.OrdinalIgnoreCase) ||
+        extension.Equals(".wdp", StringComparison.OrdinalIgnoreCase) ||
+        extension.Equals(".hdp", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Loads a low-resolution preview of an image suitable for the thumbnail ribbon or preview: the disk
@@ -195,15 +207,18 @@ internal static class ImageReader
     /// is logged and skipped; cancellation through <paramref name="ct"/> is not swallowed.
     /// </summary>
     /// <param name="stopWhenOversized">
-    /// Full-image chains: once a step fails, stop if the image is over the GPU's maximum bitmap size. Every
-    /// full-image decoder fails on such an image, and the later ones (ImageMagick) only after decoding all of
-    /// it — gigabytes and seconds per image, which the GC then keeps committed long after.
+    /// Full-image chains: stop for images over the GPU's maximum bitmap size. Check after a step fails, or
+    /// before WIC for formats that can otherwise spend seconds decoding a bitmap the GPU can't upload.
     /// </param>
     private static async Task<DisplayItem?> RunChain(ICanvasResourceCreatorWithDpi ctrl, ImageFile file,
         List<DecodeStep> chain, Action<DecodeStep>? onAttempt, bool stopWhenOversized, CancellationToken ct)
     {
         foreach (var step in chain)
         {
+            if (stopWhenOversized && step == DecodeStep.WicHq &&
+                (file.Format is ImageFormat.Jpeg or ImageFormat.Bmp || IsJpegXr(file.Extension)) &&
+                await IsOversizedBeforeWic(ctrl, file))
+                return null;
             // ImageMagick would show a misnamed AVIF, GIF or APNG as a still (#252): let Decode switch chains first.
             if (step is DecodeStep.MagickHq or DecodeStep.MagickResized && step != chain[0]
                 && await file.CorrectFormatFromHeaderAsync()) return null;
@@ -273,8 +288,7 @@ internal static class ImageReader
     }
 
     /// <summary>
-    /// Whether a failed decode was caused by the image being over the GPU's maximum bitmap size rather than
-    /// by a broken file. Only failures pay for this size probe.
+    /// Whether the dimensions exceed the GPU's maximum bitmap size and the file has a tiled reader.
     /// </summary>
     /// <remarks>
     /// Never true for a format with no tiled decoder (DDS caps its decode at the GPU limit, PDF has no pixel
@@ -284,6 +298,21 @@ internal static class ImageReader
     private static async Task<bool> IsOversized(ICanvasResourceCreatorWithDpi d2dCanvas, ImageFile file) =>
         file.Oversized ??= ChainFor(file, Purpose.Large).Count > 0 &&
                            await LargeImageReader.IsOversizedAsync(file, d2dCanvas.Device.MaximumBitmapSizeInPixels);
+
+    // WIC-only preflight before WicHq so non-WIC misnamed files don't pay for a Magick ping.
+    private static async Task<bool> IsOversizedBeforeWic(ICanvasResourceCreatorWithDpi d2dCanvas, ImageFile file)
+    {
+        if (file.Oversized is { } known) return known;
+        if (ChainFor(file, Purpose.Large).Count == 0)
+        {
+            file.Oversized = false;
+            return false;
+        }
+        if (await LargeImageReader.TryWicIsOversizedAsync(file, d2dCanvas.Device.MaximumBitmapSizeInPixels) is not { } oversized)
+            return false;
+        file.Oversized = oversized;
+        return oversized;
+    }
 
     /// <summary>The error screen shown when no decoder could read the image.</summary>
     private static StaticHqDisplayItem HqFailed() => new(_indicators.HqFailed, Origin.ErrorScreen);

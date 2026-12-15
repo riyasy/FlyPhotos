@@ -63,6 +63,12 @@ internal abstract unsafe class ColorTransform
         fixed (byte* p = pixels) Apply(p, width, height, width * 4, layout);
     }
 
+    /// <summary>Converts packed pixels on the calling thread when the caller already runs bands in parallel.</summary>
+    public void ApplyBand(Span<byte> pixels, int width, int height)
+    {
+        fixed (byte* p = pixels) ApplyRows(p, width, height, width * 4, Layout.PremultipliedBgra);
+    }
+
     /// <summary>Converts a BGRA8 <see cref="SoftwareBitmap"/> in place; a straight one comes out premultiplied.</summary>
     public void Apply(SoftwareBitmap bitmap)
     {
