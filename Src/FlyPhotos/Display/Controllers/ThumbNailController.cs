@@ -239,8 +239,8 @@ internal sealed class ThumbNailController : IThumbnailController
         if (resetLayout)
         {
             ResetPosition();
-            _keys = nav.Keys;
             _origin = _destination = nav.Position;
+            Volatile.Write(ref _keys, nav.Keys);
         }
 
         float centreLeft = ((float)_host.ActualWidth - TileSize) / 2;

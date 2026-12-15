@@ -46,7 +46,7 @@ internal static class WicReader
         uint maxDimension = WicFrame.PreviewMaxSize)
     {
         var (preview, fullWidth, fullHeight) =
-            await WicFrame.DecodeCappedAsync(await file.GetPartialReadStreamAsync(), maxDimension);
+            await WicFrame.DecodeCappedAsync(await file.GetWicDecoderAsync(), maxDimension);
         using (preview)
             return new PreviewDisplayItem(preview.ToCanvasBitmap(ctrl), Origin.Disk,
                 new ImageMetadata(fullWidth, fullHeight));
@@ -149,7 +149,7 @@ internal static class WicReader
     /// </returns>
     private static async Task<(CanvasBitmap? Bitmap, int Width, int Height, int Rotation)> GetThumbnail(ICanvasResourceCreatorWithDpi ctrl, ImageFile file)
     {
-        var decoder = await BitmapDecoder.CreateAsync(await file.GetPartialReadStreamAsync());
+        var decoder = await file.GetWicDecoderAsync();
         // OrientedPixelWidth/Height account for EXIF rotation automatically —
         // no need to read the property bag and swap manually.
         var originalWidth = (int)decoder.OrientedPixelWidth;

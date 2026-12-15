@@ -1,5 +1,6 @@
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.Controllers;
+using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Display.State;
 using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Tests.Display.Harness;
@@ -574,5 +575,114 @@ public sealed class PrefetchCacheTests
         // HQ: the centre's own may go up to twice the limit.
         Assert.IsTrue(rig.Decoder.MaxPreviews <= 3 && rig.Decoder.MaxHq <= 4 && rig.Decoder.MaxHeavy <= 2);
         Assert.AreEqual(0, rig.Log.Errors.Count, string.Join("\n", rig.Log.Errors.Select(e => e.Exception?.ToString())));
+    }
+
+    [TestMethod]
+    public void Deferred_preview_marks_oversized_skips_heavy_and_backfills_from_hq()
+    {
+        using var rig = new Rig(photos: 11, previewHalf: 2, hqHalf: 1);
+        rig.Decoder.DeferredSize = new ImageSize(45_000, 30_000);
+        rig.Start(5);
+
+        // Neighbour 6 returns DeferredToHq: no error icon, no Heavy job, KnownOversized set.
+        rig.Only(DecodeKind.PreviewLight, 6).Complete(Reply.Deferred);
+        rig.Settle();
+        Assert.IsNull(rig.At(6).Slots.Preview, "no error placeholder stored for deferred preview");
+        Assert.IsTrue(rig.At(6).Slots.PreviewDeferred);
+        Assert.IsTrue(rig.LoadedKeys.Contains(rig.Key(6)), "strip is notified to swap loading tile for deferred icon");
+        Assert.IsTrue(rig.At(6).Slots.KnownOversized, "45,000 px sets KnownOversized");
+        Assert.AreEqual(0, rig.Pending(DecodeKind.PreviewHeavy, 6).Count, "never handed to Heavy");
+
+        // Moving to 6 must not re-run PreviewLight; HQ loads and backfills Preview + DiskWrite.
+        rig.Move(6);
+        Assert.AreEqual(0, rig.Pending(DecodeKind.PreviewLight, 6).Count, "MoveWindow keeps deferred parked");
+        rig.Only(DecodeKind.Hq, 6).Complete(Reply.Tiled);
+        rig.Settle();
+
+        Assert.IsInstanceOfType<TiledHqDisplayItem>(rig.At(6).Slots.Hq);
+        Assert.IsNotNull(rig.At(6).Slots.Preview, "HQ backfilled an independent preview");
+        Assert.IsFalse(rig.At(6).Slots.Preview!.IsErrorOrUndefined());
+
+        // Moving away evicts TiledHqDisplayItem, while the independent backfilled preview survives.
+        rig.Move(5);
+        Assert.IsNull(rig.At(6).Slots.Hq, "tiled HQ evicted when leaving centre");
+        Assert.IsNotNull(rig.At(6).Slots.Preview, "backfilled preview stays alive");
+        Assert.IsFalse(rig.At(6).Slots.Preview!.IsFreed);
+    }
+
+    [TestMethod]
+    public void Non_oversized_deferred_preview_does_not_set_known_oversized_and_still_backfills()
+    {
+        using var rig = new Rig(photos: 11, previewHalf: 2, hqHalf: 1);
+        rig.Decoder.DeferredSize = new ImageSize(10_000, 8_000); // e.g. 80 MP EXR: fits GPU, skipped by Tier 3
+        rig.Start(5);
+
+        rig.Only(DecodeKind.PreviewLight, 5).Complete(Reply.Deferred);
+        rig.Settle();
+        Assert.IsFalse(rig.At(5).Slots.KnownOversized, "10,000 x 8,000 fits GPU");
+        Assert.IsNull(rig.At(5).Slots.Preview);
+
+        // Static HQ finishes and backfills preview.
+        rig.Only(DecodeKind.Hq, 5).Complete(Reply.Item);
+        rig.Settle();
+        Assert.IsInstanceOfType<StaticHqDisplayItem>(rig.At(5).Slots.Hq);
+        Assert.IsNotNull(rig.At(5).Slots.Preview, "static HQ also backfills deferred preview");
+    }
+
+    [TestMethod]
+    public void PreviewLight_backfills_from_already_loaded_hq_when_deferred_or_heavy()
+    {
+        using var rig = new Rig(photos: 11, previewHalf: 2, hqHalf: 1);
+        rig.Decoder.DeferredSize = new ImageSize(16_384, 16_384);
+        // Simulate first photo already having StaticHqDisplayItem loaded (e.g. 16384x16384 JPEG on cold cache).
+        rig.At(5).Slots.TryAttachHq(new StaticHqDisplayItem(TestGpu.Bitmap(), Origin.Disk));
+        rig.At(6).Slots.TryAttachHq(new StaticHqDisplayItem(TestGpu.Bitmap(), Origin.Disk));
+        rig.Start(5);
+
+        rig.Only(DecodeKind.PreviewLight, 5).Complete(Reply.Deferred);
+        rig.Only(DecodeKind.PreviewLight, 6).Complete(Reply.Nothing); // NeedsHeavy
+        rig.Settle();
+
+        Assert.IsNotNull(rig.At(5).Slots.Preview, "deferred preview backfills immediately from existing HQ");
+        Assert.IsNotNull(rig.At(6).Slots.Preview, "heavy preview backfills immediately from existing HQ");
+        Assert.AreEqual(0, rig.Pending(DecodeKind.PreviewHeavy, 6).Count, "no redundant Heavy disk decode");
+    }
+
+    [TestMethod]
+    public void PreviewHeavy_backfills_from_already_loaded_hq_when_deferred()
+    {
+        using var rig = new Rig(photos: 11, previewHalf: 2, hqHalf: 1);
+        rig.Decoder.DeferredSize = new ImageSize(10_000, 8_000); // e.g. 80 MP EXR: PreviewLight skips probe -> Heavy discovers Skip
+        rig.Start(5);
+
+        rig.Only(DecodeKind.PreviewLight, 5).Complete(Reply.Nothing); // NeedsHeavy
+        rig.Settle();
+        // Static HQ finishes before PreviewHeavy returns DeferredToHq.
+        rig.Only(DecodeKind.Hq, 5).Complete(Reply.Item);
+        rig.Settle();
+        Assert.IsNull(rig.At(5).Slots.Preview);
+
+        rig.Only(DecodeKind.PreviewHeavy, 5).Complete(Reply.Deferred);
+        rig.Settle();
+
+        Assert.IsNotNull(rig.At(5).Slots.Preview, "PreviewHeavy deferred outcome backfills from already-loaded HQ");
+        Assert.IsFalse(rig.At(5).Slots.Preview!.IsErrorOrUndefined());
+    }
+
+    [TestMethod]
+    public void Uncompleted_needs_heavy_entries_are_pruned_when_scrolling_away()
+    {
+        using var rig = new Rig(photos: 40, previewHalf: 2, hqHalf: 1, limits: new JobLimits(5, 1, 1, 1));
+        rig.Start(5);
+
+        // Mark neighbours 3, 4, 6, 7 as NeedsHeavy (outside HQ window, never added to _loaded).
+        foreach (int pos in new[] { 3, 4, 6, 7 })
+            rig.Only(DecodeKind.PreviewLight, pos).Complete(Reply.Nothing);
+        rig.Settle();
+        Assert.AreEqual(4, rig.Cache.Counts.NeedsHeavy);
+
+        // Scroll far away before their PreviewHeavy jobs finish: stale _needsHeavy entries must be pruned.
+        rig.Move(30);
+        Assert.AreEqual(0, rig.Cache.Counts.NeedsHeavy, "stale NeedsHeavy entries outside the window are evicted");
     }
 }

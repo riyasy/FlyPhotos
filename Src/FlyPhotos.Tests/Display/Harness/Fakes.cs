@@ -36,6 +36,8 @@ internal enum Reply
     Throw,
     /// <summary>The decoder reports the failure itself: the error item.</summary>
     Error,
+    /// <summary>Preview: too large to resize, deferred to HQ.</summary>
+    Deferred,
     /// <summary>HQ: a tiled large image.</summary>
     Tiled,
     /// <summary>Waits until the test completes it (<see cref="Decode"/>).</summary>
@@ -73,12 +75,22 @@ internal sealed class Decode(FakeDecoder owner, Photo photo, DecodeKind kind, bo
             switch (reply)
             {
                 case Reply.Throw: Tcs.SetException(new ScriptedFailure()); return;
-                case Reply.Nothing: Tcs.SetResult(Kind == DecodeKind.FirstPreview ? false : null); return;
+                case Reply.Nothing:
+                    Tcs.SetResult(Kind switch
+                    {
+                        DecodeKind.FirstPreview => false,
+                        DecodeKind.PreviewLight or DecodeKind.PreviewHeavy => PreviewOutcome.NeedsHeavy(),
+                        _ => null,
+                    });
+                    return;
+                case Reply.Deferred:
+                    Tcs.SetResult(PreviewOutcome.DeferredToHq(owner.DeferredSize));
+                    return;
                 case Reply.Error:
                     Tcs.SetResult(Kind switch
                     {
                         DecodeKind.Hq => owner.HqFailed(),
-                        DecodeKind.PreviewLight or DecodeKind.PreviewHeavy => owner.PreviewFailed(),
+                        DecodeKind.PreviewLight or DecodeKind.PreviewHeavy => PreviewOutcome.Loaded(owner.PreviewFailed()),
                         _ => null,
                     });
                     return;
@@ -130,6 +142,12 @@ internal sealed class FakeDecoder : IPhotoDecoder
     public ImageSizes? Sizes { get; set; }
     /// <summary>Where light previews come from; <see cref="Origin.Disk"/> ones are then written to the disk cache.</summary>
     public Origin PreviewOrigin { get; set; } = Origin.Disk;
+    /// <summary>Size reported when a preview replies with <see cref="Reply.Deferred"/>.</summary>
+    public ImageSize DeferredSize { get; set; } = new(45_000, 30_000);
+    /// <summary>GPU bitmap size limit reported by <see cref="IsOversized"/>.</summary>
+    public int MaxBitmapSize { get; set; } = 16_384;
+    /// <summary>When true, <see cref="TryCreatePreviewFromHq"/> returns a tracked preview item.</summary>
+    public bool EnableHqBackfill { get; set; } = true;
 
     public readonly ConcurrentQueue<DisplayItem> Created = new();
     public readonly ConcurrentQueue<Decode> All = new();
@@ -178,10 +196,37 @@ internal sealed class FakeDecoder : IPhotoDecoder
     public async Task<HqDisplayItem?> LoadHq(Photo photo, bool allowLarge, CancellationToken ct) =>
         (HqDisplayItem?)await Begin(photo, DecodeKind.Hq, allowLarge, ct).ConfigureAwait(false);
 
-    public async Task<PreviewDisplayItem?> LoadPreview(Photo photo, Purpose purpose, CancellationToken ct)
+    public async Task<PreviewOutcome> LoadPreview(Photo photo, PreviewCost maxCost,
+        PreviewHint hint, CancellationToken ct)
     {
-        var kind = purpose == Purpose.PreviewHeavy ? DecodeKind.PreviewHeavy : DecodeKind.PreviewLight;
-        return (PreviewDisplayItem?)await Begin(photo, kind, false, ct).ConfigureAwait(false);
+        var kind = maxCost == PreviewCost.Heavy ? DecodeKind.PreviewHeavy : DecodeKind.PreviewLight;
+        var result = await Begin(photo, kind, false, ct).ConfigureAwait(false);
+        return result switch
+        {
+            PreviewOutcome outcome => outcome,
+            PreviewDisplayItem item => PreviewOutcome.Loaded(item),
+            _ => PreviewOutcome.NeedsHeavy()
+        };
+    }
+
+    public bool IsOversized(ImageSize size) => size.IsOversized(MaxBitmapSize);
+
+    public PreviewDisplayItem? TryCreatePreviewFromHq(HqDisplayItem hq)
+    {
+        if (!EnableHqBackfill || hq.IsErrorOrUndefined() || !hq.TryAcquire()) return null;
+        try
+        {
+            var meta = hq is TiledHqDisplayItem tiled
+                ? new ImageMetadata(tiled.Pyramid.FullWidth, tiled.Pyramid.FullHeight)
+                : new ImageMetadata(DeferredSize.Width, DeferredSize.Height);
+            var item = new PreviewDisplayItem(TestGpu.Bitmap(), Origin.Disk, meta);
+            Created.Enqueue(item);
+            return item;
+        }
+        finally
+        {
+            hq.Release();
+        }
     }
 
     public async Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, int width, int height)

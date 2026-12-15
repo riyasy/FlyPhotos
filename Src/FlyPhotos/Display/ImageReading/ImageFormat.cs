@@ -40,6 +40,12 @@ internal static class ImageFormats
         : codecs?.Raw(extension) == true ? ImageFormat.Raw
         : ImageFormat.Other;
 
+    /// <summary>True for JPEG XR extensions, whose WIC codec supports sub-resolution decode.</summary>
+    public static bool IsJpegXr(string extension) =>
+        extension.Equals(".jxr", StringComparison.OrdinalIgnoreCase) ||
+        extension.Equals(".wdp", StringComparison.OrdinalIgnoreCase) ||
+        extension.Equals(".hdp", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The extension a file of <paramref name="format"/> normally has, for the extension-keyed codec lookups.</summary>
     public static string ExtensionOf(ImageFormat format) => format switch
     {

@@ -10,15 +10,8 @@ internal enum Purpose
 {
     /// <summary>The first photo shown at launch: a fast embedded preview if there is one, else the full image.</summary>
     FirstPreview,
-    /// <summary>A small preview for the thumbnail strip and the preview cache.</summary>
+    /// <summary>A small preview for the thumbnail strip and the preview cache (cost-filtered by <see cref="PreviewPolicy"/>).</summary>
     Preview,
-    /// <summary>
-    /// The start of the <see cref="Preview"/> chain: only the steps that never decode the full image
-    /// (see <see cref="DecoderChains.IsHeavy"/>). Background loading tries these first, at full parallelism.
-    /// </summary>
-    PreviewLight,
-    /// <summary>The rest of the <see cref="Preview"/> chain after <see cref="PreviewLight"/>: the full-image decodes.</summary>
-    PreviewHeavy,
     /// <summary>The full image.</summary>
     Hq,
     /// <summary>The full image when it is larger than the GPU's maximum bitmap size: decoded into tiles.</summary>
@@ -82,53 +75,16 @@ internal sealed class CodecSupport(
 
 /// <summary>
 /// Which decoders to try, in order, for a format and purpose. Pure: deciding is kept apart from decoding
-/// (<see cref="ImageReader"/>) so the routing can be unit tested without files or a GPU.
+/// (<see cref="ImageReader"/>) and size-based cost filtering (<see cref="PreviewPolicy"/>) so routing is
+/// unit-tested without files or a GPU.
 /// </summary>
 internal static class DecoderChains
 {
-    /// <summary>
-    /// Whether a preview step decodes the full image to make a small one: hundreds of MB per decode, and no
-    /// codec limits itself when run in parallel (#276). Background loading runs these in a lane of their own
-    /// with few slots; everything else scales with the cores.
-    /// </summary>
-    /// <remarks>
-    /// Left light although large files cost more: <c>WicResized</c> for WebP (100 MB at 24 MP) and interlaced
-    /// PNG (39 MB), and <c>DdsResized</c> without mipmaps (106 MB). Typical files of those formats are small,
-    /// and their folders would lose parallelism for nothing.
-    /// </remarks>
-    public static bool IsHeavy(DecodeStep step, ImageFormat format, string extension) => step switch
-    {
-        // ImageMagick always decodes the whole image, as float pixels (326-631 MB at 24 MP).
-        DecodeStep.MagickResized => true,
-        // A half-size develop: 0.3-0.9 s and 100-200 MB at 24-45 MP.
-        DecodeStep.LibRawDeveloped => true,
-        // libheif decodes the primary image, then scales it (210-387 MB).
-        DecodeStep.HeifResized => true,
-        // Only JPEG decodes at reduced size. JXL and the long tail decode fully first (129 MB for a 29 MP JXL).
-        DecodeStep.MagicScalerResized => format != ImageFormat.Jpeg,
-        // A TIFF may need its entire image decoded even when WIC is only returning a thumbnail.
-        DecodeStep.WicResized => format == ImageFormat.Tiff,
-        // The DNG codec returns the full-size image as the thumbnail of an iPhone ProRAW (297 MB at 48 MP).
-        DecodeStep.WicEmbedded => format == ImageFormat.Raw && extension.Equals(".dng", StringComparison.OrdinalIgnoreCase),
-        _ => false
-    };
-
     /// <summary>The decoders to try, in order, for a file of <paramref name="format"/> and the given purpose.</summary>
-    /// <param name="extension">Used by the codec-support checks and the DNG preview split.</param>
+    /// <param name="extension">Used by the codec-support checks.</param>
     public static List<DecodeStep> For(ImageFormat format, string extension, Purpose purpose, ReadOptions options,
         CodecSupport codecs)
     {
-        // The preview chain split at its first heavy step: the light part, then the heavy rest.
-        if (purpose is Purpose.PreviewLight or Purpose.PreviewHeavy)
-        {
-            var preview = For(format, extension, Purpose.Preview, options, codecs);
-            int firstHeavy = preview.FindIndex(step => IsHeavy(step, format, extension));
-            if (firstHeavy < 0) firstHeavy = preview.Count;
-            return purpose == Purpose.PreviewLight
-                ? preview.GetRange(0, firstHeavy)
-                : preview.GetRange(firstHeavy, preview.Count - firstHeavy);
-        }
-
         var chain = new List<DecodeStep>(4);
 
         switch (purpose, format)

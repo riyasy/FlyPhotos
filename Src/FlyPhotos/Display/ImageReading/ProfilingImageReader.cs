@@ -45,11 +45,24 @@ internal static class ProfilingImageReader
         try
         {
             using var file = new ImageFile(path);
-            item = await ImageReader.Decode(d, file, purpose, step =>
+            if (purpose == Purpose.Preview)
             {
-                attempts++;
-                lastReader = step.ToString();
-            });
+                var outcome = await ImageReader.DecodePreview(d, file, PreviewCost.Heavy, onAttempt: step =>
+                {
+                    attempts++;
+                    lastReader = step.ToString();
+                });
+                item = outcome.Item;
+                if (outcome.Kind == PreviewOutcomeKind.DeferredToHq) lastReader = "DeferredToHq";
+            }
+            else
+            {
+                item = await ImageReader.Decode(d, file, purpose, step =>
+                {
+                    attempts++;
+                    lastReader = step.ToString();
+                });
+            }
         }
         catch (Exception ex) { Logger.Error(ex); }
         sw.Stop();

@@ -81,9 +81,9 @@ public sealed class PhotoDecoderTests
     public async Task A_cached_preview_opens_first_with_the_real_size()
     {
         var path = await Png("cached.png", 300, 100);
-        var loaded = await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview, CancellationToken.None);
-        Assert.IsNotNull(loaded);
-        var preview = loaded;
+        var loaded = await _decoder.LoadPreview(NewPhoto(path), PreviewCost.Light, ct: CancellationToken.None);
+        Assert.AreEqual(PreviewOutcomeKind.Loaded, loaded.Kind);
+        var preview = loaded.Item!;
         await _decoder.PutPreviewInDiskCache(path, preview, 300, 100);
         preview.Release();
 
@@ -98,7 +98,7 @@ public sealed class PhotoDecoderTests
     public async Task A_preview_released_before_its_disk_cache_write_is_not_written()
     {
         var path = await Png("released.png", 300, 100);
-        var preview = (await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview, CancellationToken.None))!;
+        var preview = (await _decoder.LoadPreview(NewPhoto(path), PreviewCost.Light, ct: CancellationToken.None)).Item!;
         preview.Release();
         Assert.IsTrue(preview.IsFreed);
 
@@ -113,7 +113,7 @@ public sealed class PhotoDecoderTests
         // Thirds: red, green, blue. The centre square of a 300 x 100 image is the green third.
         var path = await Png("thirds.png", 300, 100, x => x < 100 ? ((byte)255, (byte)0, (byte)0)
             : x < 200 ? ((byte)0, (byte)255, (byte)0) : ((byte)0, (byte)0, (byte)255));
-        var preview = (await _decoder.LoadPreview(NewPhoto(path), Purpose.Preview, CancellationToken.None))!;
+        var preview = (await _decoder.LoadPreview(NewPhoto(path), PreviewCost.Light, ct: CancellationToken.None)).Item!;
         try
         {
             using var target = new CanvasRenderTarget(Ctrl, 40, 40);
@@ -200,5 +200,33 @@ public sealed class PhotoDecoderTests
         // Free the GPU bitmaps before the device goes.
         foreach (var p in _photos) p.Slots.Retire();
         _photos.Clear();
+    }
+
+    [TestMethod]
+    public async Task Backfill_preview_from_tiled_hq_owns_independent_bitmap()
+    {
+        using var gpu = new CanvasDevice();
+        int max = gpu.MaximumBitmapSizeInPixels;
+        if (max > 65536) Assert.Inconclusive($"This device takes bitmaps up to {max} px: too big to test cheaply");
+        using var gpuCtrl = new CanvasRenderTarget(gpu, 1, 1, 96);
+        _decoder = new PhotoDecoder(gpuCtrl);
+
+        var path = await Png("backfill.png", max + 16, 16);
+        var photo = NewPhoto(path);
+        var hq = await _decoder.LoadHq(photo, allowLarge: true, CancellationToken.None);
+        Assert.IsInstanceOfType<TiledHqDisplayItem>(hq);
+
+        var preview = _decoder.TryCreatePreviewFromHq(hq);
+        Assert.IsNotNull(preview);
+        Assert.AreEqual(new ImageMetadata(max + 16, 16), preview.Metadata);
+        Assert.IsTrue(preview.Bitmap.SizeInPixels.Width <= WicFrame.PreviewMaxSize);
+
+        // Releasing the tiled HQ must not dispose the backfilled preview bitmap.
+        hq.Release();
+        Assert.IsTrue(hq.IsFreed);
+        Assert.IsFalse(preview.IsFreed);
+        Assert.IsTrue(preview.Bitmap.SizeInPixels.Width > 0);
+        preview.Release();
+        Assert.IsTrue(preview.IsFreed);
     }
 }

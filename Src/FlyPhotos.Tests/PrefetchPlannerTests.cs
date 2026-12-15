@@ -179,4 +179,15 @@ public sealed class PrefetchPlannerTests
         var plan = Plan(centre: -1);
         Assert.AreEqual(0, plan.Start.Count + plan.Cancel.Count + plan.EvictAll.Count + plan.EvictHq.Count);
     }
+
+    [TestMethod]
+    public void HeavyLimitScalesWithCoresUpToSixAndLeavesLightSlots()
+    {
+        Assert.AreEqual(new JobLimits(1, 1, 2, 2), JobLimits.ForCores(2));
+        Assert.AreEqual(new JobLimits(3, 2, 4, 2), JobLimits.ForCores(4));
+        Assert.AreEqual(new JobLimits(5, 3, 4, 2), JobLimits.ForCores(6));
+        Assert.AreEqual(new JobLimits(7, 4, 4, 2), JobLimits.ForCores(8));
+        Assert.AreEqual(new JobLimits(8, 6, 4, 2), JobLimits.ForCores(12));
+        Assert.AreEqual(new JobLimits(8, 6, 4, 2), JobLimits.ForCores(32));
+    }
 }

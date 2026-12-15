@@ -6,6 +6,8 @@ using FlyPhotos.Core;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Services;
 using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Effects;
+using Windows.Foundation;
 
 namespace FlyPhotos.Display.ImageReading;
 
@@ -33,10 +35,19 @@ internal interface IPhotoDecoder
     Task<HqDisplayItem?> LoadHq(Photo photo, bool allowLarge, CancellationToken ct);
 
     /// <summary>
-    /// The preview. Null when the light pass found nothing and the preview needs a full-image decode
-    /// (<see cref="Purpose.PreviewHeavy"/>). <paramref name="ct"/> stops a RAW develop: OperationCanceledException.
+    /// The preview outcome: loaded bitmap, hand-off to the heavy lane, deferred to HQ (too large to resize), or failed.
+    /// <paramref name="maxCost"/> selects the light lane or heavy follow-up lane; <paramref name="ct"/> stops a RAW develop.
     /// </summary>
-    Task<PreviewDisplayItem?> LoadPreview(Photo photo, Purpose purpose, CancellationToken ct);
+    Task<PreviewOutcome> LoadPreview(Photo photo, PreviewCost maxCost, PreviewHint hint, CancellationToken ct);
+
+    /// <summary>True when <paramref name="size"/> exceeds the GPU's maximum bitmap dimension.</summary>
+    bool IsOversized(ImageSize size);
+
+    /// <summary>
+    /// Creates an independent &lt;= 800 px preview bitmap from a loaded HQ item under its own lease (used to backfill
+    /// photos whose preview resize was deferred to HQ). Returns null when the HQ has no bitmap, was freed, or fails.
+    /// </summary>
+    PreviewDisplayItem? TryCreatePreviewFromHq(HqDisplayItem hq);
 
     /// <summary>Writes a preview to the disk cache under its own lease (it may be released meanwhile).</summary>
     Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, int width, int height);
@@ -101,8 +112,56 @@ internal sealed class PhotoDecoder : IPhotoDecoder
         return hq;
     });
 
-    public Task<PreviewDisplayItem?> LoadPreview(Photo photo, Purpose purpose, CancellationToken ct) =>
-        Task.Run(() => ImageReader.GetPreview(_device, photo.FilePath, purpose, ct));
+    public Task<PreviewOutcome> LoadPreview(Photo photo, PreviewCost maxCost, PreviewHint hint = default,
+        CancellationToken ct = default) =>
+        Task.Run(() => ImageReader.GetPreview(_device, photo.FilePath, maxCost, hint, ct));
+
+    public bool IsOversized(ImageSize size) => size.IsOversized(_device.Device.MaximumBitmapSizeInPixels);
+
+    public PreviewDisplayItem? TryCreatePreviewFromHq(HqDisplayItem hq)
+    {
+        if (hq.Bitmap is not { } src || hq.IsErrorOrUndefined() || !hq.TryAcquire()) return null;
+        try
+        {
+            int fullW, fullH;
+            if (hq is TiledHqDisplayItem tiled)
+            {
+                fullW = tiled.Pyramid.FullWidth;
+                fullH = tiled.Pyramid.FullHeight;
+            }
+            else
+            {
+                fullW = (int)src.SizeInPixels.Width;
+                fullH = (int)src.SizeInPixels.Height;
+                if (hq.Rotation is 90 or 270) (fullW, fullH) = (fullH, fullW);
+            }
+
+            var (w, h) = WicFrame.Fit(src.SizeInPixels.Width, src.SizeInPixels.Height, WicFrame.PreviewMaxSize);
+            // Own an independent GPU bitmap so evicting TiledHqDisplayItem (and its Overview) never frees the preview.
+            var target = new CanvasRenderTarget(_device.Device, w, h, 96);
+            try
+            {
+                using var clamped = new BorderEffect
+                {
+                    Source = src,
+                    ExtendX = CanvasEdgeBehavior.Clamp,
+                    ExtendY = CanvasEdgeBehavior.Clamp
+                };
+                using (var ds = target.CreateDrawingSession())
+                    ds.DrawImage(clamped, new Rect(0, 0, w, h), src.Bounds, 1, CanvasImageInterpolation.HighQualityCubic);
+                return new PreviewDisplayItem(target, Origin.Disk, new ImageMetadata(fullW, fullH), hq.Rotation);
+            }
+            catch
+            {
+                target.Dispose();
+                return null;
+            }
+        }
+        finally
+        {
+            hq.Release();
+        }
+    }
 
     public Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, int width, int height) =>
         Task.Run(() => PutInDiskCache(path, preview, width, height));

@@ -284,28 +284,42 @@ public sealed class WicFrameTests
     [TestMethod]
     public async Task Network_hq_decode_releases_file_handle_immediately()
     {
-        const string path = @"Q:\fly_test_data_3\arw_issues_cropping_015.jpg";
-        if (!File.Exists(path)) Assert.Inconclusive("Network test file on Q: is not mounted.");
+        var shareDir = Environment.GetEnvironmentVariable("FLY_NETWORK_TEST_DIR");
+        if (string.IsNullOrWhiteSpace(shareDir) || !Directory.Exists(shareDir))
+            Assert.Inconclusive("FLY_NETWORK_TEST_DIR not set to a writable network share.");
 
-        FlyPhotos.Infra.Configuration.AppConfig.Settings = new FlyPhotos.Infra.Configuration.AppSettings();
-        using var gpu = new Microsoft.Graphics.Canvas.CanvasDevice();
-        using var target = new Microsoft.Graphics.Canvas.CanvasRenderTarget(gpu, 1, 1, 96);
-        ImageReader.Initialize(target);
-
-        var (item, oversized) = await ImageReader.GetHqImage(target, path);
+        var path = Path.Combine(shareDir, $"fly_handle_test_{Guid.NewGuid():N}.jpg");
         try
         {
-            Assert.IsNotNull(item);
-            Assert.IsFalse(oversized);
+            using (var encoded = await Jpeg(64, 64))
+            using (var src = encoded.AsStreamForRead())
+            using (var dst = File.Create(path))
+                await src.CopyToAsync(dst);
+
+            FlyPhotos.Infra.Configuration.AppConfig.Settings = new FlyPhotos.Infra.Configuration.AppSettings();
+            using var gpu = new Microsoft.Graphics.Canvas.CanvasDevice();
+            using var target = new Microsoft.Graphics.Canvas.CanvasRenderTarget(gpu, 1, 1, 96);
+            ImageReader.Initialize(target);
+
+            var (item, oversized) = await ImageReader.GetHqImage(target, path);
+            try
+            {
+                Assert.IsNotNull(item);
+                Assert.IsFalse(oversized);
+            }
+            finally
+            {
+                item?.Release();
+            }
+
+            // ImageFile is disposed: opening the temp copy exclusively must succeed with no phantom WinRT handle.
+            using var exclusive = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+            Assert.IsTrue(exclusive.Length > 0);
         }
         finally
         {
-            item?.Release();
+            if (File.Exists(path)) File.Delete(path);
         }
-
-        // ImageFile is disposed: opening exclusively must succeed with no phantom WinRT handle.
-        using var exclusive = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
-        Assert.IsTrue(exclusive.Length > 0);
     }
 
     /// <summary>A grey JPEG of the given size in memory, optionally with an EXIF orientation tag and a red

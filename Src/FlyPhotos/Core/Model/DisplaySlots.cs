@@ -51,6 +51,14 @@ internal sealed class DisplaySlots
     /// </summary>
     public bool KnownOversized { get; set; }
 
+    private volatile bool _previewDeferred;
+
+    /// <summary>
+    /// Preview resize was skipped because the image is too large to scale for a thumbnail; read by a concurrent HQ
+    /// load on the thread pool so it knows to backfill the preview once HQ arrives.
+    /// </summary>
+    public bool PreviewDeferred { get => _previewDeferred; set => _previewDeferred = value; }
+
     /// <summary>
     /// Whether the image is known to exceed the GPU's maximum bitmap size (<paramref name="maxSize"/>), so the HQ
     /// load can go straight to the tiled reader and skip the normal decoders, which would fail. Known when an

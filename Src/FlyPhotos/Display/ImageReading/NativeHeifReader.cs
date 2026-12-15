@@ -11,24 +11,18 @@ internal static class NativeHeifReader
 {
     /// <summary>
     /// Gets the embedded thumbnail using the high-performance native HeifDecoder. Without one, a preview scaled
-    /// from a full decode, unless <paramref name="embeddedOnly"/>: then null.
+    /// from a full decode, unless <paramref name="embeddedOnly"/>: then null. Records the primary image's size
+    /// in <paramref name="primarySize"/> even when no embedded thumbnail exists.
     /// </summary>
     public static PreviewDisplayItem? GetEmbedded(ICanvasResourceCreatorWithDpi ctrl, string inputPath,
-        bool embeddedOnly = false)
+        out ImageSize? primarySize, bool embeddedOnly = false)
     {
-        // 1. Call our new native decoder to get the thumbnail's pixel data and dimensions.
-        using var heifImage = NativeHeifWrapper.DecodeThumbnail(inputPath, embeddedOnly);
-
-        // 2. No thumbnail is the expected outcome for some files.
+        using var heifImage = NativeHeifWrapper.DecodeThumbnail(inputPath, embeddedOnly, out int pw, out int ph);
+        primarySize = pw > 0 && ph > 0 ? new ImageSize(pw, ph) : null;
         if (heifImage == null) return null;
 
-        // 3. Create the Win2D bitmap directly from the native pixels.
         var canvasBitmap = heifImage.ToBitmap(ctrl);
-
-        // 4. Create the metadata using the primary image dimensions, which our native code provides.
         var metaData = new ImageMetadata(heifImage.PrimaryImageWidth, heifImage.PrimaryImageHeight);
-
-        // 5. Return the complete display item.
         return new PreviewDisplayItem(canvasBitmap, Origin.Disk, metaData);
     }
 

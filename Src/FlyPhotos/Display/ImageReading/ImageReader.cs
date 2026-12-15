@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Infra.Configuration;
+using FlyPhotos.Infra.Interop;
 using FlyPhotos.Services;
 using Microsoft.Graphics.Canvas;
 using NLog;
@@ -38,6 +39,7 @@ internal static class ImageReader
     {
         _indicators = new IndicatorFactory(d2dCanvas);
         _loadingIndicator = null;
+        _deferredPreviewIndicator = null;
     }
 
     /// <summary>
@@ -50,8 +52,7 @@ internal static class ImageReader
         if (!File.Exists(path)) return new StaticHqDisplayItem(_indicators.FileNotFound, Origin.ErrorScreen);
         // Open-exit-zoom skips the cached preview so the zoom plays on the full image. A PDF's full image has no
         // pixels of its own (its renderer shows the preview until its first render lands), so a cached PDF preview
-        // is shown first either way. With no cached one, the chain goes straight to the HQ: a PDF preview would
-        // cost a full page render, the same as the renderer's own first render.
+        // is shown first either way.
         var useDiskCache = !AppConfig.Settings.OpenExitZoom ||
                            ImageFormats.FromExtension(Path.GetExtension(path)) == ImageFormat.Pdf;
         if (useDiskCache && await FromDiskCache(d2dCanvas, path) is { } cached) return cached;
@@ -59,50 +60,37 @@ internal static class ImageReader
         using var file = new ImageFile(path);
         if (await Decode(d2dCanvas, file, Purpose.FirstPreview) is { } item) return item;
 
-        // The single-bitmap path cannot upload oversized images. Prefer a cheap preview before tiled HQ.
+        // The single-bitmap path cannot upload oversized images. Only show a zero/sub-res preview before tiled HQ
+        // (embedded thumbnail, or <=40 MP JPEG/JXR 1/8 IDCT); full-decode resizes would repeat tiled HQ's work.
         if (await IsOversized(d2dCanvas, file))
         {
-            // Resizing an oversized TIFF can take a full decode. Let the tiled HQ be its first decode.
-            if (file.Format == ImageFormat.Tiff)
-                return await Decode(d2dCanvas, file, Purpose.PreviewLight);
-            // A resized PNG or BMP repeats the full decode that the tiled reader has to do next.
-            if (file.Format is ImageFormat.Png or ImageFormat.Bmp)
-                return null;
-            if (await Decode(d2dCanvas, file, Purpose.Preview) is { } preview)
-                return preview;
+            bool instantOnly = !(file.Format == ImageFormat.Jpeg || ImageFormats.IsJpegXr(file.Extension));
+            var preview = await DecodePreview(d2dCanvas, file, PreviewCost.Light, instantOnly: instantOnly);
+            return preview.Kind == PreviewOutcomeKind.Loaded ? preview.Item : null;
         }
         return HqFailed();
     }
 
-    private static bool IsJpegXr(string extension) =>
-        extension.Equals(".jxr", StringComparison.OrdinalIgnoreCase) ||
-        extension.Equals(".wdp", StringComparison.OrdinalIgnoreCase) ||
-        extension.Equals(".hdp", StringComparison.OrdinalIgnoreCase);
-
     /// <summary>
-    /// Loads a low-resolution preview of an image suitable for the thumbnail ribbon or preview: the disk
-    /// cache, else an embedded preview (EXIF thumbnail, embedded JPEG), else a resized decode.
+    /// Loads a low-resolution preview for the thumbnail strip or preview cache: disk cache, else embedded preview,
+    /// else a size-classified resized decode up to <paramref name="maxCost"/>.
     /// </summary>
-    /// <param name="purpose">
-    /// <see cref="Purpose.Preview"/>: the whole chain. Background loading splits it in two passes:
-    /// <see cref="Purpose.PreviewLight"/>, then <see cref="Purpose.PreviewHeavy"/> where few run at once.
+    /// <param name="maxCost">
+    /// <see cref="PreviewCost.Light"/> for full-parallelism background loading; <see cref="PreviewCost.Heavy"/>
+    /// for the throttled follow-up lane (skips already-tried light steps). Super-large files return
+    /// <see cref="PreviewOutcomeKind.DeferredToHq"/> instead of resizing.
     /// </param>
-    /// <returns>
-    /// The preview, or the error screen when nothing could read the file. Null only for the light pass when
-    /// it found nothing but heavy steps remain: the caller runs the heavy pass next.
-    /// </returns>
-    public static async Task<PreviewDisplayItem?> GetPreview(ICanvasResourceCreatorWithDpi d2dCanvas, string path,
-        Purpose purpose = Purpose.Preview, CancellationToken ct = default)
+    /// <param name="hint">Header metadata probed during the light pass so the heavy pass avoids re-probing.</param>
+    public static async Task<PreviewOutcome> GetPreview(ICanvasResourceCreatorWithDpi d2dCanvas, string path,
+        PreviewCost maxCost = PreviewCost.Heavy, PreviewHint hint = default, CancellationToken ct = default)
     {
-        if (!File.Exists(path)) return new PreviewDisplayItem(_indicators.FileNotFound, Origin.ErrorScreen);
-        if (await FromDiskCache(d2dCanvas, path) is { } cached) return cached;
+        if (!File.Exists(path))
+            return PreviewOutcome.Loaded(new PreviewDisplayItem(_indicators.FileNotFound, Origin.ErrorScreen));
+        if (await FromDiskCache(d2dCanvas, path) is { } cached)
+            return PreviewOutcome.Loaded(cached);
 
-        using var file = new ImageFile(path);
-        if (await Decode(d2dCanvas, file, purpose, ct: ct) is PreviewDisplayItem item) return item;
-
-        // Asked after Decode, so a mislabelled file is judged by the format its header showed.
-        if (purpose == Purpose.PreviewLight && ChainFor(file, Purpose.PreviewHeavy).Count > 0) return null;
-        return GetPreviewFailedIndicator();
+        using var file = new ImageFile(path, hint);
+        return await DecodePreview(d2dCanvas, file, maxCost, skipLightSteps: maxCost == PreviewCost.Heavy, ct: ct);
     }
 
     /// <summary>The error preview shown when no decoder could make a preview (shared bitmap, never freed).</summary>
@@ -113,20 +101,6 @@ internal static class ImageReader
     /// Loads the full high-quality image for display in the main viewer. Images over the GPU's maximum bitmap
     /// size fail every normal decoder, so they fall through to <see cref="LargeImageReader"/> as the last step.
     /// </summary>
-    /// <param name="knownOversized">
-    /// The caller already knows the image is too big (preview metadata, or an earlier call's
-    /// <c>Oversized</c>), so the doomed normal decode is skipped.
-    /// </param>
-    /// <param name="allowLarge">
-    /// False when prefetching a neighbour: an oversized image's tiles could take gigabytes, so it is not
-    /// decoded yet.
-    /// </param>
-    /// <param name="ct">Cancels a large decode or a RAW develop (the user moved on). Other decodes don't observe it.</param>
-    /// <returns>
-    /// <c>Item</c>: the image, or the error screen when nothing could read it; null when an oversized image
-    /// was not allowed here or its decode was cancelled, so the caller retries later. <c>Oversized</c>: the
-    /// image is too big for a single GPU bitmap; pass it back as <paramref name="knownOversized"/>.
-    /// </returns>
     public static async Task<(HqDisplayItem? Item, bool Oversized)> GetHqImage(ICanvasResourceCreatorWithDpi d2dCanvas,
         string path, bool knownOversized = false, bool allowLarge = true, CancellationToken ct = default)
     {
@@ -162,9 +136,9 @@ internal static class ImageReader
         return (HqFailed(), true);
     }
 
-    // The shared placeholder; reset by Initialize. Made on first use, like the bitmap behind it. A race may make two;
-    // both are shared and never freed.
+    // Shared placeholders; reset by Initialize. Made on first use, never freed.
     private static DisplayItem? _loadingIndicator;
+    private static DisplayItem? _deferredPreviewIndicator;
 
     /// <summary>
     /// The placeholder shown while nothing of a photo is loaded yet: one shared item (never freed, needs no lease),
@@ -173,16 +147,23 @@ internal static class ImageReader
     public static DisplayItem GetLoadingIndicator() =>
         _loadingIndicator ??= new PreviewDisplayItem(_indicators.Loading, Origin.ErrorScreen);
 
+    /// <summary>The calm icon tile shown in the thumbnail strip when a super-large image's preview is deferred to HQ.</summary>
+    public static DisplayItem GetDeferredPreviewIndicator() =>
+        _deferredPreviewIndicator ??= new PreviewDisplayItem(_indicators.DeferredPreview, Origin.ErrorScreen);
+
     /// <summary>
-    /// Runs the decoder chain for the file's format; null when every decoder failed. Only then, or before a fallback
-    /// ImageMagick step, is the header read: a file whose content doesn't match its extension is decoded once more
-    /// as what it really is.
+    /// Runs the non-preview decoder chain (<see cref="Purpose.FirstPreview"/>, <see cref="Purpose.Hq"/>, or
+    /// <see cref="Purpose.Large"/>); null when every decoder failed. Corrects mislabelled files from the header.
     /// </summary>
-    /// <param name="onAttempt">Called before each reader runs (the profiler counts and names them).</param>
-    /// <param name="ct">Cancels a large decode or a RAW develop; surfaces as OperationCanceledException.</param>
     internal static async Task<DisplayItem?> Decode(ICanvasResourceCreatorWithDpi ctrl, ImageFile file,
         Purpose purpose, Action<DecodeStep>? onAttempt = null, CancellationToken ct = default)
     {
+        if (purpose == Purpose.Preview)
+        {
+            var preview = await DecodePreview(ctrl, file, PreviewCost.Heavy, onAttempt: onAttempt, ct: ct);
+            return preview.Item;
+        }
+
         var format = file.Format;
         var chain = ChainFor(file, purpose);
         bool fullImage = purpose is Purpose.Hq or Purpose.FirstPreview;
@@ -196,6 +177,173 @@ internal static class ImageReader
         return corrected.SequenceEqual(chain) ? null : await RunChain(ctrl, file, corrected, onAttempt, fullImage, ct);
     }
 
+    /// <summary>
+    /// Runs the <see cref="Purpose.Preview"/> chain with per-step <see cref="PreviewPolicy"/> classification and
+    /// lazy header format correction. Exposed internally for tests and <see cref="ProfilingImageReader"/>.
+    /// </summary>
+    internal static async Task<PreviewOutcome> DecodePreview(ICanvasResourceCreatorWithDpi ctrl, ImageFile file,
+        PreviewCost maxCost, bool skipLightSteps = false, bool instantOnly = false,
+        Action<DecodeStep>? onAttempt = null, CancellationToken ct = default)
+    {
+        var format = file.Format;
+        var chain = ChainFor(file, Purpose.Preview);
+        var pass = await RunPreviewChain(ctrl, file, chain, maxCost, skipLightSteps, instantOnly, onAttempt, ct);
+        if (pass.LoadedItem != null) return PreviewOutcome.Loaded(pass.LoadedItem);
+
+        if (pass.SwitchedFormat || (!pass.SawHeavy && !pass.SawSkipped))
+        {
+            await file.CorrectFormatFromHeaderAsync();
+            if (file.Format != format)
+            {
+                var corrected = ChainFor(file, Purpose.Preview);
+                if (!corrected.SequenceEqual(chain))
+                {
+                    // Switched to the real format: run from the start of the corrected chain (never skip light steps).
+                    pass = await RunPreviewChain(ctrl, file, corrected, maxCost, skipLightSteps: false, instantOnly,
+                        onAttempt, ct);
+                    if (pass.LoadedItem != null) return PreviewOutcome.Loaded(pass.LoadedItem);
+                }
+            }
+        }
+
+        if (pass.SawHeavy) return PreviewOutcome.NeedsHeavy(file.ToPreviewHint());
+        if (pass.SawSkipped && file.Size is { IsValid: true } size) return PreviewOutcome.DeferredToHq(size);
+        return PreviewOutcome.Failed();
+    }
+
+    private readonly record struct PreviewPassResult(
+        PreviewDisplayItem? LoadedItem = null,
+        bool SawHeavy = false,
+        bool SawSkipped = false,
+        bool SwitchedFormat = false);
+
+    private static async Task<PreviewPassResult> RunPreviewChain(ICanvasResourceCreatorWithDpi ctrl, ImageFile file,
+        List<DecodeStep> chain, PreviewCost maxCost, bool skipLightSteps, bool instantOnly,
+        Action<DecodeStep>? onAttempt, CancellationToken ct)
+    {
+        bool sawHeavy = false;
+        bool sawSkipped = false;
+
+        foreach (var step in chain)
+        {
+            // ImageMagick would show a misnamed AVIF, GIF or APNG as a still (#252): let DecodePreview switch first.
+            if (step == DecodeStep.MagickResized && step != chain[0] && await file.CorrectFormatFromHeaderAsync())
+                return new PreviewPassResult(SwitchedFormat: true);
+
+            bool isInstant = PreviewPolicy.IsInstantStep(step, file.Format, file.Extension);
+            if (instantOnly && !isInstant) continue;
+
+            if (isInstant)
+            {
+                if (skipLightSteps) continue;
+                var (item, failed) = await TryRunPreviewStep(step, ctrl, file, onAttempt, ct);
+                if (item != null) return new PreviewPassResult(LoadedItem: item);
+                // A container read failure on an instant step (e.g. PNG renamed .heic) switches format immediately.
+                if (failed && file.Size == null && await file.CorrectFormatFromHeaderAsync())
+                    return new PreviewPassResult(SwitchedFormat: true);
+                continue;
+            }
+
+            // Never-light steps (Magick, LibRaw develop) hand off to Heavy without probing in the Light pass,
+            // unless the image size is already known (then Classify can Skip oversized fallbacks immediately).
+            if (maxCost == PreviewCost.Light && file.Size == null && PreviewPolicy.IsNeverLight(step))
+            {
+                sawHeavy = true;
+                break;
+            }
+
+            if (!await EnsureHeaderForStepAsync(step, file))
+            {
+                if (file.Size == null && await file.CorrectFormatFromHeaderAsync())
+                    return new PreviewPassResult(SwitchedFormat: true);
+                // LibRawDeveloped is already half-size and cancellable: allow it in Heavy when no header probe exists.
+                if (step != DecodeStep.LibRawDeveloped) continue;
+            }
+
+            var cost = file.Size is { IsValid: true } size
+                ? PreviewPolicy.Classify(step, file.Format, file.Extension, size, file.DdsHeader)
+                : PreviewCost.Heavy;
+
+            if (cost == PreviewCost.Skip)
+            {
+                sawSkipped = true;
+                continue;
+            }
+            if (cost > maxCost)
+            {
+                sawHeavy = true;
+                break;
+            }
+            if (skipLightSteps && cost == PreviewCost.Light) continue;
+
+            var (decoded, _) = await TryRunPreviewStep(step, ctrl, file, onAttempt, ct);
+            if (decoded != null) return new PreviewPassResult(LoadedItem: decoded);
+        }
+
+        return new PreviewPassResult(SawHeavy: sawHeavy, SawSkipped: sawSkipped);
+    }
+
+    private static async Task<(PreviewDisplayItem? Item, bool Failed)> TryRunPreviewStep(DecodeStep step,
+        ICanvasResourceCreatorWithDpi ctrl, ImageFile file, Action<DecodeStep>? onAttempt, CancellationToken ct)
+    {
+        onAttempt?.Invoke(step);
+        try
+        {
+            return (await Run(step, ctrl, file, ct) as PreviewDisplayItem, false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            Logger.Error(ex, "{0} failed for {1}", step, file.Path);
+            return (null, true);
+        }
+    }
+
+    /// <summary>
+    /// Ensures <see cref="ImageFile.Size"/> (and <see cref="ImageFile.DdsHeader"/> for DDS) is populated using the
+    /// step's own lightweight header reader. Returns false when the codec cannot parse the file's header.
+    /// </summary>
+    private static async Task<bool> EnsureHeaderForStepAsync(DecodeStep step, ImageFile file)
+    {
+        if (step == DecodeStep.DdsResized)
+            return await file.TryProbeDdsHeaderAsync() != null;
+
+        if (file.Size is { IsValid: true }) return true;
+
+        switch (step)
+        {
+            case DecodeStep.WicResized or DecodeStep.WicEmbedded or DecodeStep.MagicScalerResized:
+                try
+                {
+                    await file.GetWicDecoderAsync();
+                    return file.Size is { IsValid: true };
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+
+            case DecodeStep.MagickResized:
+                return LargeImageReader.TryProbeMagickSize(file) is { IsValid: true };
+
+            case DecodeStep.HeifResized:
+                // Only reached without a cached size if HeifEmbeddedOnly was skipped; probe header without decoding.
+                try
+                {
+                    using var ignored = NativeHeifWrapper.DecodeThumbnail(file.ReleaseForPathReader(),
+                        embeddedOnly: true, out int pw, out int ph);
+                    file.RecordSize(pw, ph);
+                    return file.Size is { IsValid: true };
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+
+            default:
+                return false;
+        }
+    }
+
     /// <summary>The decoder chain for the file's current format, with the user's settings.</summary>
     private static List<DecodeStep> ChainFor(ImageFile file, Purpose purpose) =>
         DecoderChains.For(file.Format, file.Extension, purpose,
@@ -206,21 +354,17 @@ internal static class ImageReader
     /// Tries each step in order and returns the first item decoded, or null when all failed. A step that throws
     /// is logged and skipped; cancellation through <paramref name="ct"/> is not swallowed.
     /// </summary>
-    /// <param name="stopWhenOversized">
-    /// Full-image chains: stop for images over the GPU's maximum bitmap size. Check after a step fails, or
-    /// before WIC for formats that can otherwise spend seconds decoding a bitmap the GPU can't upload.
-    /// </param>
     private static async Task<DisplayItem?> RunChain(ICanvasResourceCreatorWithDpi ctrl, ImageFile file,
         List<DecodeStep> chain, Action<DecodeStep>? onAttempt, bool stopWhenOversized, CancellationToken ct)
     {
         foreach (var step in chain)
         {
             if (stopWhenOversized && step == DecodeStep.WicHq &&
-                (file.Format is ImageFormat.Jpeg or ImageFormat.Bmp || IsJpegXr(file.Extension)) &&
+                (file.Format is ImageFormat.Jpeg or ImageFormat.Bmp || ImageFormats.IsJpegXr(file.Extension)) &&
                 await IsOversizedBeforeWic(ctrl, file))
                 return null;
             // ImageMagick would show a misnamed AVIF, GIF or APNG as a still (#252): let Decode switch chains first.
-            if (step is DecodeStep.MagickHq or DecodeStep.MagickResized && step != chain[0]
+            if (step == DecodeStep.MagickHq && step != chain[0]
                 && await file.CorrectFormatFromHeaderAsync()) return null;
             onAttempt?.Invoke(step);
             try
@@ -239,15 +383,15 @@ internal static class ImageReader
 
     /// <summary>
     /// Runs one reader: null for a routine miss (e.g. no embedded thumbnail), throws on failure; only
-    /// <see cref="RunChain"/> catches and logs. An arm whose reader opens the file by path passes
-    /// <see cref="ImageFile.ReleaseForPathReader"/>, never <c>file.Path</c> (ReleaseForPathReaderTests checks it).
+    /// <see cref="RunChain"/> / <see cref="RunPreviewChain"/> catches and logs. An arm whose reader opens the file
+    /// by path passes <see cref="ImageFile.ReleaseForPathReader"/>, never <c>file.Path</c> (ReleaseForPathReaderTests checks it).
     /// </summary>
     internal static async Task<DisplayItem?> Run(DecodeStep step, ICanvasResourceCreatorWithDpi ctrl, ImageFile file,
         CancellationToken ct = default) =>
         step switch
         {
-            DecodeStep.HeifEmbeddedOnly => NativeHeifReader.GetEmbedded(ctrl, file.ReleaseForPathReader(), embeddedOnly: true),
-            DecodeStep.HeifResized => NativeHeifReader.GetEmbedded(ctrl, file.ReleaseForPathReader()),
+            DecodeStep.HeifEmbeddedOnly => RunHeifEmbedded(ctrl, file.ReleaseForPathReader(), file, embeddedOnly: true),
+            DecodeStep.HeifResized => RunHeifEmbedded(ctrl, file.ReleaseForPathReader(), file, embeddedOnly: false),
             DecodeStep.HeifHq => await NativeHeifReader.GetHq(ctrl, file),
             DecodeStep.AvifHq => await NativeAvifReader.GetHq(ctrl, file),
             DecodeStep.DdsHq => NativeDdsReader.GetHq(ctrl, file.ReleaseForPathReader()),
@@ -280,6 +424,14 @@ internal static class ImageReader
             _ => throw new ArgumentOutOfRangeException(nameof(step), step, null)
         };
 
+    private static PreviewDisplayItem? RunHeifEmbedded(ICanvasResourceCreatorWithDpi ctrl, string path, ImageFile file,
+        bool embeddedOnly)
+    {
+        var item = NativeHeifReader.GetEmbedded(ctrl, path, out var primarySize, embeddedOnly);
+        file.RecordSize(primarySize);
+        return item;
+    }
+
     /// <summary>The file's cached preview, or null on a cache miss.</summary>
     private static async Task<PreviewDisplayItem?> FromDiskCache(ICanvasResourceCreatorWithDpi d2dCanvas, string path)
     {
@@ -290,11 +442,6 @@ internal static class ImageReader
     /// <summary>
     /// Whether the dimensions exceed the GPU's maximum bitmap size and the file has a tiled reader.
     /// </summary>
-    /// <remarks>
-    /// Never true for a format with no tiled decoder (DDS caps its decode at the GPU limit, PDF has no pixel
-    /// size): "too big" couldn't change what happens, and the probe would run WIC and ImageMagick on a format
-    /// they don't read.
-    /// </remarks>
     private static async Task<bool> IsOversized(ICanvasResourceCreatorWithDpi d2dCanvas, ImageFile file) =>
         file.Oversized ??= ChainFor(file, Purpose.Large).Count > 0 &&
                            await LargeImageReader.IsOversizedAsync(file, d2dCanvas.Device.MaximumBitmapSizeInPixels);

@@ -47,6 +47,7 @@ internal sealed class ThumbnailTiles : IDisposable
     private CanvasDevice? _device;
     private CompositionGraphicsDevice? _graphics;
     private CompositionDrawingSurface? _placeholder;
+    private CompositionDrawingSurface? _deferred;
     private CanvasImageBrush? _brush;
     // Side of every surface: the tile's size on screen, so the compositor shows them 1:1.
     private int _pixels;
@@ -87,6 +88,7 @@ internal sealed class ThumbnailTiles : IDisposable
             _tiles.Remove(position);
             tile.Visual.IsVisible = false;
             tile.Preview = null;
+            tile.Deferred = false;
             _spare.Push(tile);
         }
         _outOfReach.Clear();
@@ -114,7 +116,8 @@ internal sealed class ThumbnailTiles : IDisposable
 
             var photo = getPhoto(nav.Keys[position]);
             var candidate = photo?.Slots.Preview;
-            if (!isNew && ReferenceEquals(tile!.Preview, candidate)) continue;
+            bool deferred = candidate == null && photo?.Slots.PreviewDeferred == true;
+            if (!isNew && ReferenceEquals(tile!.Preview, candidate) && tile.Deferred == deferred) continue;
 
             var preview = photo?.Slots.AcquireThumbnailPreview();
             try
@@ -122,8 +125,9 @@ internal sealed class ThumbnailTiles : IDisposable
                 bool canDraw = preview != null && ReferenceEquals(preview.Bitmap.Device, _device);
                 if (canDraw) Draw(tile!.Surface, preview!, tileSize);
                 HasDrawn |= canDraw;
-                tile!.Brush.Surface = canDraw ? tile.Surface : _placeholder;
+                tile!.Brush.Surface = canDraw ? tile.Surface : deferred ? _deferred : _placeholder;
                 tile.Preview = preview ?? candidate;
+                tile.Deferred = deferred;
             }
             finally { preview?.Release(); }
             if (isNew) tile.Visual.IsVisible = true;
@@ -144,6 +148,7 @@ internal sealed class ThumbnailTiles : IDisposable
         foreach (var tile in _tiles.Values)
         {
             tile.Preview = null;
+            tile.Deferred = false;
             tile.Brush.Surface = _placeholder;
         }
     }
@@ -159,6 +164,8 @@ internal sealed class ThumbnailTiles : IDisposable
         HasDrawn = false;
         _placeholder?.Dispose();
         _placeholder = null;
+        _deferred?.Dispose();
+        _deferred = null;
         _brush?.Dispose();
         _brush = null;
         _graphics?.Dispose();
@@ -189,6 +196,7 @@ internal sealed class ThumbnailTiles : IDisposable
             _brush = new CanvasImageBrush(device) { Interpolation = CanvasImageInterpolation.MultiSampleLinear };
             _pixels = pixels;
             _placeholder = CreateSurface();
+            _deferred = CreateSurface();
         }
         else
         {
@@ -196,17 +204,26 @@ internal sealed class ThumbnailTiles : IDisposable
             _pixels = pixels;
             var size = new SizeInt32(pixels, pixels);
             _placeholder!.Resize(size);
+            _deferred!.Resize(size);
             foreach (var tile in _tiles.Values) tile.Surface.Resize(size);
             foreach (var tile in _spare) tile.Surface.Resize(size);
             Invalidate();
         }
 
+        DrawSharedSurface(_placeholder!, device, ImageReader.GetLoadingIndicator().Bitmap, pixels);
+        DrawSharedSurface(_deferred!, device, ImageReader.GetDeferredPreviewIndicator().Bitmap, pixels);
+    }
+
+    private void DrawSharedSurface(CompositionDrawingSurface surface, CanvasDevice device, CanvasBitmap? bitmap, int pixels)
+    {
         var rect = new Rect(0, 0, pixels, pixels);
-        using var ds = CanvasComposition.CreateDrawingSession(_placeholder, rect, 96);
-        ds.Clear(Colors.Transparent);
-        var loading = ImageReader.GetLoadingIndicator().Bitmap;
-        if (loading != null && ReferenceEquals(loading.Device, device))
-            ThumbnailDrawing.Draw(ds, _brush!, loading, rect, PlaceholderCornerFraction * pixels, 0);
+        using (var ds = CanvasComposition.CreateDrawingSession(surface, rect, 96))
+        {
+            ds.Clear(Colors.Transparent);
+            if (bitmap != null && ReferenceEquals(bitmap.Device, device))
+                ThumbnailDrawing.Draw(ds, _brush!, bitmap, rect, PlaceholderCornerFraction * pixels, 0);
+        }
+        _brush!.Image = null;
     }
 
     private CompositionDrawingSurface CreateSurface() =>
@@ -242,6 +259,7 @@ internal sealed class ThumbnailTiles : IDisposable
         public SpriteVisual Visual { get; }
         // Identity for redraw checks. Sampling the bitmap requires a fresh lease from the photo's slots.
         public PreviewDisplayItem? Preview { get; set; }
+        public bool Deferred { get; set; }
 
         public Tile(Compositor compositor, CompositionDrawingSurface surface)
         {

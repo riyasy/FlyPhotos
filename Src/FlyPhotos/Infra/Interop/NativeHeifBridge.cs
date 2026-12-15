@@ -223,11 +223,22 @@ public static class NativeHeifWrapper
     /// <returns>The decoded RGBA pixels and dimensions, or null if no thumbnail data is found or is empty.</returns>
     /// <exception cref="Exception">Thrown if the native DLL returns an error code during decoding,
     /// indicating issues like file not found, decoding errors, or no thumbnail found.</exception>
-    public static NativeImage DecodeThumbnail(string filePath, bool embeddedOnly = false)
+    public static NativeImage DecodeThumbnail(string filePath, bool embeddedOnly = false) =>
+        DecodeThumbnail(filePath, embeddedOnly, out _, out _);
+
+    /// <summary>
+    /// Decodes the thumbnail image from a HEIC/HEIF file and outputs the primary image's dimensions even when
+    /// <paramref name="embeddedOnly"/> returns null (<see cref="HeifError.NoThumbnailFound"/>).
+    /// </summary>
+    public static NativeImage DecodeThumbnail(string filePath, bool embeddedOnly,
+        out int primaryWidth, out int primaryHeight)
     {
         HeifError result = embeddedOnly
             ? NativeHeifBridge.ExtractEmbeddedThumbnail(filePath, out NativeHeifBridge.PixelBuffer buffer)
             : NativeHeifBridge.ExtractThumbnail(filePath, out buffer);
+
+        primaryWidth = buffer.primaryImageWidth;
+        primaryHeight = buffer.primaryImageHeight;
 
         if (embeddedOnly && result == HeifError.NoThumbnailFound) return null;
         if (result != HeifError.Ok)

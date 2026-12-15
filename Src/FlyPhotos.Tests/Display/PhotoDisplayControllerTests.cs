@@ -36,6 +36,7 @@ public sealed class PhotoDisplayControllerTests
         Assert.AreEqual(1, h.Decoder.WarmUps, "the disk cache is opened once, before the listing");
         Assert.AreEqual(1, h.Decoder.All.Count(d => d.Kind == DecodeKind.Hq && ReferenceEquals(d.Photo, h.Current)),
             "the first photo's HQ is loaded once, and kept (not decoded again by the cache)");
+        Assert.IsTrue(h.Strip.RedrawRequests >= 1, "publishing the full listing asks the thumbnail strip to redraw");
         h.CheckInvariants();
     }
 

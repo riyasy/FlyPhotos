@@ -30,22 +30,16 @@ internal static class LargeImageReader
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
 
     /// <summary>
-    /// Header-only fallback size check (no pixel decode): WIC, then a Magick ping for what WIC can't read.
+    /// Header-only fallback size check (no pixel decode): cached size, WIC, then a Magick ping for what WIC can't read.
     /// </summary>
     public static async Task<bool> IsOversizedAsync(ImageFile file, int maxSize)
     {
+        if (file.Size is { IsValid: true } known) return known.IsOversized(maxSize);
         if (await TryWicIsOversizedAsync(file, maxSize) is { } oversized) return oversized;
 
-        try
-        {
-            // A header ping: too short to need ReleaseForPathReader, which would cost the next reader a reopen.
-            var info = new MagickImageInfo(file.Path);
-            return info.Width > maxSize || info.Height > maxSize;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
+        if (TryProbeMagickSize(file) is { IsValid: true } magickSize)
+            return magickSize.IsOversized(maxSize);
+        return false;
     }
 
     /// <summary>Header-only WIC size check; null when WIC cannot open the file.</summary>
@@ -53,8 +47,27 @@ internal static class LargeImageReader
     {
         try
         {
-            var decoder = await BitmapDecoder.CreateAsync(await file.GetPartialReadStreamAsync());
+            var decoder = await file.GetWicDecoderAsync();
             return decoder.PixelWidth > maxSize || decoder.PixelHeight > maxSize;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Header-only ImageMagick ping (no pixel allocation); null when Magick cannot read the header.</summary>
+    public static ImageSize? TryProbeMagickSize(ImageFile file)
+    {
+        try
+        {
+            // A header ping: too short to need ReleaseForPathReader, which would cost the next reader a reopen.
+            var info = new MagickImageInfo(file.Path);
+            if (info.Width == 0 || info.Height == 0 || info.Width > int.MaxValue || info.Height > int.MaxValue)
+                return null;
+            var size = new ImageSize((int)info.Width, (int)info.Height);
+            file.RecordSize(size);
+            return size;
         }
         catch (Exception)
         {

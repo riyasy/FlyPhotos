@@ -49,9 +49,6 @@ public sealed class DecoderChainsTests
         CollectionAssert.AreEqual(new[] { D.HeifEmbeddedOnly, D.HeifResized, D.MagickResized }, Chain(".heic", Purpose.Preview));
     }
 
-    // The light chain is what background loading runs at full parallelism; a file it can't serve goes to the
-    // heavy lane (#276).
-
     [TestMethod]
     public void Window_positions_come_nearest_first_with_the_one_before_winning_a_tie()
     {
@@ -62,56 +59,14 @@ public sealed class DecoderChainsTests
     }
 
     [TestMethod]
-    public void Light_preview_of_heif_and_avif_is_the_stored_thumbnail_only()
+    public void Preview_chains_put_embedded_decoders_before_resizes_and_fallbacks()
     {
-        CollectionAssert.AreEqual(new[] { D.HeifEmbeddedOnly }, Chain(".heic", Purpose.PreviewLight));
-        CollectionAssert.AreEqual(new[] { D.HeifEmbeddedOnly }, Chain(".avif", Purpose.PreviewLight));
-    }
-
-    [TestMethod]
-    public void Light_preview_stops_before_the_first_full_image_decode()
-    {
-        // JXL has no thumbnail and no reduced-size decode: only the quick thumbnail attempt is light.
+        CollectionAssert.AreEqual(new[] { D.HeifEmbeddedOnly, D.HeifResized, D.MagickResized }, Chain(".heic", Purpose.Preview));
+        CollectionAssert.AreEqual(new[] { D.HeifEmbeddedOnly, D.HeifResized, D.MagickResized }, Chain(".avif", Purpose.Preview));
         CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagicScalerResized, D.MagickResized }, Chain(".jxl", Purpose.Preview));
-        CollectionAssert.AreEqual(new[] { D.WicEmbedded }, Chain(".jxl", Purpose.PreviewLight));
-        CollectionAssert.AreEqual(new[] { D.LibRawEmbedded, D.WicEmbedded }, Chain(".nef", Purpose.PreviewLight));
-        CollectionAssert.AreEqual(new[] { D.WicEmbedded }, Chain(".tif", Purpose.PreviewLight));
-        // ImageMagick only: nothing light at all.
-        Assert.AreEqual(0, Chain(".tga", Purpose.PreviewLight).Count);
-        // The DNG codec may return the full-size image as the thumbnail (iPhone ProRAW).
-        CollectionAssert.AreEqual(new[] { D.LibRawEmbedded }, Chain(".dng", Purpose.PreviewLight));
-    }
-
-    [TestMethod]
-    public void Light_preview_is_the_whole_chain_when_nothing_in_it_is_heavy()
-    {
-        foreach (var ext in new[] { ".png", ".gif", ".bmp", ".psd", ".svg", ".ico", ".dds" })
-            CollectionAssert.AreEqual(Chain(ext, Purpose.Preview), Chain(ext, Purpose.PreviewLight), ext);
-    }
-
-    [TestMethod]
-    public void Light_preview_of_jpeg_keeps_its_reduced_size_decode_and_drops_only_the_magick_fallback()
-    {
         CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagicScalerResized, D.MagickResized }, Chain(".jpg", Purpose.Preview));
-        CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagicScalerResized }, Chain(".jpg", Purpose.PreviewLight));
-    }
-
-    [TestMethod]
-    public void Light_preview_is_a_prefix_of_the_preview_chain_without_heavy_steps()
-    {
-        foreach (var ext in new[] { ".jpg", ".png", ".gif", ".webp", ".bmp", ".tif", ".heic", ".avif", ".psd", ".svg",
-                     ".ico", ".dds", ".nef", ".dng", ".jxl", ".tga", ".xyz" })
-        {
-            var format = ImageFormats.FromExtension(ext, Codecs);
-            var full = Chain(ext, Purpose.Preview);
-            var light = Chain(ext, Purpose.PreviewLight);
-
-            CollectionAssert.AreEqual(full.Take(light.Count).ToList(), light, ext);
-            CollectionAssert.AreEqual(full.Skip(light.Count).ToList(), Chain(ext, Purpose.PreviewHeavy), ext);
-            Assert.IsFalse(light.Any(step => DecoderChains.IsHeavy(step, format, ext)), ext);
-            // What was cut starts with a heavy step: the light chain doesn't stop early.
-            Assert.IsTrue(light.Count == full.Count || DecoderChains.IsHeavy(full[light.Count], format, ext), ext);
-        }
+        CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.WicResized }, Chain(".tif", Purpose.Preview));
+        CollectionAssert.AreEqual(new[] { D.MagickResized }, Chain(".tga", Purpose.Preview));
     }
 
     [TestMethod]
@@ -196,10 +151,6 @@ public sealed class DecoderChainsTests
     }
 
     [TestMethod]
-    public void Raw_develop_preview_is_heavy() =>
-        Assert.IsTrue(DecoderChains.IsHeavy(D.LibRawDeveloped, ImageFormat.Other, ".nef"));
-
-    [TestMethod]
     public void Jpeg_aliases_get_the_same_chain() =>
         CollectionAssert.AreEqual(Chain(".jpg", Purpose.Hq), DecoderChains.For(ImageFormat.Jpeg, ".jpg", Purpose.Hq, Defaults, Codecs));
 
@@ -249,7 +200,6 @@ public sealed class DecoderChainsTests
         CollectionAssert.AreEqual(new[] { D.PdfHq }, Chain(".pdf", Purpose.Hq));
         CollectionAssert.AreEqual(new[] { D.PdfHq }, Chain(".pdf", Purpose.FirstPreview));
         CollectionAssert.AreEqual(new[] { D.PdfResized }, Chain(".pdf", Purpose.Preview));
-        CollectionAssert.AreEqual(new[] { D.PdfResized }, Chain(".pdf", Purpose.PreviewLight));
         Assert.AreEqual(0, Chain(".pdf", Purpose.Large).Count);
     }
 

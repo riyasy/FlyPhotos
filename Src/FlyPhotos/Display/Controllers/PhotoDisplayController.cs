@@ -191,7 +191,14 @@ internal partial class PhotoDisplayController
         {
             await SetSourceAsync(firstPhoto, DisplayLevel.Preview);
             if (await _decoder.LoadHq(firstPhoto, allowLarge: true, _cts.Token) is { } hq)
+            {
                 firstPhoto.Slots.TryAttachHq(hq);
+                if (hq is TiledHqDisplayItem && firstPhoto.Slots.IsErrorScreen(DisplayLevel.Preview)
+                    && await Task.Run(() => _decoder.TryCreatePreviewFromHq(hq)) is { } backfill)
+                {
+                    firstPhoto.Slots.TryAttachPreview(backfill);
+                }
+            }
         }
 
         if (!hasFirstImage && AppConfig.Settings.OpenExitZoom)
@@ -266,6 +273,7 @@ internal partial class PhotoDisplayController
         _photoList.Publish(keys);
         _nav = new NavState(keys, position);
         _initialFileListingCompleted = true;
+        _thumbNailController.RequestThumbnailRedraw();
         UpdateFileNameAndDetails();
         FirstPhotoLoaded?.Invoke();
 

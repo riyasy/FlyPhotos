@@ -25,6 +25,7 @@ internal sealed class IndicatorFactory(ICanvasResourceCreatorWithDpi canvas) : I
     public CanvasBitmap PreviewFailed => field ??= Create("\uE91B", "Status_PreviewFailed");
     public CanvasBitmap HqFailed => field ??= Create("\uE91B", "Status_InvalidFile");
     public CanvasBitmap Loading => field ??= Create("\uF16A", "Status_Loading");
+    public CanvasBitmap DeferredPreview => field ??= CreateIconOnly("\uEB9F");
 
     private CanvasBitmap Create(string glyph, string resourceKey)
     {
@@ -49,6 +50,17 @@ internal sealed class IndicatorFactory(ICanvasResourceCreatorWithDpi canvas) : I
             Colors.Black,
             _textFormat);
 
+        return target;
+    }
+
+    // Icon-only tile for deferred super-large previews: stays legible down to the 30 DIP minimum thumbnail size.
+    private CanvasBitmap CreateIconOnly(string glyph)
+    {
+        EnsureFormats();
+        var target = new CanvasRenderTarget(canvas, IndicatorSize, IndicatorSize, 96);
+        using var ds = target.CreateDrawingSession();
+        ds.Clear(Windows.UI.Color.FromArgb(255, 232, 232, 236));
+        ds.DrawText(glyph, new Rect(0, 0, IndicatorSize, IndicatorSize), Windows.UI.Color.FromArgb(255, 75, 85, 99), _iconFormat);
         return target;
     }
 

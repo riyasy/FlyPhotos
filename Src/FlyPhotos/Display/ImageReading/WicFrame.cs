@@ -95,9 +95,13 @@ internal static class WicFrame
     /// at full size in memory.</summary>
     /// <returns>The decoded preview (the caller disposes it), and the full image's oriented size.</returns>
     public static async Task<(SoftwareBitmap Bitmap, uint FullWidth, uint FullHeight)> DecodeCappedAsync(
-        IRandomAccessStream stream, uint maxDimension = PreviewMaxSize)
+        IRandomAccessStream stream, uint maxDimension = PreviewMaxSize) =>
+        await DecodeCappedAsync(await BitmapDecoder.CreateAsync(stream), maxDimension);
+
+    /// <summary>Decodes frame 0 of an already-opened <paramref name="decoder"/> scaled to <paramref name="maxDimension"/>.</summary>
+    public static async Task<(SoftwareBitmap Bitmap, uint FullWidth, uint FullHeight)> DecodeCappedAsync(
+        BitmapDecoder decoder, uint maxDimension = PreviewMaxSize)
     {
-        var decoder = await BitmapDecoder.CreateAsync(stream);
         uint fullWidth = decoder.OrientedPixelWidth, fullHeight = decoder.OrientedPixelHeight;
         // Scaled sizes are in the stored (pre-EXIF-rotation) space; oriented ones squash a quarter-turned image.
         var (width, height) = Fit(decoder.PixelWidth, decoder.PixelHeight, maxDimension);
