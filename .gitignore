@@ -28,7 +28,7 @@ win-ARM64.pubxml.user
 /Src/build_libheif/vcpkg
 /Src/FlyPhotos.Benchmarks/
 
-/Src/FlyPhotos/CLAUDE.md
+/CLAUDE.md
 /Src/FlyPhotos/CONTEXT.md
 /Src/FlyPhotos/.agents/
 /Src/FlyPhotos/.claude/

@@ -256,7 +256,7 @@ git init; git apply --check -v <path-to>.patch
    image, thumbnail, all animation frames) and writes one line per file. Run it once with the old DLLs
    and once with the new ones, then compare the two files. Any difference must be explainable.
    ```powershell
-   $env:FLY_HEIF_SWEEP_DIR = "M:\Curr.Projects\Projects-Tech\02_Fly\_testdata"
+   $env:FLY_HEIF_SWEEP_DIR = "D:\current_projects\projects_tech\02_Fly\_testdata"
    $env:FLY_HEIF_SWEEP_OUT = "$env:TEMP\sweep_new.tsv"
    .\FlyPhotos.Tests\bin\Release\net10.0\FlyPhotos.Tests.exe --filter "FullyQualifiedName~HeifSweepTests"
    ```
