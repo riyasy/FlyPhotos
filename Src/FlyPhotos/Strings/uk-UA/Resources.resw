@@ -285,6 +285,9 @@
   <data name="DonateButton.Content" xml:space="preserve">
     <value>Підтримати</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>Купити в Microsoft Store</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>Перетягніть фото сюди або</value>
   </data>
@@ -463,7 +466,7 @@
     <value>Налаштувати пріоритет декодера RAW (перетягніть для зміни порядку)</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>Зробіть Fly ще кращим.</value>
+    <value>Подобається FlyPhotos? Розгляньте можливість підтримати його подальший розвиток.</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>Підтримати FlyPhotos</value>

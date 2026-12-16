@@ -285,6 +285,9 @@ Definições &gt; Aplicações &gt; Aplicações predefinidas.</value>
   <data name="DonateButton.Content" xml:space="preserve">
     <value>Doar</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>Comprar na Microsoft Store</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>Arraste e solte uma foto aqui ou</value>
   </data>
@@ -463,7 +466,7 @@ Definições &gt; Aplicações &gt; Aplicações predefinidas.</value>
     <value>Ajustar prioridade do descodificador RAW (arrastar para reordenar)</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>Tornar Fly ainda melhor.</value>
+    <value>Está a gostar do FlyPhotos? Considere apoiar o seu desenvolvimento futuro.</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>Apoiar FlyPhotos</value>

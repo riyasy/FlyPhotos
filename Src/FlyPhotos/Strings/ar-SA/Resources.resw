@@ -285,6 +285,9 @@
   <data name="DonateButton.Content" xml:space="preserve">
     <value>تبرع</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>الشراء من Microsoft Store</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>اسحب صورة وأفلتها هنا أو</value>
   </data>
@@ -463,7 +466,7 @@
     <value>ضبط أولوية فك ترميز RAW (اسحب لإعادة الترتيب)</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>اجعل Fly أكثر روعة.</value>
+    <value>هل تستمتع بـ FlyPhotos؟ فكّر في دعم تطويره المستقبلي.</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>دعم FlyPhotos</value>

@@ -285,6 +285,9 @@ Impostazioni &gt; App &gt; App predefinite.</value>
   <data name="DonateButton.Content" xml:space="preserve">
     <value>Dona</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>Acquista su Microsoft Store</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>Trascina e rilascia una foto qui oppure</value>
   </data>
@@ -463,7 +466,7 @@ Impostazioni &gt; App &gt; App predefinite.</value>
     <value>Regola la priorità dei decoder RAW (trascina per riordinare)</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>Rendi Fly ancora più eccezionale.</value>
+    <value>Ti piace FlyPhotos? Considera di supportare il suo sviluppo futuro.</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>Supporta FlyPhotos</value>

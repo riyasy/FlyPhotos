@@ -284,6 +284,9 @@ FlyPhotos를 선택한 다음 항상을 선택합니다.</value>
   <data name="DonateButton.Content" xml:space="preserve">
     <value>기부</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>Microsoft Store에서 구매</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>여기에 사진을 끌어다 놓거나</value>
   </data>
@@ -462,7 +465,7 @@ FlyPhotos를 선택한 다음 항상을 선택합니다.</value>
     <value>RAW 디코더 우선순위 조정 (드래그하여 재정렬)</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>Fly를 더욱 멋지게 만드세요.</value>
+    <value>FlyPhotos가 마음에 드시나요? 앞으로의 개발을 후원해 보세요.</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>FlyPhotos 지원</value>

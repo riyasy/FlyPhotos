@@ -284,6 +284,9 @@ Válassza ki a FlyPhotos-t, és válassza a Mindig lehetőséget.</value>
   <data name="DonateButton.Content" xml:space="preserve">
     <value>Támogatás</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>Vásárlás a Microsoft Store-ban</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>Húzzon ide egy képet vagy</value>
   </data>
@@ -462,7 +465,7 @@ Válassza ki a FlyPhotos-t, és válassza a Mindig lehetőséget.</value>
     <value>RAW dekódoló prioritásának beállítása (Rendezés húzással)</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>Tegye a Fly-t még fantasztikusabbá.</value>
+    <value>Tetszik a FlyPhotos? Fontolja meg a jövőbeli fejlesztés támogatását.</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>FlyPhotos támogatása</value>

@@ -285,6 +285,9 @@ Paramètres &gt; Applications &gt; Applications par défaut.</value>
   <data name="DonateButton.Content" xml:space="preserve">
     <value>Faire un don</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>Acheter sur le Microsoft Store</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>Glisser-déposer une photo ici ou</value>
   </data>
@@ -463,7 +466,7 @@ Paramètres &gt; Applications &gt; Applications par défaut.</value>
     <value>Ajuster la priorité des décodeurs RAW (glisser pour réorganiser)</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>Rendez Fly encore plus génial.</value>
+    <value>Vous appréciez FlyPhotos ? Envisagez de soutenir son développement futur.</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>Soutenir FlyPhotos</value>

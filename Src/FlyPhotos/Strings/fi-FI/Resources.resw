@@ -285,6 +285,9 @@ Asetukset &gt; Sovellukset &gt; Oletussovellukset.</value>
   <data name="DonateButton.Content" xml:space="preserve">
     <value>Lahjoita</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>Osta Microsoft Storesta</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>Vedä ja pudota kuva tähän tai</value>
   </data>
@@ -463,7 +466,7 @@ Asetukset &gt; Sovellukset &gt; Oletussovellukset.</value>
     <value>Säädä RAW-dekooderien prioriteettia (vedä järjestääksesi)</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>Tee Flystä entistäkin mahtavampi.</value>
+    <value>Pidätkö FlyPhotosista? Harkitse sen tulevan kehityksen tukemista.</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>Tue FlyPhotosia</value>

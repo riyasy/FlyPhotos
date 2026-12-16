@@ -284,6 +284,9 @@ FlyPhotosを選択し、「常に」をクリックします。</value>
   <data name="DonateButton.Content" xml:space="preserve">
     <value>寄付</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>Microsoft Storeで購入</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>ここに写真をドラッグアンドドロップ、または</value>
   </data>
@@ -462,7 +465,7 @@ FlyPhotosを選択し、「常に」をクリックします。</value>
     <value>RAWデコーダーの優先順位を調整（ドラッグして並べ替え）</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>Flyをさらに素晴らしくしましょう。</value>
+    <value>FlyPhotosを気に入っていただけましたか？今後の開発への支援をご検討ください。</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>FlyPhotosをサポート</value>

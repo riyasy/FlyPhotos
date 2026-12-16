@@ -282,6 +282,9 @@
   <data name="DonateButton.Content" xml:space="preserve">
     <value>സംഭാവന നൽകുക</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>Microsoft Store-ൽ വാങ്ങുക</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>ഒരു ചിത്രം വലിച്ചിടുക (Drag &amp; Drop), അല്ലെങ്കിൽ</value>
   </data>
@@ -460,7 +463,7 @@
     <value>ഡ്രാഗ് ചെയ്ത് RAW ഡീകോഡർ മുൻഗണന ക്രമീകരിക്കുക</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>Fly-യെ കൂടുതൽ മികച്ചതാക്കാൻ സഹായിക്കൂ.</value>
+    <value>FlyPhotos ഇഷ്ടമായോ? ഇതിന്റെ തുടർന്നുള്ള വികസനത്തെ പിന്തുണയ്ക്കൂ.</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>FlyPhotos-നെ പിന്തുണയ്ക്കുക</value>

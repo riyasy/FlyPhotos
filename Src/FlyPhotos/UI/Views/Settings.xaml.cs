@@ -78,6 +78,7 @@ internal sealed partial class Settings
         CodecsNavigationItem.Content = L.Get("SettingsPivotItemCodecs/Header");
         AdvancedNavigationItem.Content = L.Get("TextBlockAdvanced/Text");
         AboutNavigationItem.Content = L.Get("SettingsPivotItemAbout/Header");
+        DonateButtonText.Text = L.Get("DonateButton/Content");
         _activeSettingsPage = AppearancePage;
         SettingsNavigation.SelectedItem = AppearanceNavigationItem;
         SettingsNavigation.SelectionChanged += SettingsNavigation_SelectionChanged;
@@ -1013,12 +1014,21 @@ internal sealed partial class Settings
     }
 
     // The Store scheme isn't registered on every Windows (LTSC, Server), so the web page is the fallback.
-    // cid is the Partner Center campaign id, so installs from this list can be told apart.
+    // cid is the Partner Center campaign id, so installs from this page can be told apart.
+    private static async Task LaunchStoreProductAsync(string productId)
+    {
+        if (!await Launcher.LaunchUriAsync(new Uri($"ms-windows-store://pdp/?productid={productId}&cid=FlyPhotosAbout")))
+            await Launcher.LaunchUriAsync(new Uri($"https://apps.microsoft.com/detail/{productId.ToLowerInvariant()}?cid=FlyPhotosAbout&mode=full"));
+    }
+
+    private async void ButtonMicrosoftStore_Click(object sender, RoutedEventArgs e)
+    {
+        await LaunchStoreProductAsync("9PMSK128V1QT");
+    }
+
     private async void OtherApp_Click(object sender, RoutedEventArgs e)
     {
-        var id = (string)((FrameworkElement)sender).Tag;
-        if (!await Launcher.LaunchUriAsync(new Uri($"ms-windows-store://pdp/?productid={id}&cid=FlyPhotosAbout")))
-            await Launcher.LaunchUriAsync(new Uri($"https://apps.microsoft.com/detail/{id.ToLowerInvariant()}?cid=FlyPhotosAbout&mode=full"));
+        await LaunchStoreProductAsync((string)((FrameworkElement)sender).Tag);
     }
 
     private async void ComboLanguage_SelectionChanged(object sender, SelectionChangedEventArgs e)

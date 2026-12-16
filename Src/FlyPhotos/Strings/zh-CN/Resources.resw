@@ -285,6 +285,9 @@
   <data name="DonateButton.Content" xml:space="preserve">
     <value>捐赠</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>在 Microsoft Store 购买</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>将照片拖放到此处，或</value>
   </data>
@@ -463,7 +466,7 @@
     <value>调整 RAW 解码器优先级（拖动以重新排序）</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>让 FlyPhotos 变得更棒。</value>
+    <value>喜欢 FlyPhotos 吗？欢迎支持其后续开发。</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>支持 FlyPhotos</value>

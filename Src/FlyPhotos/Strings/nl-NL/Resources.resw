@@ -285,6 +285,9 @@ Instellingen &gt; Apps &gt; Standaard-apps.</value>
   <data name="DonateButton.Content" xml:space="preserve">
     <value>Doneren</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>Kopen in de Microsoft Store</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>Sleep een foto hierheen of</value>
   </data>
@@ -463,7 +466,7 @@ Instellingen &gt; Apps &gt; Standaard-apps.</value>
     <value>RAW-decoderprioriteit aanpassen (slepen om te herschikken)</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>Maak Fly nog geweldiger.</value>
+    <value>Bevalt FlyPhotos? Overweeg om de toekomstige ontwikkeling te ondersteunen.</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>Steun FlyPhotos</value>

@@ -285,6 +285,9 @@ w Ustawieniach &gt; Aplikacje &gt; Aplikacje domyślne.</value>
   <data name="DonateButton.Content" xml:space="preserve">
     <value>Przekaż darowiznę</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>Kup w Microsoft Store</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>Przeciągnij i upuść zdjęcie tutaj lub</value>
   </data>
@@ -463,7 +466,7 @@ w Ustawieniach &gt; Aplikacje &gt; Aplikacje domyślne.</value>
     <value>Dostosuj priorytet dekoderów RAW (przeciągnij, aby zmienić kolejność)</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>Spraw, aby Fly był jeszcze lepszy.</value>
+    <value>Podoba Ci się FlyPhotos? Rozważ wsparcie jego dalszego rozwoju.</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>Wspomóż FlyPhotos</value>

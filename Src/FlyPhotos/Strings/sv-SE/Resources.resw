@@ -285,6 +285,9 @@ Inställningar &gt; Appar &gt; Standardappar.</value>
   <data name="DonateButton.Content" xml:space="preserve">
     <value>Donera</value>
   </data>
+  <data name="ButtonMicrosoftStoreText.Text" xml:space="preserve">
+    <value>Köp i Microsoft Store</value>
+  </data>
   <data name="DropAreaRun.Text" xml:space="preserve">
     <value>Dra och släpp ett foto här eller</value>
   </data>
@@ -463,7 +466,7 @@ Inställningar &gt; Appar &gt; Standardappar.</value>
     <value>Justera prioritet för RAW-avkodare (dra för att ändra ordning)</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Description" xml:space="preserve">
-    <value>Gör Fly ännu bättre.</value>
+    <value>Gillar du FlyPhotos? Överväg att stödja den fortsatta utvecklingen.</value>
   </data>
   <data name="SettingsCardDeveloperSupport.Header" xml:space="preserve">
     <value>Stöd FlyPhotos</value>
