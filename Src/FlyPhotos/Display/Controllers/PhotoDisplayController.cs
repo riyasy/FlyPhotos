@@ -89,7 +89,6 @@ internal partial class PhotoDisplayController
     private readonly IThumbnailController _thumbNailController; // the strip: reads the list and _nav itself
     private readonly IPhotoDecoder _decoder;                  // decodes, disk cache, shared indicator items
     private readonly SynchronizationContext _ui;              // the UI thread, for PostToUi
-    private readonly string _firstPhotoPath;                  // the file Fly was opened with
     private readonly bool _launchedExternally;                // opened from Explorer (picks the Explorer listing)
 
     // Where the viewer is (key snapshot + position), one reference so the thumbnail strip never sees a position
@@ -127,7 +126,7 @@ internal partial class PhotoDisplayController
         _thumbNailController = thumbNailController;
         _decoder = decoder;
         _ui = ui;
-        _firstPhotoPath = firstPhotoPath;
+        var firstPhotoPath1 = firstPhotoPath;
         _launchedExternally = launchedExternally;
 
         _cache = new PrefetchCache(_photoList.GetPhoto, decoder, prefetch);
@@ -140,7 +139,7 @@ internal partial class PhotoDisplayController
         _photoList.Initialize(new[] { firstPhotoPath });
         _nav = new NavState(_photoList.Keys, 0);
 
-        var thread = new Thread(() => { DoStartupActivities(_firstPhotoPath, _cts.Token); });
+        var thread = new Thread(() => { DoStartupActivities(firstPhotoPath1, _cts.Token); });
         thread.SetApartmentState(ApartmentState.STA); // This is needed for COM interaction.
         thread.Start();
     }

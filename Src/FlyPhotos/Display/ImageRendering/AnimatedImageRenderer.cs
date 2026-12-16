@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
-using Windows.Foundation;
 using FlyPhotos.Display.Animators;
 using FlyPhotos.Display.Canvas;
 using Microsoft.Graphics.Canvas;

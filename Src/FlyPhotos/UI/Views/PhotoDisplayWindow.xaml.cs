@@ -13,7 +13,6 @@ using FlyPhotos.Core.Model;
 using FlyPhotos.Display.Canvas;
 using FlyPhotos.Display.Controllers;
 using FlyPhotos.Display.ImageReading;
-using FlyPhotos.Display.State;
 using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Infra.Interop;
 using FlyPhotos.Infra.Localization;

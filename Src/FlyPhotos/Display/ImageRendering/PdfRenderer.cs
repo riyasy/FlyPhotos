@@ -9,7 +9,6 @@ using Windows.Foundation;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.Canvas;
 using FlyPhotos.Display.ImageReading;
-using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Infra.Interop;
 using FlyPhotos.Infra.Utils;
 using Microsoft.Graphics.Canvas;

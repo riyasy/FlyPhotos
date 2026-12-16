@@ -6,13 +6,11 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Windows.Foundation;
-using Windows.Storage.Streams;
 using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Infra.Interop;
 using FlyPhotos.Infra.Utils;
 using Microsoft.Graphics.Canvas;
 using Microsoft.UI;
-using Buffer = System.Buffer;
 
 namespace FlyPhotos.Display.Animators;
 

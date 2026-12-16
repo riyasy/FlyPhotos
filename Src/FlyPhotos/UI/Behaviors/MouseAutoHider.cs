@@ -2,7 +2,6 @@ using System;
 using NLog;
 using System.IO;
 using FlyPhotos.Infra.Interop;
-using FlyPhotos.Services;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
