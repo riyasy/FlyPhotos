@@ -179,7 +179,7 @@ internal static class ImageReader
 
     /// <summary>
     /// Runs the <see cref="Purpose.Preview"/> chain with per-step <see cref="PreviewPolicy"/> classification and
-    /// lazy header format correction. Exposed internally for tests and <see cref="ProfilingImageReader"/>.
+    /// lazy header format correction. Exposed internally for tests.
     /// </summary>
     internal static async Task<PreviewOutcome> DecodePreview(ICanvasResourceCreatorWithDpi ctrl, ImageFile file,
         PreviewCost maxCost, bool skipLightSteps = false, bool instantOnly = false,
