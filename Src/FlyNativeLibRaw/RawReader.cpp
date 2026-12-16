@@ -202,38 +202,77 @@ RawError ToBgra(ParallelRaw &raw, Rect crop, int f, const volatile int *cancel, 
     size_t size = size_t(w) * h * 4;
     if (w == 0 || h == 0) return DecodeFailed;
     if (size > INT_MAX) return OutOfMemory;
-    auto *px = static_cast<uint8_t *>(malloc(size));
+    std::unique_ptr<uint8_t, decltype(&free)> px(static_cast<uint8_t *>(malloc(size)), &free);
     if (!px) return OutOfMemory;
 
     raw.BuildOutputCurve();
     const ushort *curve = raw.imgdata.color.curve;
     const auto *image = raw.imgdata.image;
-    const int stride = s.width, n = f * f;
-    const int r = 0, g = raw.imgdata.idata.colors == 1 ? 0 : 1, b = raw.imgdata.idata.colors == 1 ? 0 : 2;
-    concurrency::parallel_for(0, h, [&](int y) {
-        if (IsCancelled(cancel)) return;
-        uint8_t *dst = px + size_t(y) * w * 4;
-        for (int x = 0; x < w; x++, dst += 4)
-        {
-            unsigned sum[3] = {};
-            for (int dy = 0; dy < f; dy++)
-            {
-                const ushort(*src)[4] = image + size_t(crop.y + y * f + dy) * stride + crop.x + x * f;
-                for (int dx = 0; dx < f; dx++)
-                    sum[0] += curve[src[dx][b]], sum[1] += curve[src[dx][g]], sum[2] += curve[src[dx][r]];
-            }
-            dst[0] = uint8_t(sum[0] / n >> 8);
-            dst[1] = uint8_t(sum[1] / n >> 8);
-            dst[2] = uint8_t(sum[2] / n >> 8);
-            dst[3] = 255;
-        }
-    });
-    if (IsCancelled(cancel))
+    const int stride = s.width;
+    const bool mono = raw.imgdata.idata.colors == 1;
+    uint8_t *outPx = px.get();
+
+    if (f == 1)
     {
-        free(px);
-        return Cancelled;
+        // Pre-shift curve to 8-bit (64 KiB vs 128 KiB) to halve cache footprint and drop per-pixel shifts/divisions.
+        std::unique_ptr<uint8_t[]> curve8(new uint8_t[65536]);
+        for (int i = 0; i < 65536; i++) curve8[i] = uint8_t(curve[i] >> 8);
+        const uint8_t *c8 = curve8.get();
+
+        concurrency::parallel_for(0, h, [&](int y) {
+            if (IsCancelled(cancel)) return;
+            uint8_t *dst = outPx + size_t(y) * w * 4;
+            const ushort(*src)[4] = image + size_t(crop.y + y) * stride + crop.x;
+            if (mono)
+            {
+                for (int x = 0; x < w; x++, dst += 4)
+                {
+                    uint8_t v = c8[src[x][0]];
+                    dst[0] = v;
+                    dst[1] = v;
+                    dst[2] = v;
+                    dst[3] = 255;
+                }
+            }
+            else
+            {
+                for (int x = 0; x < w; x++, dst += 4)
+                {
+                    dst[0] = c8[src[x][2]];
+                    dst[1] = c8[src[x][1]];
+                    dst[2] = c8[src[x][0]];
+                    dst[3] = 255;
+                }
+            }
+        });
     }
-    *out = {px, int(size), w, h, Rotation(s.flip)};
+    else
+    {
+        const uint64_t n = uint64_t(f) * f;
+        // 40-bit fixed-point reciprocal for exact (sum / n) >> 8 without per-pixel division (exact for f <= 256).
+        const uint64_t invN = ((1ULL << 40) + n - 1) / n;
+        const int r = 0, g = mono ? 0 : 1, b = mono ? 0 : 2;
+        concurrency::parallel_for(0, h, [&](int y) {
+            if (IsCancelled(cancel)) return;
+            uint8_t *dst = outPx + size_t(y) * w * 4;
+            for (int x = 0; x < w; x++, dst += 4)
+            {
+                unsigned sum0 = 0, sum1 = 0, sum2 = 0;
+                for (int dy = 0; dy < f; dy++)
+                {
+                    const ushort(*src)[4] = image + size_t(crop.y + y * f + dy) * stride + crop.x + x * f;
+                    for (int dx = 0; dx < f; dx++)
+                        sum0 += curve[src[dx][b]], sum1 += curve[src[dx][g]], sum2 += curve[src[dx][r]];
+                }
+                dst[0] = uint8_t((sum0 * invN) >> 48);
+                dst[1] = uint8_t((sum1 * invN) >> 48);
+                dst[2] = uint8_t((sum2 * invN) >> 48);
+                dst[3] = 255;
+            }
+        });
+    }
+    if (IsCancelled(cancel)) return Cancelled;
+    *out = {px.release(), int(size), w, h, Rotation(s.flip)};
     return Ok;
 }
 

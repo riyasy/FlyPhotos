@@ -1,8 +1,10 @@
 using System;
 using System.IO;
+using System.Runtime.Intrinsics;
 using System.Threading;
 using System.Threading.Tasks;
 using FlyPhotos.Core.Model;
+using FlyPhotos.Infra.Interop;
 using Microsoft.Graphics.Canvas;
 using PhotoSauce.MagicScaler;
 using Windows.Graphics.DirectX;
@@ -65,29 +67,65 @@ internal static class MagicScalerWrap
     }
 
     // MagicScaler hands out Grey8, Bgr24 or straight-alpha Bgra32; Win2D wants premultiplied BGRA.
-    internal static byte[] ToPremultipliedBgra(byte[] src, int bpp)
+    internal static unsafe byte[] ToPremultipliedBgra(byte[] src, int bpp)
     {
         int n = src.Length / bpp;
-        var dst = bpp == 4 ? src : new byte[n * 4];
-        for (int i = 0, s = 0, d = 0; i < n; i++, s += bpp, d += 4)
+        if (bpp == 4)
         {
+            fixed (byte* p = src) PixelUpload.Premultiply(p, n, 1, n * 4);
+            return src;
+        }
+        var dst = new byte[n * 4];
+        fixed (byte* ps = src, pd = dst)
+        {
+            int i = 0;
             if (bpp == 1)
             {
-                dst[d] = dst[d + 1] = dst[d + 2] = src[s];
-                dst[d + 3] = 255;
+                // Expand 16 grey bytes -> 64 BGRA bytes (4 stores of 4 pixels) by duplicating each byte into B, G, R.
+                if (Vector128.IsHardwareAccelerated && n >= 16)
+                {
+                    var alphaMask = Vector128.Create(0xFF000000u).AsByte();
+                    var s0 = Vector128.Create((byte)0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3);
+                    var s1 = Vector128.Create((byte)4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7);
+                    var s2 = Vector128.Create((byte)8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11);
+                    var s3 = Vector128.Create((byte)12, 12, 12, 12, 13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15);
+                    for (int vecEnd = n - 15; i < vecEnd; i += 16)
+                    {
+                        var g = Vector128.Load(ps + i);
+                        byte* d = pd + i * 4;
+                        (Vector128.Shuffle(g, s0) | alphaMask).Store(d);
+                        (Vector128.Shuffle(g, s1) | alphaMask).Store(d + 16);
+                        (Vector128.Shuffle(g, s2) | alphaMask).Store(d + 32);
+                        (Vector128.Shuffle(g, s3) | alphaMask).Store(d + 48);
+                    }
+                }
+                for (; i < n; i++)
+                {
+                    byte g = ps[i];
+                    byte* d = pd + i * 4;
+                    d[0] = d[1] = d[2] = g;
+                    d[3] = 255;
+                }
             }
-            else if (bpp == 3)
+            else
             {
-                dst[d] = src[s];
-                dst[d + 1] = src[s + 1];
-                dst[d + 2] = src[s + 2];
-                dst[d + 3] = 255;
-            }
-            else if (dst[d + 3] is var a and < 255)
-            {
-                dst[d] = (byte)((dst[d] * a + 127) / 255);
-                dst[d + 1] = (byte)((dst[d + 1] * a + 127) / 255);
-                dst[d + 2] = (byte)((dst[d + 2] * a + 127) / 255);
+                // Expand 4 packed BGR pixels (12 bytes) -> 16 BGRA bytes by inserting an opaque alpha byte after each triple.
+                if (Vector128.IsHardwareAccelerated && src.Length >= 16)
+                {
+                    var alphaMask = Vector128.Create(0xFF000000u).AsByte();
+                    var expand = Vector128.Create((byte)0, 1, 2, 0, 3, 4, 5, 0, 6, 7, 8, 0, 9, 10, 11, 0);
+                    // Load reads 16 bytes (12 used + 4 lookahead), so stop while 16 bytes remain in src.
+                    for (int vecEnd = (src.Length - 16) / 3 + 1; i < vecEnd; i += 4)
+                        (Vector128.Shuffle(Vector128.Load(ps + i * 3), expand) | alphaMask).Store(pd + i * 4);
+                }
+                for (; i < n; i++)
+                {
+                    byte* s = ps + i * 3, d = pd + i * 4;
+                    d[0] = s[0];
+                    d[1] = s[1];
+                    d[2] = s[2];
+                    d[3] = 255;
+                }
             }
         }
         return dst;

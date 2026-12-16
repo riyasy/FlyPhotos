@@ -33,27 +33,16 @@ namespace
         return mip;
     }
 
-    /// Copies BGRA8 rows into a packed buffer, premultiplying alpha on the way when asked. Integer math on
-    /// the stored bytes (gamma space), as the ImageMagick path did; DirectXTex's PremultiplyAlpha would
-    /// cost another full-size image and a float pass for the same result.
-    void CopyRows(const Image& src, uint8_t* dst, bool premultiply)
+    /// Copies BGRA8 rows into a tightly packed buffer. Straight-alpha premultiplication runs on the
+    /// managed side via PixelUpload.Premultiply (shared Vector128 path, no duplicate native SIMD).
+    void CopyRows(const Image& src, uint8_t* dst)
     {
         const size_t rowBytes = src.width * 4;
-        for (size_t y = 0; y < src.height; ++y)
-        {
-            const uint8_t* in = src.pixels + y * src.rowPitch;
-            uint8_t* out = dst + y * rowBytes;
-            memcpy(out, in, rowBytes);
-            if (!premultiply) continue;
-            for (size_t x = 0; x < rowBytes; x += 4)
-            {
-                const unsigned a = out[x + 3];
-                if (a == 255) continue;
-                out[x + 0] = static_cast<uint8_t>((out[x + 0] * a + 127) / 255);
-                out[x + 1] = static_cast<uint8_t>((out[x + 1] * a + 127) / 255);
-                out[x + 2] = static_cast<uint8_t>((out[x + 2] * a + 127) / 255);
-            }
-        }
+        if (src.rowPitch == rowBytes)
+            memcpy(dst, src.pixels, rowBytes * src.height);
+        else
+            for (size_t y = 0; y < src.height; ++y)
+                memcpy(dst + y * rowBytes, src.pixels + y * src.rowPitch, rowBytes);
     }
 
     DdsError Decode(const wchar_t* path, int maxDimension, PixelBuffer& out)
@@ -116,10 +105,11 @@ namespace
         out.data = new (std::nothrow) uint8_t[size];
         if (!out.data) return DdsError::OutOfMemory;
 
-        // Win2D wants premultiplied alpha.
+        // Win2D wants premultiplied alpha; flag straight alpha so the managed side premultiplies via Vector128.
+        CopyRows(*src, out.data);
         const TEX_ALPHA_MODE alphaMode = meta.GetAlphaMode();
-        CopyRows(*src, out.data,
-            HasAlpha(meta.format) && alphaMode != TEX_ALPHA_MODE_OPAQUE && alphaMode != TEX_ALPHA_MODE_PREMULTIPLIED);
+        out.straightAlpha = (HasAlpha(meta.format) && alphaMode != TEX_ALPHA_MODE_OPAQUE &&
+            alphaMode != TEX_ALPHA_MODE_PREMULTIPLIED) ? 1 : 0;
 
         out.dataSize = static_cast<int>(size);
         out.width = static_cast<int>(src->width);

@@ -42,6 +42,8 @@ internal static partial class NativeDdsBridge
         public int primaryImageWidth;
         /// <summary>Height of the texture's top mip level.</summary>
         public int primaryImageHeight;
+        /// <summary>Non-zero when alpha is straight and needs premultiplying on the managed side.</summary>
+        public byte straightAlpha;
     }
 
     private const string DllName = "FlyNativeLibDds.dll";
@@ -78,6 +80,11 @@ public static class NativeDdsWrapper
         {
             NativeDdsBridge.FreePixelBuffer(ref buffer);
             throw new Exception("Native DDS decoder returned no pixels.");
+        }
+        // Premultiply straight alpha in place via the shared Vector128 path (keeps C++ free of duplicate SIMD).
+        if (buffer.straightAlpha != 0)
+        {
+            unsafe { PixelUpload.Premultiply((byte*)buffer.data, buffer.width, buffer.height, buffer.width * 4); }
         }
         return new NativeImage(NativeImage.Owner.Dds, DirectXPixelFormat.B8G8R8A8UIntNormalized, buffer.data,
             buffer.dataSize, buffer.width, buffer.height, buffer.primaryImageWidth, buffer.primaryImageHeight);

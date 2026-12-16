@@ -19,12 +19,13 @@ enum class DdsError {
 /// @brief A C-style struct to pass raw image data to C#. Same layout as FlyNativeLibHeif's PixelBuffer.
 /// @note `data` is allocated with new[] here and must be released with FreePixelBuffer().
 struct PixelBuffer {
-    uint8_t* data;            ///< Premultiplied BGRA8 pixels, rows packed (stride = width * 4).
+    uint8_t* data;            ///< BGRA8 pixels, rows packed (stride = width * 4).
     int dataSize;             ///< Total size of the data buffer in bytes.
     int width;                ///< Width of the decoded image (a smaller mip level for previews).
     int height;               ///< Height of the decoded image.
     int primaryImageWidth;    ///< Width of the texture's top mip level.
     int primaryImageHeight;   ///< Height of the texture's top mip level.
+    uint8_t straightAlpha;    ///< Non-zero when alpha is straight and needs premultiplying on the managed side.
 };
 
 /// @brief Decodes the first image of a DDS file (face 0 of a cubemap, slice 0 of a volume).

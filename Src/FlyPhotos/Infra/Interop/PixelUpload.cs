@@ -2,6 +2,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
+using System.Runtime.Intrinsics;
 using Microsoft.Graphics.Canvas;
 using Windows.Foundation;
 using Windows.Graphics.DirectX;
@@ -42,12 +43,47 @@ internal static unsafe partial class PixelUpload
     /// Either channel order: alpha is the fourth byte in both.</summary>
     public static void Premultiply(byte* rows, int width, int count, int stride)
     {
+        bool useSimd = Vector128.IsHardwareAccelerated;
+        var alphaMask = Vector128.Create(0xFF000000u).AsByte(); // selects byte 3 (alpha) of each pixel
+        // Duplicates pixel 0's alpha (lane 3) across lanes 0..3 and pixel 1's alpha (lane 7) across lanes 4..7.
+        var broadcastA = Vector128.Create((ushort)3, 3, 3, 3, 7, 7, 7, 7);
+        var c128 = Vector128.Create((ushort)128);
+        int vecEnd = useSimd ? width - 3 : 0;
+
         for (int y = 0; y < count; y++)
         {
             byte* p = rows + (long)y * stride;
-            for (int x = 0; x < width; x++, p += 4)
-                if (p[3] < 255 && p[3] is var a)
-                    for (int c = 0; c < 3; c++) p[c] = (byte)((p[c] * a + 127) / 255);
+            int x = 0;
+            for (; x < vecEnd; x += 4, p += 16)
+            {
+                var px = Vector128.Load(p);
+                var alphas = px & alphaMask;
+                if (alphas == alphaMask) continue; // all 4 pixels opaque: nothing to change
+                if (alphas == Vector128<byte>.Zero)
+                {
+                    Vector128<byte>.Zero.Store(p); // all 4 pixels transparent: zero RGB too
+                    continue;
+                }
+                // Widen 16 bytes -> two 8-ushort vectors (2 pixels each) so c * a fits without overflow.
+                var (lo, hi) = Vector128.Widen(px);
+                // Exact division-free / 255 for all 0..255: t = c * a + 128; (t + (t >> 8)) >> 8 == (c * a + 127) / 255.
+                var tLo = lo * Vector128.Shuffle(lo, broadcastA) + c128;
+                var tHi = hi * Vector128.Shuffle(hi, broadcastA) + c128;
+                var premul = Vector128.Narrow((tLo + (tLo >>> 8)) >>> 8, (tHi + (tHi >>> 8)) >>> 8);
+                // Keep each pixel's original alpha byte, taking premultiplied RGB from premul.
+                Vector128.ConditionalSelect(alphaMask, px, premul).Store(p);
+            }
+            // Scalar tail for the last 0..3 pixels when width is not a multiple of 4.
+            for (; x < width; x++, p += 4)
+            {
+                int a = p[3];
+                if (a < 255)
+                {
+                    p[0] = (byte)((p[0] * a + 127) / 255);
+                    p[1] = (byte)((p[1] * a + 127) / 255);
+                    p[2] = (byte)((p[2] * a + 127) / 255);
+                }
+            }
         }
     }
 
