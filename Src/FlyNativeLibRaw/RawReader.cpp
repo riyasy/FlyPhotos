@@ -129,6 +129,32 @@ public:
         in->seek(t.toffset, SEEK_SET);
         return in->read(b, 1, 8) == 8 && !b[0] && !b[1] && !b[2] && !memcmp(b + 4, "CISZ", 4);
     }
+
+    // CR3's full-size JPEG is listed as 0x0: take its size from the SOF header, walking markers without reading data.
+    void FillJpegSize(libraw_thumbnail_item_t &t)
+    {
+        auto *in = libraw_internal_data.internal_data.input;
+        if (!in || t.tformat != LIBRAW_INTERNAL_THUMBNAIL_JPEG || (t.twidth && t.theight)) return;
+        uint8_t b[9];
+        INT64 pos = t.toffset + 2, end = t.toffset + t.tlength;
+        in->seek(t.toffset, SEEK_SET);
+        if (in->read(b, 1, 2) != 2 || b[0] != 0xFF || b[1] != 0xD8) return;
+        while (pos + 4 <= end)
+        {
+            in->seek(pos, SEEK_SET);
+            if (in->read(b, 1, 4) != 4 || b[0] != 0xFF) return;
+            int len = b[2] << 8 | b[3];
+            if (b[1] >= 0xC0 && b[1] <= 0xCF && b[1] != 0xC4 && b[1] != 0xC8 && b[1] != 0xCC)
+            {
+                if (in->read(b, 1, 5) != 5) return;
+                t.theight = ushort(b[1] << 8 | b[2]);
+                t.twidth = ushort(b[3] << 8 | b[4]);
+                return;
+            }
+            if (len < 2) return;
+            pos += 2 + len;
+        }
+    }
 };
 
 struct Rect { int x, y, w, h; };
@@ -331,9 +357,9 @@ __declspec(dllexport) RawError fly_raw_embedded(const wchar_t *path, int minLong
         Rect crop = DefaultCrop(s), full = FullOutputGeometry(*raw, crop);
         int smallest = std::min(minLongSide, std::max(crop.w, crop.h)) / 4;
 
-        const auto &list = raw->imgdata.thumbs_list;
+        auto &list = raw->imgdata.thumbs_list;
         int n = std::min(list.thumbcount, LIBRAW_THUMBNAIL_MAXCOUNT), order[LIBRAW_THUMBNAIL_MAXCOUNT];
-        for (int i = 0; i < n; i++) order[i] = i;
+        for (int i = 0; i < n; i++) order[i] = i, raw->FillJpegSize(list.thumblist[i]);
         // Big enough ones first, smallest first; then the rest, largest first.
         std::sort(order, order + n, [&](int a, int b) {
             int la = LongSide(list.thumblist[a]), lb = LongSide(list.thumblist[b]);
@@ -353,7 +379,10 @@ __declspec(dllexport) RawError fly_raw_embedded(const wchar_t *path, int minLong
             auto *data = static_cast<uint8_t *>(malloc(t.tlength));
             if (!data) return OutOfMemory;
             memcpy(data, t.thumb, t.tlength);
-            *out = {data, int(t.tlength), Rotation(s.flip), full.w, full.h};
+            // Some cameras (Nikon D3) store the JPEG already turned upright: a quarter turn would lay it on its side.
+            const auto &item = list.thumblist[i];
+            bool upright = (s.flip & 4) && (item.twidth < item.theight) == (full.w < full.h);
+            *out = {data, int(t.tlength), upright ? 0 : Rotation(s.flip), full.w, full.h};
             return Ok;
         }
         return NoImage;

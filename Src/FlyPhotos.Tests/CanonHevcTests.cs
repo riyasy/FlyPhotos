@@ -66,6 +66,17 @@ public sealed class CanonHevcTests
         Assert.AreEqual(0, CanonHevc.Rotation(Box("moov", Box("mvhd", [0]))));
     }
 
+    /// <summary>The tile size is the SPS's coded size, not CISZ: an R5 Mark II PRVW's CISZ says 1664x1080, its SPS 1088,
+    /// and libheif fails on the mismatch (#300). PRVW hvcC bodies from raw.pixls.us R5m2 RAW.CR3 and AJKC0638.CR3.</summary>
+    [TestMethod]
+    [DataRow("0104080000009D200000000096F000FCFEFAFA00000F03A00001001640010C01FFFF0408000003009D200000030000967024A1000100654201010408000003009D20000003000096B00340801104D95EEDBE411264EB2511441A6C9D64A2290926BAF5FFEBFAFD7FEBF5445104935D7AFFF5FD7EBFF5FAC8A4924D75EBFFD7F5FAFFD7EA88A224935D7AFFF5FD7EBFF5FAC894448C2440240EE10082A2000100074401C072B01490", 1664, 1088)]
+    [DataRow("0124080000009D200000000078F000FCFEFAFA00000F03A00001001640010C01FFFF2408000003009D200000030000787024A1000100654201012408000003009D20000003000078B00330801104D95EADBE411264EB2511441A6C9D64A2290926BAF5FFEBFAFD7FEBF5445104935D7AFFF5FD7EBFF5FAC8A4924D75EBFFD7F5FAFFD7EA88A224935D7AFFF5FD7EBFF5FAC894448C2440240EE10082A2000100074401C073C05240", 1632, 1088)]
+    public void The_tile_size_comes_from_the_sps(string hvcC, int width, int height)
+    {
+        Assert.AreEqual((width, height), CanonHevc.SpsSize(Convert.FromHexString(hvcC)));
+        Assert.IsNull(CanonHevc.SpsSize(Convert.FromHexString(hvcC)[..40]), "cut short");
+    }
+
     /// <summary>
     /// With RAW decoding off, an HDR PQ CR3 shows its HEVC images and is never developed: the PRVW scaled as the
     /// preview, the full-size large preview as the HQ. Prints the develops' times beside them. Inconclusive when

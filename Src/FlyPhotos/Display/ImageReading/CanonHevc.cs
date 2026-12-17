@@ -110,15 +110,98 @@ internal static class CanonHevc
             BinaryPrimitives.ReadUInt16BigEndian(grid[14..]), offset, size);
     }
 
-    // CISZ gives the coded size; hvcC, colr and pixi become the HEIF item's properties as they are.
+    // hvcC, colr and pixi become the HEIF item's properties as they are. The tile size is the SPS's: libheif rejects a
+    // tile whose decoded size differs, and CISZ can give the visible size (R5 Mark II PRVW: 1664x1080, coded 1088).
     private static Coding? Describe(ReadOnlySpan<byte> items)
     {
         var cisz = Body(Find(items, "CISZ"));
         var hvcC = Find(items, "hvcC");
         if (cisz.Length < 12 || hvcC.IsEmpty) return null;
         byte[] properties = [.. hvcC, .. Find(items, "colr"), .. Find(items, "pixi")];
-        return new Coding((int)BinaryPrimitives.ReadUInt32BigEndian(cisz[4..]),
-            (int)BinaryPrimitives.ReadUInt32BigEndian(cisz[8..]), properties);
+        var (width, height) = SpsSize(Body(hvcC)) ?? ((int)BinaryPrimitives.ReadUInt32BigEndian(cisz[4..]),
+            (int)BinaryPrimitives.ReadUInt32BigEndian(cisz[8..]));
+        return new Coding(width, height, properties);
+    }
+
+    /// <summary>The decoded picture size in the hvcC's SPS (H.265 7.3.2.2), conformance window applied; null when
+    /// there is no SPS or it is cut short.</summary>
+    internal static (int Width, int Height)? SpsSize(ReadOnlySpan<byte> hvcC)
+    {
+        if (hvcC.Length < 23) return null;
+        int at = 23;
+        for (int arrays = hvcC[22]; arrays > 0 && at + 3 <= hvcC.Length; arrays--)
+        {
+            int type = hvcC[at] & 0x3F, count = BinaryPrimitives.ReadUInt16BigEndian(hvcC[(at + 1)..]);
+            at += 3;
+            for (; count > 0 && at + 2 <= hvcC.Length; count--)
+            {
+                int length = BinaryPrimitives.ReadUInt16BigEndian(hvcC[at..]);
+                if (at + 2 + length > hvcC.Length) return null;
+                if (type == 33 && length > 2) return ReadSps(hvcC.Slice(at + 4, length - 2)); // past the NAL header
+                at += 2 + length;
+            }
+        }
+        return null;
+    }
+
+    private static (int Width, int Height)? ReadSps(ReadOnlySpan<byte> nal)
+    {
+        // RBSP: drop the emulation-prevention 03 of each 00 00 03.
+        var rbsp = new List<byte>(nal.Length);
+        for (int i = 0, zeros = 0; i < nal.Length; i++)
+        {
+            if (zeros >= 2 && nal[i] == 3) { zeros = 0; continue; }
+            zeros = nal[i] == 0 ? zeros + 1 : 0;
+            rbsp.Add(nal[i]);
+        }
+        int bit = 0;
+        uint U(int n)
+        {
+            uint v = 0;
+            for (; n > 0; n--, bit++)
+            {
+                if (bit >> 3 >= rbsp.Count) throw new EndOfStreamException();
+                v = v << 1 | (uint)(rbsp[bit >> 3] >> (7 - (bit & 7)) & 1);
+            }
+            return v;
+        }
+        uint Ue()
+        {
+            int zeros = 0;
+            while (U(1) == 0) if (++zeros > 31) throw new InvalidDataException();
+            return (1u << zeros) - 1 + U(zeros);
+        }
+        try
+        {
+            U(4);
+            int subLayers = (int)U(3);
+            U(1);
+            U(88 - 32); U(32); U(8); // general profile (88 bits) and level
+            var profile = new bool[subLayers];
+            var level = new bool[subLayers];
+            for (int i = 0; i < subLayers; i++) { profile[i] = U(1) == 1; level[i] = U(1) == 1; }
+            if (subLayers > 0) U(2 * (8 - subLayers));
+            for (int i = 0; i < subLayers; i++)
+            {
+                if (profile[i]) { U(56); U(32); }
+                if (level[i]) U(8);
+            }
+            Ue();
+            uint chroma = Ue();
+            if (chroma == 3 && U(1) == 1) chroma = 0; // separate colour planes: no subsampling
+            int width = (int)Ue(), height = (int)Ue();
+            if (U(1) == 1)
+            {
+                int subW = chroma is 1 or 2 ? 2 : 1, subH = chroma == 1 ? 2 : 1;
+                width -= subW * (int)(Ue() + Ue());
+                height -= subH * (int)(Ue() + Ue());
+            }
+            return width > 0 && height > 0 ? (width, height) : null;
+        }
+        catch (Exception e) when (e is EndOfStreamException or InvalidDataException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The tiles of a bitstream stored as [u32 length][length-prefixed NAL units], one run per tile.</summary>
