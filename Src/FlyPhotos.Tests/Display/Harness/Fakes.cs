@@ -84,7 +84,8 @@ internal sealed class Decode(FakeDecoder owner, Photo photo, DecodeKind kind, bo
                     });
                     return;
                 case Reply.Deferred:
-                    Tcs.SetResult(PreviewOutcome.DeferredToHq(owner.DeferredSize));
+                    // First preview: an oversized file with nothing quick goes on to its HQ with no preview.
+                    Tcs.SetResult(Kind == DecodeKind.FirstPreview ? true : PreviewOutcome.DeferredToHq(owner.DeferredSize));
                     return;
                 case Reply.Error:
                     Tcs.SetResult(Kind switch

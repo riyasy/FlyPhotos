@@ -132,6 +132,7 @@ public sealed class PhotoDecoderTests
     [DataRow("tif")]
     [DataRow("png")]
     [DataRow("bmp")]
+    [DataRow("jpg")]
     public async Task Oversized_images_start_hq_without_waiting_for_a_resized_preview(string extension)
     {
         using var gpu = new CanvasDevice();
@@ -146,8 +147,10 @@ public sealed class PhotoDecoderTests
         var photo = NewPhoto(path);
 
         Assert.IsTrue(await _decoder.LoadFirstPreview(photo));
-        Assert.IsNull(photo.Slots.Preview);
-        Assert.IsTrue(photo.Slots.KnownOversized);
+        // Only JPEG/JXR get a scaled-decode preview first; the rest would repeat the tiled HQ's work.
+        if (extension == "jpg") Assert.IsNotNull(photo.Slots.Preview);
+        else Assert.IsNull(photo.Slots.Preview);
+        Assert.IsTrue(photo.Slots.IsKnownOversized(max));
 
         var hq = await _decoder.LoadHq(photo, allowLarge: true, CancellationToken.None);
         try
@@ -228,5 +231,40 @@ public sealed class PhotoDecoderTests
         Assert.IsTrue(preview.Bitmap.SizeInPixels.Width > 0);
         preview.Release();
         Assert.IsTrue(preview.IsFreed);
+    }
+
+    [TestMethod]
+    public void Backfill_from_a_static_hq_keeps_transparency_and_downscales_a_huge_one()
+    {
+        // Left half opaque red, right half transparent: the transparent half must stay alpha 0.
+        var colors = new Windows.UI.Color[64 * 32];
+        for (int i = 0; i < colors.Length; i++)
+            colors[i] = i % 64 < 32 ? Windows.UI.Color.FromArgb(255, 255, 0, 0) : default;
+        var small = new StaticHqDisplayItem(CanvasBitmap.CreateFromColors(Ctrl, colors, 64, 32), Origin.Disk);
+        var preview = _decoder.TryCreatePreviewFromHq(small)!;
+        try
+        {
+            Assert.AreEqual(new ImageMetadata(64, 32), preview.Metadata);
+            var px = preview.Bitmap.GetPixelColors();
+            int w = (int)preview.Bitmap.SizeInPixels.Width;
+            Assert.IsTrue(px[16 * w + 4].R > 200 && px[16 * w + 4].A == 255, "opaque half");
+            Assert.AreEqual(0, px[16 * w + w - 4].A, "transparent half");
+        }
+        finally { preview.Release(); small.Release(); }
+
+        // Over 4096² takes the MultiSampleLinear path; a 90° rotation swaps the full size.
+        var bigBitmap = new CanvasRenderTarget(Ctrl, 4400, 4200, 96);
+        using (var ds = bigBitmap.CreateDrawingSession()) ds.Clear(Windows.UI.Color.FromArgb(255, 0, 0, 255));
+        var big = new StaticHqDisplayItem(bigBitmap, Origin.Disk, rotation: 90);
+        var bigPreview = _decoder.TryCreatePreviewFromHq(big)!;
+        try
+        {
+            Assert.AreEqual(new ImageMetadata(4200, 4400), bigPreview.Metadata);
+            Assert.AreEqual(WicFrame.PreviewMaxSize, bigPreview.Bitmap.SizeInPixels.Width);
+            Assert.AreEqual(90, bigPreview.Rotation);
+            var c = bigPreview.Bitmap.GetPixelColors(400, 380, 1, 1)[0];
+            Assert.IsTrue(c.B > 200 && c.R < 30 && c.A == 255);
+        }
+        finally { bigPreview.Release(); big.Release(); }
     }
 }

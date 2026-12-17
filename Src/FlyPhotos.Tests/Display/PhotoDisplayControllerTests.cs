@@ -163,6 +163,25 @@ public sealed class PhotoDisplayControllerTests
     }
 
     [TestMethod]
+    public void An_oversized_first_photo_gets_its_strip_preview_backfilled_from_the_tiled_hq()
+    {
+        using var h = new DisplayHarness(photos: 5, openAt: 2,
+            script: d => d.Kind switch { DecodeKind.FirstPreview => Reply.Deferred,
+                DecodeKind.Hq when d.Path.EndsWith("img_00002.jpg") => Reply.Tiled, _ => Reply.Item });
+        var first = h.Controller.LoadFirstPhoto();
+        h.RunUntil(() => first.IsCompleted, "the first photo", stepCache: false);
+
+        var slots = h.Decoder.All.First(d => d.Kind == DecodeKind.FirstPreview).Photo.Slots;
+        Assert.IsInstanceOfType<TiledHqDisplayItem>(slots.Hq);
+        Assert.AreEqual(DisplayLevel.Hq, h.ShownLevel);
+        Assert.IsNotNull(slots.Preview, "the controller backfilled the preview, not the cache");
+        Assert.AreEqual(Origin.Disk, slots.Preview.Origin);
+        h.RunUntil(() => h.Controller.ListingPublished, "the listing");
+        h.Settle();
+        h.CheckInvariants();
+    }
+
+    [TestMethod]
     public void With_the_open_zoom_on_the_listing_waits_for_the_animation()
     {
         using var h = new DisplayHarness(photos: 10, openAt: 2);
