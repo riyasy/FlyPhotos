@@ -380,8 +380,10 @@ __declspec(dllexport) RawError fly_raw_embedded(const wchar_t *path, int minLong
             if (!data) return OutOfMemory;
             memcpy(data, t.thumb, t.tlength);
             // Some cameras (Nikon D3) store the JPEG already turned upright: a quarter turn would lay it on its side.
+            // A square image can't show which way it was stored, so it keeps the turn.
             const auto &item = list.thumblist[i];
-            bool upright = (s.flip & 4) && (item.twidth < item.theight) == (full.w < full.h);
+            bool upright = (s.flip & 4) && item.twidth != item.theight && full.w != full.h &&
+                           (item.twidth < item.theight) == (full.w < full.h);
             *out = {data, int(t.tlength), upright ? 0 : Rotation(s.flip), full.w, full.h};
             return Ok;
         }
