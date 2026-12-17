@@ -66,6 +66,13 @@
 			<ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'Microsoft.Windows.AI.MachineLearning' and '%(ReferenceCopyLocalPaths.AssetType)' == 'native'" />
 		</ItemGroup>
 	</Target>
+	<!-- vcomp140.dll ships in External\ (LibRaw); Magick.NET's duplicate fails the MSIX (APPX1101). -->
+	<Target Name="FlyDropMagickVcomp" AfterTargets="ResolveLockFileCopyLocalFiles" BeforeTargets="_CopyFilesMarkedCopyLocal">
+		<ItemGroup>
+			<NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(Filename)%(Extension)' == 'vcomp140.dll' and $([System.String]::Copy('%(NativeCopyLocalItems.NuGetPackageId)').StartsWith('Magick.NET'))" />
+			<ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)%(Extension)' == 'vcomp140.dll' and $([System.String]::Copy('%(ReferenceCopyLocalPaths.NuGetPackageId)').StartsWith('Magick.NET'))" />
+		</ItemGroup>
+	</Target>
 	<Target Name="FlyDropWindowsMLNativesFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
 		<ItemGroup>
 			<ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.NuGetPackageId)' == 'Microsoft.Windows.AI.MachineLearning' and '%(ResolvedFileToPublish.AssetType)' == 'native'" />
