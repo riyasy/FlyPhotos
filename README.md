@@ -38,6 +38,7 @@ Both builds are the same app, with the same features.
 
 - Option 1 : [**Install from Microsoft Store**](https://apps.microsoft.com/detail/9pmsk128v1qt?launch=true&cid=from_github&mode=full)
 - Option 2 : Download the MSI for your architecture (x64 or ARM64) from the GitHub [**Releases Page**](https://github.com/riyasy/FlyPhotos/releases)
+- Option 3 : **Portable zip** from the [**Releases Page**](https://github.com/riyasy/FlyPhotos/releases). It keeps settings, cache and logs in a `Data` folder next to `FlyPhotos.exe` and leaves nothing on the PC.
 
 **Requires** Windows 10 version 1809 (build 17763) or newer, on x64 or ARM64. From version 2.9.0, x64 PCs need a CPU with SSE4.2 and POPCNT (roughly Intel from 2008 or AMD from 2011 onward). For older CPUs, see the [FAQ](https://github.com/riyasy/FlyPhotos/wiki/FAQ#12-fly-29-or-later-crashes-at-startup-with-an-immediate-exception--fail-fast-error).
 
@@ -72,8 +73,8 @@ To open images with Fly Photos automatically when you double-click them:
 
 - **Image format support**
   - Everything the Windows Imaging Component handles (JPEG, PNG, TIFF, BMP, camera RAW, and any format you have a WIC codec installed for).
-  - Extended support for PSD (with transparency), HEIC/HEIF, AVIF, SVG, GIF, APNG, animated WebP, and DDS.
-  - Camera RAW with a configurable decoder order - Rawler (fastest), WIC (system codecs), or ImageMagick (best compatibility) - plus an option to decode the real RAW data instead of the embedded JPEG.
+  - Extended support for PSD (with transparency), HEIC/HEIF, AVIF, SVG, GIF, APNG, animated WebP, DDS, and PDF.
+  - Camera RAW through **LibRaw**, with Rawler and Windows' codecs as fallbacks (order is configurable). Quick previews come from the JPEG the camera embeds; an option develops the real RAW data with the camera's white balance and crop.
   - Multi-page TIFF and multi-frame ICO, with page-by-page navigation.
 
 - **Viewing experience**
@@ -81,6 +82,8 @@ To open images with Fly Photos automatically when you double-click them:
   - Light, dark, or system theme.
   - Smooth pan, zoom, and rotation, with optional sticky zoom stops.
   - Thumbnail strip with adjustable size, selection colour, and optional animation.
+  - **Slideshow** (`F5`) with crossfades, configurable timing, loop and full screen.
+  - **Color management** (optional): photos with Display P3, Adobe RGB and other profiles show their true colours, optionally converted to your monitor's profile.
   - Photo info panel with EXIF and camera metadata.
   - Choose whether pan/zoom/rotation resets, is remembered per photo, or carries over during navigation.
   - Multi-monitor support (remembers the last used monitor); starts maximized, full screen, or in its previous window state.
@@ -129,6 +132,8 @@ These are the **defaults**. Every command below except `Esc` and `Del` can be re
 | | More actions menu | `M` |
 | **Open with** | Open in external app 1–4 | `Ctrl` + `1`–`4` |
 | | Open-with panel | `E` |
+| **Slideshow** | Start / stop slideshow | `F5` |
+| | Pause / resume | `Space` |
 
 ### 🖱 Mouse
 
@@ -163,7 +168,7 @@ Rows marked **configurable** can be changed in **Settings → Mouse**; the value
 ---
 
 ## 🚧 Known Limitations
-- SVG rendering is capped at 2000 px on the longest side.
+- From version 2.9.0 (.NET 11), the x64 build no longer runs on CPUs without SSE4.2 and POPCNT, which some older Windows 10 PCs still use. See [issue #287](https://github.com/riyasy/FlyPhotos/issues/287) and the [FAQ](https://github.com/riyasy/FlyPhotos/wiki/FAQ#12-fly-29-or-later-crashes-at-startup-with-an-immediate-exception--fail-fast-error).
 - HDR photos are displayed tone-mapped to SDR; true HDR output is not implemented yet.
 - Multiple instances is still beta: extra instances only show the selected image, with no navigation, delete, or settings.
 
