@@ -26,27 +26,32 @@ public class LibRawGeometryTests
         CheckGeometry(Path.Combine(dir, "a6400_srgb_landscape.arw"), 6000, 4000);
     }
 
-    /// <summary>LibRaw lists a CR3's full-size JPEG as 0x0; the HQ pick must still be that JPEG, not the 1620 px PRVW (#300).</summary>
+    /// <summary>LibRaw lists a CR3's full-size JPEG as 0x0; the HQ pick must still be that JPEG, not the 1620 px PRVW.</summary>
     [TestMethod]
     [DataRow("r5_srgb_landscape.cr3", 8192u)]
     [DataRow("r100_adobe_landscape.cr3", 6000u)]
     public async Task Cr3_hq_embedded_is_the_full_size_jpeg(string file, uint width)
     {
-        string? dir = Environment.GetEnvironmentVariable("FLY_RAW_COLOR_DIR");
-        if (dir is null) Assert.Inconclusive("FLY_RAW_COLOR_DIR not set");
-        using var jpeg = NativeRawWrapper.Embedded(Path.Combine(dir, file), 1 << 20);
-        Assert.IsNotNull(jpeg);
-        using var stream = jpeg.Open();
-        var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream.Stream);
-        Assert.AreEqual(width, decoder.PixelWidth);
+        var jpeg = await HqEmbedded("FLY_RAW_COLOR_DIR", file);
+        Assert.AreEqual(width, jpeg.Width);
     }
 
     /// <summary>The embedded JPEG, turned by its rotation, is oriented like the full image. A Nikon D3 stores its JPEG
-    /// already upright, so it must not be turned (#300); a D7000 portrait's is stored landscape and must be.</summary>
+    /// already upright, so it must not be turned; a D7000 portrait's is stored landscape and must be.</summary>
     [TestMethod]
     [DataRow("FLY_RAW_GEOMETRY_DIR", "Nikon_D3_sample1.nef", 0)]
     [DataRow("FLY_RAW_COLOR_DIR", "d7000_adobe_portrait.nef", 270)]
     public async Task Embedded_jpeg_rotation_matches_the_full_image(string variable, string file, int rotation)
+    {
+        var jpeg = await HqEmbedded(variable, file);
+        var (width, height) = jpeg.Rotation is 90 or 270 ? (jpeg.Height, jpeg.Width) : (jpeg.Width, jpeg.Height);
+        Assert.AreEqual(rotation, jpeg.Rotation);
+        Assert.AreEqual(jpeg.FullWidth < jpeg.FullHeight, width < height);
+    }
+
+    // The HQ embedded pick of a file in the folder the variable names: its rotation, the full size, and its decoded size.
+    private static async Task<(int Rotation, int FullWidth, int FullHeight, uint Width, uint Height)> HqEmbedded(
+        string variable, string file)
     {
         string? dir = Environment.GetEnvironmentVariable(variable);
         if (dir is null) Assert.Inconclusive($"{variable} not set");
@@ -54,10 +59,7 @@ public class LibRawGeometryTests
         Assert.IsNotNull(jpeg);
         using var stream = jpeg.Open();
         var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream.Stream);
-        bool turned = jpeg.Rotation is 90 or 270;
-        bool portrait = turned ? decoder.PixelWidth > decoder.PixelHeight : decoder.PixelWidth < decoder.PixelHeight;
-        Assert.AreEqual(rotation, jpeg.Rotation);
-        Assert.AreEqual(jpeg.FullWidth < jpeg.FullHeight, portrait);
+        return (jpeg.Rotation, jpeg.FullWidth, jpeg.FullHeight, decoder.PixelWidth, decoder.PixelHeight);
     }
 
     private void CheckGeometry(string path, int width, int height)

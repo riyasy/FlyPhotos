@@ -147,12 +147,13 @@ internal static class CanonHevc
     private static (int Width, int Height)? ReadSps(ReadOnlySpan<byte> nal)
     {
         // RBSP: drop the emulation-prevention 03 of each 00 00 03.
-        var rbsp = new List<byte>(nal.Length);
+        var rbsp = new byte[nal.Length];
+        int length = 0;
         for (int i = 0, zeros = 0; i < nal.Length; i++)
         {
             if (zeros >= 2 && nal[i] == 3) { zeros = 0; continue; }
             zeros = nal[i] == 0 ? zeros + 1 : 0;
-            rbsp.Add(nal[i]);
+            rbsp[length++] = nal[i];
         }
         int bit = 0;
         uint U(int n)
@@ -160,7 +161,7 @@ internal static class CanonHevc
             uint v = 0;
             for (; n > 0; n--, bit++)
             {
-                if (bit >> 3 >= rbsp.Count) throw new EndOfStreamException();
+                if (bit >> 3 >= length) throw new InvalidDataException();
                 v = v << 1 | (uint)(rbsp[bit >> 3] >> (7 - (bit & 7)) & 1);
             }
             return v;
@@ -175,17 +176,11 @@ internal static class CanonHevc
         {
             U(4);
             int subLayers = (int)U(3);
-            U(1);
-            U(88 - 32); U(32); U(8); // general profile (88 bits) and level
-            var profile = new bool[subLayers];
-            var level = new bool[subLayers];
-            for (int i = 0; i < subLayers; i++) { profile[i] = U(1) == 1; level[i] = U(1) == 1; }
-            if (subLayers > 0) U(2 * (8 - subLayers));
+            bit += 1 + 96; // temporal_id_nesting, then the general profile (88 bits) and level
+            // Per sub-layer a profile-present and a level-present bit, padded to 16 bits.
+            uint present = subLayers > 0 ? U(16) : 0;
             for (int i = 0; i < subLayers; i++)
-            {
-                if (profile[i]) { U(56); U(32); }
-                if (level[i]) U(8);
-            }
+                bit += ((present >> (15 - 2 * i) & 1) == 1 ? 88 : 0) + ((present >> (14 - 2 * i) & 1) == 1 ? 8 : 0);
             Ue();
             uint chroma = Ue();
             if (chroma == 3 && U(1) == 1) chroma = 0; // separate colour planes: no subsampling
@@ -198,7 +193,7 @@ internal static class CanonHevc
             }
             return width > 0 && height > 0 ? (width, height) : null;
         }
-        catch (Exception e) when (e is EndOfStreamException or InvalidDataException)
+        catch (InvalidDataException)
         {
             return null;
         }
