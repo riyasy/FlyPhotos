@@ -354,8 +354,11 @@ __declspec(dllexport) const wchar_t *fly_raw_extensions()
            L".mef;.mos;.mrw;.nef;.nrw;.orf;.ori;.pef;.ptx;.pxn;.qtk;.raf;.raw;.rw2;.rwl;.sr2;.srf;.srw";
 }
 
+// A JPEG this long (twice the strip preview) always stands in for the image: high-res bodies store 1616-1920 px ones.
+constexpr int BigEnoughJpeg = 1600;
+
 // The smallest embedded JPEG whose long side is >= minLongSide, else the largest. NoImage when the pick is under a
-// quarter of min(minLongSide, the image's long side): a thumbnail too small to stand in for the image.
+// quarter of min(minLongSide, the image's long side), capped at BigEnoughJpeg: a thumbnail too small to stand in.
 __declspec(dllexport) RawError fly_raw_embedded(const wchar_t *path, int minLongSide, RawEmbedded *out)
 {
     if (!path || !out) return InvalidInput;
@@ -367,7 +370,7 @@ __declspec(dllexport) RawError fly_raw_embedded(const wchar_t *path, int minLong
 
         const auto &s = raw->imgdata.sizes;
         Rect crop = DefaultCrop(s), full = FullOutputGeometry(*raw, crop);
-        int smallest = std::min(minLongSide, std::max(crop.w, crop.h)) / 4;
+        int smallest = std::min(std::min(minLongSide, std::max(crop.w, crop.h)) / 4, BigEnoughJpeg);
 
         auto &list = raw->imgdata.thumbs_list;
         int n = std::min(list.thumbcount, LIBRAW_THUMBNAIL_MAXCOUNT), order[LIBRAW_THUMBNAIL_MAXCOUNT];

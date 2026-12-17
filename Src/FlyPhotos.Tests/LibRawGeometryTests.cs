@@ -49,6 +49,18 @@ public class LibRawGeometryTests
         Assert.AreEqual(jpeg.FullWidth < jpeg.FullHeight, width < height);
     }
 
+    /// <summary>A high-res body's screen-sized JPEG is under a quarter of its width, but it stands in for the image:
+    /// decode off shows it rather than developing. FLY_RAW_MODERN_DIR: the raw.pixls.us corpus (raw_modern).</summary>
+    [TestMethod]
+    [DataRow(@"ILCE-7RM3\DSC03791.ARW", 1616u)]
+    [DataRow(@"ILCE-7RM4\DSC00395.ARW", 1616u)]
+    [DataRow(@"DC-S5\dc-s5_hr_96MP.RW2", 1920u)]
+    public async Task A_screen_sized_jpeg_stands_in_for_a_high_res_raw(string file, uint width)
+    {
+        var jpeg = await HqEmbedded("FLY_RAW_MODERN_DIR", file);
+        Assert.AreEqual(width, jpeg.Width);
+    }
+
     // The HQ embedded pick of a file in the folder the variable names: its rotation, the full size, and its decoded size.
     private static async Task<(int Rotation, int FullWidth, int FullHeight, uint Width, uint Height)> HqEmbedded(
         string variable, string file)
