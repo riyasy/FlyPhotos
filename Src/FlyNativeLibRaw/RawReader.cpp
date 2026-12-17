@@ -130,6 +130,12 @@ public:
         return in->read(b, 1, 8) == 8 && !b[0] && !b[1] && !b[2] && !memcmp(b + 4, "CISZ", 4);
     }
 
+    // SOF0..SOF15, less DHT (C4), JPG (C8) and DAC (CC), which share the range.
+    static bool IsStartOfFrame(uint8_t marker)
+    {
+        return marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
+    }
+
     // CR3's full-size JPEG is listed as 0x0: take its size from the SOF header, walking markers without reading data.
     void FillJpegSize(libraw_thumbnail_item_t &t)
     {
@@ -143,10 +149,16 @@ public:
         {
             in->seek(pos, SEEK_SET);
             if (in->read(b, 1, 4) != 4 || b[0] != 0xFF) return;
-            int len = b[2] << 8 | b[3];
-            if (b[1] >= 0xC0 && b[1] <= 0xCF && b[1] != 0xC4 && b[1] != 0xC8 && b[1] != 0xCC)
+            // Fill bytes (FF FF) and the length-less markers (TEM, RST0..7) are stepped over.
+            if (b[1] == 0xFF || b[1] == 0x01 || (b[1] >= 0xD0 && b[1] <= 0xD7))
             {
-                if (in->read(b, 1, 5) != 5) return;
+                pos += b[1] == 0xFF ? 1 : 2;
+                continue;
+            }
+            int len = b[2] << 8 | b[3];
+            if (IsStartOfFrame(b[1]))
+            {
+                if (pos + 9 > end || in->read(b, 1, 5) != 5) return;
                 t.theight = ushort(b[1] << 8 | b[2]);
                 t.twidth = ushort(b[3] << 8 | b[4]);
                 return;
@@ -359,7 +371,11 @@ __declspec(dllexport) RawError fly_raw_embedded(const wchar_t *path, int minLong
 
         auto &list = raw->imgdata.thumbs_list;
         int n = std::min(list.thumbcount, LIBRAW_THUMBNAIL_MAXCOUNT), order[LIBRAW_THUMBNAIL_MAXCOUNT];
-        for (int i = 0; i < n; i++) order[i] = i, raw->FillJpegSize(list.thumblist[i]);
+        for (int i = 0; i < n; i++)
+        {
+            order[i] = i;
+            raw->FillJpegSize(list.thumblist[i]); // in place: the sort below ranks by these sizes
+        }
         // Big enough ones first, smallest first; then the rest, largest first.
         std::sort(order, order + n, [&](int a, int b) {
             int la = LongSide(list.thumblist[a]), lb = LongSide(list.thumblist[b]);

@@ -110,8 +110,7 @@ internal static class CanonHevc
             BinaryPrimitives.ReadUInt16BigEndian(grid[14..]), offset, size);
     }
 
-    // hvcC, colr and pixi become the HEIF item's properties as they are. The tile size is the SPS's: libheif rejects a
-    // tile whose decoded size differs, and CISZ can give the visible size (R5 Mark II PRVW: 1664x1080, coded 1088).
+    // hvcC, colr and pixi become the HEIF item's properties as they are; the tile size is the SPS's, not CISZ's.
     private static Coding? Describe(ReadOnlySpan<byte> items)
     {
         var cisz = Body(Find(items, "CISZ"));
