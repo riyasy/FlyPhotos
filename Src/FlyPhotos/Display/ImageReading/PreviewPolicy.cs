@@ -70,12 +70,13 @@ internal enum PreviewCost { Light, Heavy, Skip }
 /// <summary>Result kind of a preview load attempt.</summary>
 internal enum PreviewOutcomeKind { Loaded, NeedsHeavy, DeferredToHq, Failed }
 
-/// <summary>Header metadata carried from the light pass to the heavy pass to avoid re-probing.</summary>
+/// <summary>Header metadata and resume position carried from the light pass to the heavy pass.</summary>
 internal readonly record struct PreviewHint(
     ImageSize? Size = null,
     ImageFormat? Format = null,
     string? Extension = null,
-    DdsHeaderInfo? Dds = null);
+    DdsHeaderInfo? Dds = null,
+    int StartIndex = 0);
 
 /// <summary>Outcome of loading a preview: loaded bitmap, hand-off to heavy lane, deferred to HQ, or failed.</summary>
 internal readonly record struct PreviewOutcome(

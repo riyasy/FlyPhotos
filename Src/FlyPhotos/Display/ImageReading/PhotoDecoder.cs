@@ -6,6 +6,7 @@ using FlyPhotos.Core.Model;
 using FlyPhotos.Services;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Effects;
+using Microsoft.UI;
 using Windows.Foundation;
 
 namespace FlyPhotos.Display.ImageReading;
@@ -146,8 +147,16 @@ internal sealed class PhotoDecoder : IPhotoDecoder
                     ExtendX = CanvasEdgeBehavior.Clamp,
                     ExtendY = CanvasEdgeBehavior.Clamp
                 };
+                // Clear before source-over draw (Direct2D render targets aren't guaranteed zeroed), and avoid
+                // HighQualityCubic's intermediate surfaces when downscaling a huge static HQ to 800 px.
+                var interpolation = (long)src.SizeInPixels.Width * src.SizeInPixels.Height > 4096L * 4096L
+                    ? CanvasImageInterpolation.MultiSampleLinear
+                    : CanvasImageInterpolation.HighQualityCubic;
                 using (var ds = target.CreateDrawingSession())
-                    ds.DrawImage(clamped, new Rect(0, 0, w, h), src.Bounds, 1, CanvasImageInterpolation.HighQualityCubic);
+                {
+                    ds.Clear(Colors.Transparent);
+                    ds.DrawImage(clamped, new Rect(0, 0, w, h), src.Bounds, 1, interpolation);
+                }
                 return new PreviewDisplayItem(target, Origin.Disk, new ImageMetadata(fullW, fullH), hq.Rotation);
             }
             catch

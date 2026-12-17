@@ -186,17 +186,14 @@ internal partial class PhotoDisplayController
             ? _canvasController.WaitForPanZoomAnimationAsync(Constants.PanZoomAnimationDurationNormal * 2)
             : Task.CompletedTask;
 
+        HqDisplayItem? loadedHq = null;
         if (continueLoadingHq)
         {
             await SetSourceAsync(firstPhoto, DisplayLevel.Preview);
             if (await _decoder.LoadHq(firstPhoto, allowLarge: true, _cts.Token) is { } hq)
             {
                 firstPhoto.Slots.TryAttachHq(hq);
-                if (hq is TiledHqDisplayItem && firstPhoto.Slots.IsErrorScreen(DisplayLevel.Preview)
-                    && await Task.Run(() => _decoder.TryCreatePreviewFromHq(hq)) is { } backfill)
-                {
-                    firstPhoto.Slots.TryAttachPreview(backfill);
-                }
+                loadedHq = hq;
             }
         }
 
@@ -204,6 +201,13 @@ internal partial class PhotoDisplayController
             openZoomAnimation = _canvasController.WaitForPanZoomAnimationAsync(Constants.PanZoomAnimationDurationNormal * 2);
 
         await SetSourceAsync(firstPhoto, DisplayLevel.Hq);
+
+        // Backfill after the HQ is on screen so the strip gets a thumbnail without delaying first paint.
+        if (loadedHq is TiledHqDisplayItem && firstPhoto.Slots.IsErrorScreen(DisplayLevel.Preview)
+            && await Task.Run(() => _decoder.TryCreatePreviewFromHq(loadedHq)) is { } backfill)
+        {
+            firstPhoto.Slots.TryAttachPreview(backfill);
+        }
 
         // Wait for the actual animation to finish rather than a fixed delay; already-complete is a no-op.
         await openZoomAnimation;

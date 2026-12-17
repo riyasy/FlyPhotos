@@ -125,9 +125,9 @@ internal sealed class ImageFile : IDisposable
         if (size is { IsValid: true } s) Size = s;
     }
 
-    /// <summary>Captures probed metadata to pass from the light preview pass to the heavy pass.</summary>
-    public PreviewHint ToPreviewHint() =>
-        new(Size, _headerChecked ? Format : null, _headerChecked ? Extension : null, DdsHeader);
+    /// <summary>Captures probed metadata and chain resume position to pass from the light pass to the heavy pass.</summary>
+    public PreviewHint ToPreviewHint(int startIndex = 0) =>
+        new(Size, _headerChecked ? Format : null, _headerChecked ? Extension : null, DdsHeader, startIndex);
 
     /// <summary>
     /// Cached WIC decoder over the partial-read stream, recording <see cref="Size"/> once.

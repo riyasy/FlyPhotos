@@ -249,7 +249,8 @@ RawError ToBgra(ParallelRaw &raw, Rect crop, int f, const volatile int *cancel, 
     else
     {
         const uint64_t n = uint64_t(f) * f;
-        // 40-bit fixed-point reciprocal for exact (sum / n) >> 8 without per-pixel division (exact for f <= 256).
+        // 40-bit fixed-point reciprocal for (sum / n) >> 8 without per-pixel division. Exact for f <= 69, off by
+        // one from f = 70; maxSide >= 800 keeps f in single digits.
         const uint64_t invN = ((1ULL << 40) + n - 1) / n;
         const int r = 0, g = mono ? 0 : 1, b = mono ? 0 : 2;
         concurrency::parallel_for(0, h, [&](int y) {

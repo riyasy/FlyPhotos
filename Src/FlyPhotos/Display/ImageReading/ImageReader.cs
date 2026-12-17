@@ -60,12 +60,13 @@ internal static class ImageReader
         using var file = new ImageFile(path);
         if (await Decode(d2dCanvas, file, Purpose.FirstPreview) is { } item) return item;
 
-        // The single-bitmap path cannot upload oversized images. Only show a zero/sub-res preview before tiled HQ
-        // (embedded thumbnail, or <=40 MP JPEG/JXR 1/8 IDCT); full-decode resizes would repeat tiled HQ's work.
+        // The single-bitmap path cannot upload oversized images. Only show a fast preview before tiled HQ
+        // (embedded thumbnail, or <=300 MP JPEG/JXR 1/8 IDCT); full-decode resizes would repeat tiled HQ's work.
         if (await IsOversized(d2dCanvas, file))
         {
             bool instantOnly = !(file.Format == ImageFormat.Jpeg || ImageFormats.IsJpegXr(file.Extension));
-            var preview = await DecodePreview(d2dCanvas, file, PreviewCost.Light, instantOnly: instantOnly);
+            var maxCost = instantOnly ? PreviewCost.Light : PreviewCost.Heavy;
+            var preview = await DecodePreview(d2dCanvas, file, maxCost, instantOnly: instantOnly);
             return preview.Kind == PreviewOutcomeKind.Loaded ? preview.Item : null;
         }
         return HqFailed();
@@ -77,12 +78,12 @@ internal static class ImageReader
     /// </summary>
     /// <param name="maxCost">
     /// <see cref="PreviewCost.Light"/> for full-parallelism background loading; <see cref="PreviewCost.Heavy"/>
-    /// for the throttled follow-up lane (skips already-tried light steps). Super-large files return
+    /// for the throttled follow-up lane (resumes at <see cref="PreviewHint.StartIndex"/>). Super-large files return
     /// <see cref="PreviewOutcomeKind.DeferredToHq"/> instead of resizing.
     /// </param>
-    /// <param name="hint">Header metadata probed during the light pass so the heavy pass avoids re-probing.</param>
+    /// <param name="hint">Header metadata and resume index probed during the light pass.</param>
     public static async Task<PreviewOutcome> GetPreview(ICanvasResourceCreatorWithDpi d2dCanvas, string path,
-        PreviewCost maxCost = PreviewCost.Heavy, PreviewHint hint = default, CancellationToken ct = default)
+        PreviewCost maxCost, PreviewHint hint = default, CancellationToken ct = default)
     {
         if (!File.Exists(path))
             return PreviewOutcome.Loaded(new PreviewDisplayItem(_indicators.FileNotFound, Origin.ErrorScreen));
@@ -90,7 +91,7 @@ internal static class ImageReader
             return PreviewOutcome.Loaded(cached);
 
         using var file = new ImageFile(path, hint);
-        return await DecodePreview(d2dCanvas, file, maxCost, skipLightSteps: maxCost == PreviewCost.Heavy, ct: ct);
+        return await DecodePreview(d2dCanvas, file, maxCost, startIndex: hint.StartIndex, ct: ct);
     }
 
     /// <summary>The error preview shown when no decoder could make a preview (shared bitmap, never freed).</summary>
@@ -182,12 +183,12 @@ internal static class ImageReader
     /// lazy header format correction. Exposed internally for tests.
     /// </summary>
     internal static async Task<PreviewOutcome> DecodePreview(ICanvasResourceCreatorWithDpi ctrl, ImageFile file,
-        PreviewCost maxCost, bool skipLightSteps = false, bool instantOnly = false,
+        PreviewCost maxCost, int startIndex = 0, bool instantOnly = false,
         Action<DecodeStep>? onAttempt = null, CancellationToken ct = default)
     {
         var format = file.Format;
         var chain = ChainFor(file, Purpose.Preview);
-        var pass = await RunPreviewChain(ctrl, file, chain, maxCost, skipLightSteps, instantOnly, onAttempt, ct);
+        var pass = await RunPreviewChain(ctrl, file, chain, maxCost, startIndex, instantOnly, onAttempt, ct);
         if (pass.LoadedItem != null) return PreviewOutcome.Loaded(pass.LoadedItem);
 
         if (pass.SwitchedFormat || (!pass.SawHeavy && !pass.SawSkipped))
@@ -198,15 +199,15 @@ internal static class ImageReader
                 var corrected = ChainFor(file, Purpose.Preview);
                 if (!corrected.SequenceEqual(chain))
                 {
-                    // Switched to the real format: run from the start of the corrected chain (never skip light steps).
-                    pass = await RunPreviewChain(ctrl, file, corrected, maxCost, skipLightSteps: false, instantOnly,
+                    // Switched to the real format: run from the start of the corrected chain.
+                    pass = await RunPreviewChain(ctrl, file, corrected, maxCost, startIndex: 0, instantOnly,
                         onAttempt, ct);
                     if (pass.LoadedItem != null) return PreviewOutcome.Loaded(pass.LoadedItem);
                 }
             }
         }
 
-        if (pass.SawHeavy) return PreviewOutcome.NeedsHeavy(file.ToPreviewHint());
+        if (pass.SawHeavy) return PreviewOutcome.NeedsHeavy(file.ToPreviewHint(pass.FirstHeavyIndex));
         if (pass.SawSkipped && file.Size is { IsValid: true } size) return PreviewOutcome.DeferredToHq(size);
         return PreviewOutcome.Failed();
     }
@@ -214,20 +215,23 @@ internal static class ImageReader
     private readonly record struct PreviewPassResult(
         PreviewDisplayItem? LoadedItem = null,
         bool SawHeavy = false,
+        int FirstHeavyIndex = 0,
         bool SawSkipped = false,
         bool SwitchedFormat = false);
 
     private static async Task<PreviewPassResult> RunPreviewChain(ICanvasResourceCreatorWithDpi ctrl, ImageFile file,
-        List<DecodeStep> chain, PreviewCost maxCost, bool skipLightSteps, bool instantOnly,
+        List<DecodeStep> chain, PreviewCost maxCost, int startIndex, bool instantOnly,
         Action<DecodeStep>? onAttempt, CancellationToken ct)
     {
         bool sawHeavy = false;
+        int firstHeavyIndex = 0;
         bool sawSkipped = false;
 
-        foreach (var step in chain)
+        for (int i = Math.Max(0, startIndex); i < chain.Count; i++)
         {
+            var step = chain[i];
             // ImageMagick would show a misnamed AVIF, GIF or APNG as a still (#252): let DecodePreview switch first.
-            if (step == DecodeStep.MagickResized && step != chain[0] && await file.CorrectFormatFromHeaderAsync())
+            if (step == DecodeStep.MagickResized && i > 0 && await file.CorrectFormatFromHeaderAsync())
                 return new PreviewPassResult(SwitchedFormat: true);
 
             bool isInstant = PreviewPolicy.IsInstantStep(step, file.Format, file.Extension);
@@ -235,7 +239,6 @@ internal static class ImageReader
 
             if (isInstant)
             {
-                if (skipLightSteps) continue;
                 var (item, failed) = await TryRunPreviewStep(step, ctrl, file, onAttempt, ct);
                 if (item != null) return new PreviewPassResult(LoadedItem: item);
                 // A container read failure on an instant step (e.g. PNG renamed .heic) switches format immediately.
@@ -249,6 +252,7 @@ internal static class ImageReader
             if (maxCost == PreviewCost.Light && file.Size == null && PreviewPolicy.IsNeverLight(step))
             {
                 sawHeavy = true;
+                firstHeavyIndex = i;
                 break;
             }
 
@@ -272,15 +276,15 @@ internal static class ImageReader
             if (cost > maxCost)
             {
                 sawHeavy = true;
+                firstHeavyIndex = i;
                 break;
             }
-            if (skipLightSteps && cost == PreviewCost.Light) continue;
 
             var (decoded, _) = await TryRunPreviewStep(step, ctrl, file, onAttempt, ct);
             if (decoded != null) return new PreviewPassResult(LoadedItem: decoded);
         }
 
-        return new PreviewPassResult(SawHeavy: sawHeavy, SawSkipped: sawSkipped);
+        return new PreviewPassResult(SawHeavy: sawHeavy, FirstHeavyIndex: firstHeavyIndex, SawSkipped: sawSkipped);
     }
 
     private static async Task<(PreviewDisplayItem? Item, bool Failed)> TryRunPreviewStep(DecodeStep step,

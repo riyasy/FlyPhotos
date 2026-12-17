@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Infra.Configuration;
+using FlyPhotos.Services;
 using FlyPhotos.Tests.Display.Harness;
 using ImageMagick;
 using Microsoft.Graphics.Canvas;
@@ -218,6 +219,91 @@ public sealed class PreviewPolicyTests
                 Assert.AreEqual(new ImageSize(20_000, 10_000), outcome.Size);
                 Assert.AreEqual(ImageFormat.Png, file.Format);
                 CollectionAssert.AreEqual(new[] { D.HeifEmbeddedOnly }, steps, "WicResized skipped after header check");
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [TestMethod]
+    public async Task NeedsHeavy_carries_start_index_and_heavy_pass_resumes_without_retrying_light_steps()
+    {
+        AppConfig.Settings = new AppSettings();
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "FlyResume_" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            // 96 MP JPEG: WicEmbedded (index 0) is Light, MagicScalerResized (index 1) is Heavy (>40 MP, <=300 MP).
+            var bigJpg = Path.Combine(dir, "big.jpg");
+            File.WriteAllBytes(bigJpg, MakeJpegWithDimensions(12_000, 8_000));
+
+            PreviewHint hint;
+            var lightSteps = new List<D>();
+            using (var file = new ImageFile(bigJpg))
+            {
+                var outcome = await ImageReader.DecodePreview(ctrl, file, PreviewCost.Light, onAttempt: lightSteps.Add);
+                Assert.AreEqual(PreviewOutcomeKind.NeedsHeavy, outcome.Kind);
+                hint = outcome.Hint;
+                Assert.AreEqual(1, hint.StartIndex, "Light pass should record the index of the first heavy step");
+                CollectionAssert.AreEqual(new[] { D.WicEmbedded }, lightSteps);
+            }
+
+            var heavySteps = new List<D>();
+            using (var file = new ImageFile(bigJpg, hint))
+            {
+                await ImageReader.DecodePreview(ctrl, file, PreviewCost.Heavy, startIndex: hint.StartIndex,
+                    onAttempt: heavySteps.Add);
+                Assert.IsFalse(heavySteps.Contains(D.WicEmbedded), "Heavy pass must not retry steps before StartIndex");
+                CollectionAssert.AreEqual(new[] { D.MagicScalerResized }, heavySteps);
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [TestMethod]
+    public async Task Heavy_pass_runs_light_fallback_after_earlier_heavy_step()
+    {
+        AppConfig.Settings = new AppSettings();
+        if (!CodecDiscovery.Support.LibRaw(".dng") || !CodecDiscovery.Support.Wic(".dng"))
+            Assert.Inconclusive("LibRaw and WIC .dng support required.");
+
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "FlyRawFallback_" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            // Plain 32x32 TIFF saved as .dng: LibRawEmbedded/WicEmbedded have no thumb, LibRawDeveloped fails,
+            // and trailing MagicScalerResized (which classifies Light for 32x32) must still run in the Heavy pass.
+            var fakeDng = Path.Combine(dir, "small.dng");
+            using (var img = new MagickImage(MagickColors.Teal, 32, 32))
+            {
+                img.Format = MagickFormat.Tiff;
+                img.Write(fakeDng);
+            }
+
+            PreviewHint hint;
+            var lightSteps = new List<D>();
+            using (var file = new ImageFile(fakeDng))
+            {
+                var outcome = await ImageReader.DecodePreview(ctrl, file, PreviewCost.Light, onAttempt: lightSteps.Add);
+                Assert.AreEqual(PreviewOutcomeKind.NeedsHeavy, outcome.Kind);
+                hint = outcome.Hint;
+                Assert.IsTrue(hint.StartIndex > 0, "Light pass should stop at LibRawDeveloped");
+                Assert.IsFalse(lightSteps.Contains(D.MagicScalerResized));
+            }
+
+            var heavySteps = new List<D>();
+            using (var file = new ImageFile(fakeDng, hint))
+            {
+                var outcome = await ImageReader.DecodePreview(ctrl, file, PreviewCost.Heavy, startIndex: hint.StartIndex,
+                    onAttempt: heavySteps.Add);
+                CollectionAssert.Contains(heavySteps, D.LibRawDeveloped);
+                CollectionAssert.Contains(heavySteps, D.MagicScalerResized);
+                outcome.Item?.Release();
             }
         }
         finally

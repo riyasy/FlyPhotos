@@ -30,7 +30,7 @@ internal static partial class NativeDdsBridge
     [StructLayout(LayoutKind.Sequential)]
     public struct PixelBuffer
     {
-        /// <summary>Premultiplied BGRA8 pixels, rows packed; owned by the native side until FreePixelBuffer.</summary>
+        /// <summary>BGRA8 pixels, rows packed, straight alpha when <see cref="straightAlpha"/> is set; owned by the native side until FreePixelBuffer.</summary>
         public IntPtr data;
         /// <summary>Size of <see cref="data"/> in bytes.</summary>
         public int dataSize;
