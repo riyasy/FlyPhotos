@@ -354,8 +354,8 @@ __declspec(dllexport) const wchar_t *fly_raw_extensions()
            L".mef;.mos;.mrw;.nef;.nrw;.orf;.ori;.pef;.ptx;.pxn;.qtk;.raf;.raw;.rw2;.rwl;.sr2;.srf;.srw";
 }
 
-// A JPEG this long (twice the strip preview) always stands in for the image: high-res bodies store 1616-1920 px ones.
-constexpr int BigEnoughJpeg = 1600;
+// A JPEG this long always stands in for the image: high-res bodies store 1616-1920 px ones.
+constexpr int BigEnoughJpeg = 1000;
 
 // The smallest embedded JPEG whose long side is >= minLongSide, else the largest. NoImage when the pick is under a
 // quarter of min(minLongSide, the image's long side), capped at BigEnoughJpeg: a thumbnail too small to stand in.
