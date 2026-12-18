@@ -152,6 +152,12 @@ pub extern "C" fn rawler_render_raw(
                 }
             }
 
+            // A render of one flat colour is a silent failure (a Galaxy S22 JPEG XL DNG comes out all white):
+            // fail, so the caller falls back to the next decoder.
+            if is_flat(&rgba) {
+                return None;
+            }
+
             unsafe {
                 safe_write_int(width, w as c_int);
                 safe_write_int(height, h as c_int);
@@ -165,6 +171,17 @@ pub extern "C" fn rawler_render_raw(
     });
 
     result.unwrap_or(std::ptr::null_mut())
+}
+
+/// True when ~4096 pixels sampled across the RGBA buffer all have the same colour.
+fn is_flat(rgba: &[u8]) -> bool {
+    let pixels = rgba.len() / 4;
+    if pixels == 0 {
+        return true;
+    }
+    let step = (pixels / 4096).max(1);
+    let first = &rgba[..3];
+    (0..pixels).step_by(step).all(|i| &rgba[i * 4..i * 4 + 3] == first)
 }
 
 /// Extracts the embedded JPEG preview from a RAW file without full demosaicing.

@@ -31,4 +31,23 @@ public sealed class RawlerPreviewTests
                 $"{Path.GetFileName(path)}: {size.Width}x{size.Height}");
         }
     }
+
+    /// <summary>Rawler renders Samsung Galaxy DNGs all white (JPEG XL or not). It must fail instead, so the chain
+    /// reaches WIC, which shows the phone's image. Inconclusive when FLY_RAW_MODERN_DIR is not set.</summary>
+    [TestMethod]
+    [DataRow(@"Samsung_SM-S901E\20250305_173647.dng")]
+    [DataRow(@"Samsung_Galaxy S23\20230414_115131.dng")]
+    public async Task A_flat_render_falls_through_to_wic(string file)
+    {
+        string? dir = Environment.GetEnvironmentVariable("FLY_RAW_MODERN_DIR");
+        if (dir is null) Assert.Inconclusive("FLY_RAW_MODERN_DIR not set");
+        string path = Path.Combine(dir, file);
+
+        AppConfig.Settings = new AppSettings { DecodeRawData = true };
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        Assert.IsNull(await ImageReader.Run(DecodeStep.Rawler, ctrl, new ImageFile(path)));
+        var wic = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.WicRawHq, ctrl, new ImageFile(path));
+        Assert.IsNotNull(wic);
+        wic.Release();
+    }
 }
