@@ -69,6 +69,13 @@ public partial class App
         }
 
         InitializeComponent();
+
+        // An exception escaping a UI-thread handler ends the app with no trace in the log; record it first.
+        UnhandledException += (_, e) =>
+        {
+            Logger.Fatal(e.Exception, $"Unhandled exception (HRESULT 0x{e.Exception?.HResult:X8}): {e.Message}");
+            LogManager.Flush();
+        };
     }
 
     /// <summary>

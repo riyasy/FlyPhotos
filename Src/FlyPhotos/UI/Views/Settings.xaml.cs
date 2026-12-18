@@ -16,6 +16,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -47,6 +48,8 @@ internal sealed partial class Settings
     public Func<bool>? IsCurrentPhotoRaw { get; set; }
 
     private readonly List<LanguageInfo> _supportedLanguages = [];
+    // Window-local copy for PriorityListView so drag-reorder never mutates AppConfig.Settings.RawDecoderOrder in place.
+    private readonly ObservableCollection<RawDecoder> _rawDecoderOrder = [.. AppConfig.Settings.RawDecoderOrder];
 
     private readonly WindowAppearanceManager _windAppearanceManager;
     private FrameworkElement _activeSettingsPage;
@@ -62,6 +65,7 @@ internal sealed partial class Settings
     private Button? _longPressButton;
     // Set when a long press revealed the clear X, so the Click raised on release doesn't open the picker.
     private bool _suppressShortcutClick;
+    private bool _isClosed;
 
     internal Settings()
     {
@@ -109,6 +113,7 @@ internal sealed partial class Settings
 
         Closed += (_, _) =>
         {
+            _isClosed = true;
             StopHeartBeat();
             _windAppearanceManager.Dispose();
         };
@@ -212,7 +217,7 @@ internal sealed partial class Settings
         ToggleSlideshowBlackBackground.Toggled += SlideshowSetting_Changed;
         ToggleSlideshowFitToScreen.Toggled += SlideshowSetting_Changed;
         ToggleSlideshowPauseOnFocusLoss.Toggled += SlideshowSetting_Changed;
-        AppConfig.Settings.RawDecoderOrder.CollectionChanged += RawDecoderOrder_CollectionChanged;
+        _rawDecoderOrder.CollectionChanged += RawDecoderOrder_CollectionChanged;
 
         // Initialize codec list view
         ListViewCodecs.ItemsSource = CodecDiscovery.GetAllCodecs();
@@ -246,6 +251,7 @@ internal sealed partial class Settings
     {
         // A ListView reorder raises twice (Remove + Add). Handle only the Add part so the save/notify runs once.
         if (e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Add) return;
+        AppConfig.Settings.RawDecoderOrder = [.. _rawDecoderOrder];
         await AppConfig.SaveAsync();
         SettingChanged?.Invoke(Setting.RawDecodingChange);
         NotifyRawDecodeChangeIfViewingRaw(PriorityListView);
@@ -354,7 +360,7 @@ internal sealed partial class Settings
     // fires CollectionChanged several times).
     private void NotifyRawDecodeChangeIfViewingRaw(FrameworkElement target)
     {
-        if (IsCurrentPhotoRaw?.Invoke() != true) return;
+        if (_isClosed || IsCurrentPhotoRaw?.Invoke() != true) return;
         RawDecodeTeachingTip.IsOpen = false;
         RawDecodeTeachingTip.Target = target;
         RawDecodeTeachingTip.IsOpen = true;

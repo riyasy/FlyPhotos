@@ -1,6 +1,5 @@
 
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Text.Json.Serialization;
 using FlyPhotos.Core.Model;
 using Microsoft.UI.Xaml;
@@ -106,11 +105,11 @@ public class AppSettings
     /// <summary>Show every page of a multi-page file (TIFF, ICO, PDF), not only the first.</summary>
     public bool SlideshowAllPages { get; set; } = true;
 
-    // String serialization for elements is handled by [JsonConverter] on the RawDecoder type,
-    // since property-level JsonStringEnumConverter<T> does not apply to collection elements.
-    // A new name, not RawDecoderPriority: older settings files hold the order without LibRaw, which would hide it.
-    public ObservableCollection<RawDecoder> RawDecoderOrder { get; set; } =
-        [RawDecoder.LibRaw, RawDecoder.Rawler, RawDecoder.WIC];
+    private static readonly RawDecoder[] DefaultRawDecoderOrder = [RawDecoder.LibRaw, RawDecoder.Rawler, RawDecoder.WIC];
+
+    // Renamed from RawDecoderPriority so older settings don't hide LibRaw; replaced atomically for lock-free decode reads.
+    // Element string serialization comes from [JsonConverter] on RawDecoder.
+    public RawDecoder[] RawDecoderOrder { get; set => field = value ?? DefaultRawDecoderOrder; } = DefaultRawDecoderOrder;
 
     /// <summary>
     /// Only the commands whose keys the user changed, keyed by CommandId member name (never its

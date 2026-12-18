@@ -117,7 +117,7 @@ public enum PanZoomBehaviourOnNavigation
 }
 
 // JsonStringEnumConverter is declared here (not on the property) so that element-level
-// serialization works when this enum appears inside a collection (ObservableCollection<RawDecoder>).
+// serialization works when this enum appears inside an array (RawDecoder[]).
 [JsonConverter(typeof(JsonStringEnumConverter<RawDecoder>))]
 public enum RawDecoder { Rawler, WIC, LibRaw }
 
