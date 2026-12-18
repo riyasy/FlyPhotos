@@ -37,10 +37,14 @@ public class LibRawGeometryTests
     }
 
     /// <summary>The embedded JPEG, turned by its rotation, is oriented like the full image. A Nikon D3 stores its JPEG
-    /// already upright, so it must not be turned; a D7000 portrait's is stored landscape and must be.</summary>
+    /// already upright, so it must not be turned; a D7000 portrait's is stored landscape and must be. A Fujifilm or
+    /// phone JPEG carries its own orientation, which the decoder applies, so it must not be turned either.</summary>
     [TestMethod]
     [DataRow("FLY_RAW_GEOMETRY_DIR", @"Nikon_D3\Nikon_D3_sample1.nef", 0)]
     [DataRow("FLY_RAW_COLOR_DIR", @"Nikon_D7000\d7000_adobe_portrait.nef", 270)]
+    [DataRow("FLY_RAW_MODERN_DIR", @"Fujifilm_X100VI\DSCF0074.RAF", 0)]
+    [DataRow("FLY_RAW_MODERN_DIR", @"Fujifilm_X-H2\Fuji-X-H2-Compressed-Raw.RAF", 0)]
+    [DataRow("FLY_RAW_MODERN_DIR", @"Apple_iPhone 12 Pro\iphone12pro_srgb_portrait.dng", 0)]
     public async Task EmbeddedJpegRotation_MatchesTheFullImage(string variable, string file, int rotation)
     {
         var jpeg = await HqEmbedded(variable, file);
@@ -61,7 +65,8 @@ public class LibRawGeometryTests
         Assert.AreEqual(width, jpeg.Width);
     }
 
-    // The HQ embedded pick of a file in the folder the variable names: its rotation, the full size, and its decoded size.
+    // The HQ embedded pick of a file in the folder the variable names: its rotation, the full size, and its decoded
+    // size, after the JPEG's own EXIF orientation as the app's decoders apply it.
     private static async Task<(int Rotation, int FullWidth, int FullHeight, uint Width, uint Height)> HqEmbedded(
         string variable, string file)
     {
@@ -71,7 +76,7 @@ public class LibRawGeometryTests
         Assert.IsNotNull(jpeg);
         using var stream = jpeg.Open();
         var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream.Stream);
-        return (jpeg.Rotation, jpeg.FullWidth, jpeg.FullHeight, decoder.PixelWidth, decoder.PixelHeight);
+        return (jpeg.Rotation, jpeg.FullWidth, jpeg.FullHeight, decoder.OrientedPixelWidth, decoder.OrientedPixelHeight);
     }
 
     private void CheckGeometry(string path, int width, int height)

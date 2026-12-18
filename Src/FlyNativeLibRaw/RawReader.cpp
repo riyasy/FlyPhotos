@@ -201,6 +201,51 @@ bool IsJpeg(const libraw_thumbnail_t &t)
            (uint8_t)t.thumb[1] == 0xD8;
 }
 
+// The Orientation tag (1..8) in IFD0 of a TIFF block; 0 when there is none.
+int TiffOrientation(const uint8_t *t, size_t n)
+{
+    if (n < 8) return 0;
+    bool le = t[0] == 'I' && t[1] == 'I';
+    if (!le && !(t[0] == 'M' && t[1] == 'M')) return 0;
+    auto u16 = [&](size_t o) -> uint32_t { return le ? t[o] | t[o + 1] << 8 : t[o] << 8 | t[o + 1]; };
+    auto u32 = [&](size_t o) { return le ? u16(o) | u16(o + 2) << 16 : u16(o) << 16 | u16(o + 2); };
+    size_t ifd = u32(4);
+    if (ifd + 2 > n) return 0;
+    for (uint32_t i = 0, count = u16(ifd); i < count; i++)
+    {
+        size_t e = ifd + 2 + size_t(i) * 12;
+        if (e + 12 > n) return 0;
+        if (u16(e) == 0x0112)
+        {
+            uint32_t v = u16(e + 8);
+            return v >= 1 && v <= 8 ? int(v) : 0;
+        }
+    }
+    return 0;
+}
+
+// The JPEG's own EXIF Orientation (1..8), from its APP1 segment; 0 when it has none.
+int JpegOrientation(const uint8_t *p, size_t n)
+{
+    size_t pos = 2;
+    while (pos + 4 <= n && p[pos] == 0xFF)
+    {
+        uint8_t marker = p[pos + 1];
+        if (marker == 0xFF || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7))
+        {
+            pos += marker == 0xFF ? 1 : 2;
+            continue;
+        }
+        if (marker == 0xDA) return 0; // start of scan: the metadata segments are behind us
+        size_t len = size_t(p[pos + 2]) << 8 | p[pos + 3];
+        if (len < 2 || pos + 2 + len > n) return 0;
+        if (marker == 0xE1 && len >= 16 && !memcmp(p + pos + 4, "Exif\0\0", 6))
+            return TiffOrientation(p + pos + 10, len - 8);
+        pos += 2 + len;
+    }
+    return 0;
+}
+
 int Progress(void *cancel, LibRaw_progress, int, int)
 {
     return cancel && *static_cast<const volatile int *>(cancel) ? 1 : 0;
@@ -398,11 +443,12 @@ __declspec(dllexport) RawError fly_raw_embedded(const wchar_t *path, int minLong
             auto *data = static_cast<uint8_t *>(malloc(t.tlength));
             if (!data) return OutOfMemory;
             memcpy(data, t.thumb, t.tlength);
-            // Some cameras (Nikon D3) store the JPEG already turned upright: a quarter turn would lay it on its side.
-            // A square image can't show which way it was stored, so it keeps the turn.
+            // The decoder applies a JPEG's own orientation (Fujifilm, phone DNGs), and some cameras (Nikon D3) store
+            // it upright: turning either again would lay it on its side. A square image keeps the turn.
             const auto &item = list.thumblist[i];
-            bool upright = (s.flip & 4) && item.twidth && item.theight && item.twidth != item.theight && full.w != full.h &&
-                           (item.twidth < item.theight) == (full.w < full.h);
+            bool upright = JpegOrientation(data, t.tlength) > 1 ||
+                           ((s.flip & 4) && item.twidth && item.theight && item.twidth != item.theight &&
+                            full.w != full.h && (item.twidth < item.theight) == (full.w < full.h));
             *out = {data, int(t.tlength), upright ? 0 : Rotation(s.flip), full.w, full.h};
             return Ok;
         }
