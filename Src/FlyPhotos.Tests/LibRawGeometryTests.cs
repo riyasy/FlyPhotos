@@ -30,7 +30,7 @@ public class LibRawGeometryTests
     [TestMethod]
     [DataRow("r5_srgb_landscape.cr3", 8192u)]
     [DataRow("r100_adobe_landscape.cr3", 6000u)]
-    public async Task Cr3_hq_embedded_is_the_full_size_jpeg(string file, uint width)
+    public async Task Cr3HqEmbedded_IsTheFullSizeJpeg(string file, uint width)
     {
         var jpeg = await HqEmbedded("FLY_RAW_COLOR_DIR", file);
         Assert.AreEqual(width, jpeg.Width);
@@ -41,7 +41,7 @@ public class LibRawGeometryTests
     [TestMethod]
     [DataRow("FLY_RAW_GEOMETRY_DIR", "Nikon_D3_sample1.nef", 0)]
     [DataRow("FLY_RAW_COLOR_DIR", "d7000_adobe_portrait.nef", 270)]
-    public async Task Embedded_jpeg_rotation_matches_the_full_image(string variable, string file, int rotation)
+    public async Task EmbeddedJpegRotation_MatchesTheFullImage(string variable, string file, int rotation)
     {
         var jpeg = await HqEmbedded(variable, file);
         var (width, height) = jpeg.Rotation is 90 or 270 ? (jpeg.Height, jpeg.Width) : (jpeg.Width, jpeg.Height);
@@ -55,7 +55,7 @@ public class LibRawGeometryTests
     [DataRow(@"ILCE-7RM3\DSC03791.ARW", 1616u)]
     [DataRow(@"ILCE-7RM4\DSC00395.ARW", 1616u)]
     [DataRow(@"DC-S5\dc-s5_hr_96MP.RW2", 1920u)]
-    public async Task A_screen_sized_jpeg_stands_in_for_a_high_res_raw(string file, uint width)
+    public async Task ScreenSizedJpeg_StandsInForAHighResRaw(string file, uint width)
     {
         var jpeg = await HqEmbedded("FLY_RAW_MODERN_DIR", file);
         Assert.AreEqual(width, jpeg.Width);

@@ -73,8 +73,13 @@ public sealed class CanonHevcTests
     [DataRow("0124080000009D200000000078F000FCFEFAFA00000F03A00001001640010C01FFFF2408000003009D200000030000787024A1000100654201012408000003009D20000003000078B00330801104D95EADBE411264EB2511441A6C9D64A2290926BAF5FFEBFAFD7FEBF5445104935D7AFFF5FD7EBFF5FAC8A4924D75EBFFD7F5FAFFD7EA88A224935D7AFFF5FD7EBFF5FAC894448C2440240EE10082A2000100074401C073C05240", 1632, 1088)]
     public void The_tile_size_comes_from_the_sps(string hvcC, int width, int height)
     {
-        Assert.AreEqual((width, height), CanonHevc.SpsSize(Convert.FromHexString(hvcC)));
-        Assert.IsNull(CanonHevc.SpsSize(Convert.FromHexString(hvcC)[..40]), "cut short");
+        var full = Convert.FromHexString(hvcC);
+        Assert.AreEqual((width, height), CanonHevc.SpsSize(full));
+        Assert.IsNull(CanonHevc.SpsSize(full[..40]), "hvcC cut short");
+        // An SPS whose own length says 10 bytes: the parser runs out inside the profile.
+        int sps = full.AsSpan().IndexOf(new byte[] { 0xA1, 0x00, 0x01 }) + 3;
+        byte[] shortSps = [.. full[..sps], 0, 10, .. full[(sps + 2)..(sps + 12)]];
+        Assert.IsNull(CanonHevc.SpsSize(shortSps), "SPS cut short");
     }
 
     /// <summary>

@@ -110,7 +110,7 @@ internal static class CanonHevc
             BinaryPrimitives.ReadUInt16BigEndian(grid[14..]), offset, size);
     }
 
-    // hvcC, colr and pixi become the HEIF item's properties as they are; the tile size is the SPS's, not CISZ's.
+    // hvcC, colr and pixi pass to the HEIF item as they are; the tile size is the SPS's, not CISZ's.
     private static Coding? Describe(ReadOnlySpan<byte> items)
     {
         var cisz = Body(Find(items, "CISZ"));
@@ -183,14 +183,15 @@ internal static class CanonHevc
             Ue();
             uint chroma = Ue();
             if (chroma == 3 && U(1) == 1) chroma = 0; // separate colour planes: no subsampling
-            int width = (int)Ue(), height = (int)Ue();
+            long width = Ue(), height = Ue(); // long: a corrupt SPS must not wrap round to a plausible size
             if (U(1) == 1)
             {
                 int subW = chroma is 1 or 2 ? 2 : 1, subH = chroma == 1 ? 2 : 1;
-                width -= subW * (int)(Ue() + Ue());
-                height -= subH * (int)(Ue() + Ue());
+                width -= subW * ((long)Ue() + Ue());
+                height -= subH * ((long)Ue() + Ue());
             }
-            return width > 0 && height > 0 ? (width, height) : null;
+            return width is > 0 and <= ushort.MaxValue && height is > 0 and <= ushort.MaxValue
+                ? ((int)width, (int)height) : null;
         }
         catch (InvalidDataException)
         {
