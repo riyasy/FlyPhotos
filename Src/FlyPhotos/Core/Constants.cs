@@ -4,7 +4,7 @@ namespace FlyPhotos.Core;
 
 internal static class Constants
 {
-    public const string AppVersion = "2.10.0";
+    public const string AppVersion = "2.10.1";
 
     // ───────────────────────── Pan / Zoom animation ─────────────────────────
     // The model is on ViewMotion: every animated zoom/pan is a damped spring (scale in log space, a pinned
