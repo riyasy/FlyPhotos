@@ -92,6 +92,11 @@ internal static class WicReader
                     rotation = await GetRotationFromMetaData(decoder.BitmapProperties);
 
                 var canvasBitmap = await WicFrame.LoadConvertedAsync(ctrl, preview, ColorManagement.ForRawPreview(preview, file.Path));
+                // Some cameras (Nikon D3) store the preview upright: a quarter turn would lay it on its side.
+                var size = canvasBitmap.SizeInPixels;
+                if (rotation is 90 or 270 && size.Width != size.Height && decoder.OrientedPixelWidth != decoder.OrientedPixelHeight &&
+                    size.Width < size.Height == decoder.OrientedPixelWidth < decoder.OrientedPixelHeight)
+                    rotation = 0;
                 return new StaticHqDisplayItem(canvasBitmap, Origin.Disk, rotation);
             }
             catch (Exception)

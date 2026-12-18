@@ -52,4 +52,25 @@ public sealed class RawlerPreviewTests
         Assert.IsNotNull(wic);
         wic.Release();
     }
+
+    /// <summary>With decode off, WIC's RAW preview turned by its rotation is a portrait for these portrait shots: a
+    /// Nikon D3 stores it upright, a D7000 landscape. Inconclusive when FLY_RAW_MODERN_DIR is not set.</summary>
+    [TestMethod]
+    [DataRow(@"Nikon_D3\Nikon_D3_sample1.nef")]
+    [DataRow(@"Nikon_D7000\d7000_adobe_portrait.nef")]
+    public async Task A_wic_preview_shows_a_portrait_upright(string file)
+    {
+        string? dir = Environment.GetEnvironmentVariable("FLY_RAW_MODERN_DIR");
+        if (dir is null) Assert.Inconclusive("FLY_RAW_MODERN_DIR not set");
+
+        AppConfig.Settings = new AppSettings { DecodeRawData = false };
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        using var image = new ImageFile(Path.Combine(dir, file));
+        var hq = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.WicRawHq, ctrl, image);
+        Assert.IsNotNull(hq);
+        var size = hq.Bitmap.SizeInPixels;
+        int rotation = hq.Rotation;
+        hq.Release();
+        Assert.AreEqual(size.Width < size.Height, rotation is 0 or 180, $"{size.Width}x{size.Height} r{rotation}");
+    }
 }
