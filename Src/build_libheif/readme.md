@@ -227,7 +227,7 @@ git init; git apply --check -v <path-to>.patch
 - **Proof:** with the patch, all 185 HEIF/AVIF test files decode exactly as with 1.23.0 (same
   pixels, frame counts and durations), plus the two cropped files that 1.23.0 could not open.
 - **When to remove:** when a libheif release fixes it. Check `track_visual.cc` for the
-  `is_first_sample` line, or test the multi-chunk files in `_testdata\avif_animated` (`1.avif`,
+  `is_first_sample` line, or test the multi-chunk files in `_testdata\avif\animated` (`1.avif`,
   `2.avif`, `3.avif`, `5.avif`, `6.avif`, `7.avif`) without the patch. Then delete the file from
   `fly-patches\` and re-seed.
 

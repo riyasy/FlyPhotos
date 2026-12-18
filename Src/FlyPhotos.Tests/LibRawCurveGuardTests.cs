@@ -31,7 +31,7 @@ public partial class LibRawCurveGuardTests
     {
         string? dir = Environment.GetEnvironmentVariable("FLY_RAW_COLOR_DIR");
         if (dir is null) Assert.Inconclusive("FLY_RAW_COLOR_DIR not set");
-        string path = Path.Combine(dir, "a6400_srgb_landscape.arw");
+        string path = Path.Combine(dir, @"Sony_ILCE-6400\a6400_srgb_landscape.arw");
 
         var result = NativeRawBridge.fly_raw_develop(path, 0, IntPtr.Zero, out var actual);
         try

@@ -7,7 +7,7 @@ using Microsoft.Graphics.Canvas;
 namespace FlyPhotos.Tests;
 
 /// <summary>
-/// With RAW decoding off, Rawler's HQ of every DNG under FLY_RAW_COLOR_DIR is the camera's large preview, not the
+/// With RAW decoding off, Rawler's HQ of every colour-check DNG under FLY_RAW_COLOR_DIR is the camera's large preview, not the
 /// 160x120 IFD0 thumbnail a Pentax DNG also carries. Inconclusive when the variable is not set.
 /// </summary>
 [TestClass]
@@ -21,7 +21,7 @@ public sealed class RawlerPreviewTests
 
         AppConfig.Settings = new AppSettings { DecodeRawData = false };
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
-        foreach (var path in Directory.GetFiles(dir, "*.dng"))
+        foreach (var path in Directory.GetFiles(dir, "*.dng", SearchOption.AllDirectories).Where(ColorManagementTests.ModeNamed))
         {
             var hq = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.Rawler, ctrl, new ImageFile(path));
             Assert.IsNotNull(hq, path);

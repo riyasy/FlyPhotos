@@ -457,17 +457,21 @@ public sealed class ColorManagementTests
     }
 
     /// <summary>Q13: a RAW's embedded preview is Adobe RGB when the camera was in that mode, by each maker's rule.
-    /// FLY_RAW_COLOR_DIR: the corpus's color_management\raw (too big to commit), whose names say the mode.</summary>
+    /// FLY_RAW_COLOR_DIR: the corpus's raw_modern (too big to commit); the `_adobe_`/`_srgb_` files say their mode.</summary>
     [TestMethod]
     public void A_raw_preview_takes_the_cameras_colour_space()
     {
         var dir = Environment.GetEnvironmentVariable("FLY_RAW_COLOR_DIR");
         if (dir == null) Assert.Inconclusive("FLY_RAW_COLOR_DIR not set");
-        var raws = Directory.GetFiles(dir).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".nef" or ".arw" or ".cr2" or ".cr3" or ".rw2" or ".raf" or ".orf" or ".dng" or ".pef" or ".rwl").ToArray();
+        var raws = Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Where(ModeNamed).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".nef" or ".arw" or ".cr2" or ".cr3" or ".rw2" or ".raf" or ".orf" or ".dng" or ".pef" or ".rwl").ToArray();
         static bool Adobe(string raw) => Path.GetFileName(raw).Contains("_adobe_");
         Assert.IsTrue(raws.Any(Adobe) && !raws.All(Adobe));
         foreach (var raw in raws) Assert.AreEqual(Adobe(raw), ColorManagement.ForRawPreview(raw) != null, raw);
     }
+
+    // The colour-check RAWs among raw.pixls.us files: their names carry the camera's colour mode.
+    internal static bool ModeNamed(string path) =>
+        Path.GetFileName(path).Contains("_adobe_") || Path.GetFileName(path).Contains("_srgb_");
 
     /// <summary>Q13 end to end: an Adobe-mode RAW's preview HQ comes out more saturated through each RAW reader, an
     /// sRGB-mode one unchanged. FLY_RAW_COLOR_DIR as above.</summary>
@@ -479,7 +483,7 @@ public sealed class ColorManagementTests
     {
         var dir = Environment.GetEnvironmentVariable("FLY_RAW_COLOR_DIR");
         if (dir == null) Assert.Inconclusive("FLY_RAW_COLOR_DIR not set");
-        foreach (var (file, adobe) in new[] { ("a6400_adobe_landscape.arw", true), ("a6400_srgb_landscape.arw", false) })
+        foreach (var (file, adobe) in new[] { (@"Sony_ILCE-6400\a6400_adobe_landscape.arw", true), (@"Sony_ILCE-6400\a6400_srgb_landscape.arw", false) })
         {
             var path = Path.Combine(dir, file);
             AppConfig.Settings = new AppSettings { DecodeRawData = false };

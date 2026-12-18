@@ -8,9 +8,9 @@ public class LibRawGeometryTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
-    [DataRow("Fujifilm_FinePixE550_RAW_FUJI_E550.RAF", 2894, 2177)]
-    [DataRow("Fujifilm_FinePixS5Pro_2018_06150003.RAF", 3008, 2013)]
-    [DataRow("Nikon_D1X_DSC_0494.NEF", 4024, 2648)]
+    [DataRow(@"Fujifilm_E550\Fujifilm_FinePixE550_RAW_FUJI_E550.RAF", 2894, 2177)]
+    [DataRow(@"Fujifilm_S5Pro\Fujifilm_FinePixS5Pro_2018_06150003.RAF", 3008, 2013)]
+    [DataRow(@"Nikon_D1X\Nikon_D1X_DSC_0494.NEF", 4024, 2648)]
     public void CorrectedGeometry_MatchesFullDevelop(string file, int width, int height)
     {
         string? dir = Environment.GetEnvironmentVariable("FLY_RAW_GEOMETRY_DIR");
@@ -23,13 +23,13 @@ public class LibRawGeometryTests
     {
         string? dir = Environment.GetEnvironmentVariable("FLY_RAW_COLOR_DIR");
         if (dir is null) Assert.Inconclusive("FLY_RAW_COLOR_DIR not set");
-        CheckGeometry(Path.Combine(dir, "a6400_srgb_landscape.arw"), 6000, 4000);
+        CheckGeometry(Path.Combine(dir, @"Sony_ILCE-6400\a6400_srgb_landscape.arw"), 6000, 4000);
     }
 
     /// <summary>LibRaw lists a CR3's full-size JPEG as 0x0; the HQ pick must still be that JPEG, not the 1620 px PRVW.</summary>
     [TestMethod]
-    [DataRow("r5_srgb_landscape.cr3", 8192u)]
-    [DataRow("r100_adobe_landscape.cr3", 6000u)]
+    [DataRow(@"Canon_EOS R5\r5_srgb_landscape.cr3", 8192u)]
+    [DataRow(@"Canon_EOS R100\r100_adobe_landscape.cr3", 6000u)]
     public async Task Cr3HqEmbedded_IsTheFullSizeJpeg(string file, uint width)
     {
         var jpeg = await HqEmbedded("FLY_RAW_COLOR_DIR", file);
@@ -39,8 +39,8 @@ public class LibRawGeometryTests
     /// <summary>The embedded JPEG, turned by its rotation, is oriented like the full image. A Nikon D3 stores its JPEG
     /// already upright, so it must not be turned; a D7000 portrait's is stored landscape and must be.</summary>
     [TestMethod]
-    [DataRow("FLY_RAW_GEOMETRY_DIR", "Nikon_D3_sample1.nef", 0)]
-    [DataRow("FLY_RAW_COLOR_DIR", "d7000_adobe_portrait.nef", 270)]
+    [DataRow("FLY_RAW_GEOMETRY_DIR", @"Nikon_D3\Nikon_D3_sample1.nef", 0)]
+    [DataRow("FLY_RAW_COLOR_DIR", @"Nikon_D7000\d7000_adobe_portrait.nef", 270)]
     public async Task EmbeddedJpegRotation_MatchesTheFullImage(string variable, string file, int rotation)
     {
         var jpeg = await HqEmbedded(variable, file);
@@ -52,9 +52,9 @@ public class LibRawGeometryTests
     /// <summary>A high-res body's screen-sized JPEG is under a quarter of its width, but it stands in for the image:
     /// decode off shows it rather than developing. FLY_RAW_MODERN_DIR: the raw.pixls.us corpus (raw_modern).</summary>
     [TestMethod]
-    [DataRow(@"ILCE-7RM3\DSC03791.ARW", 1616u)]
-    [DataRow(@"ILCE-7RM4\DSC00395.ARW", 1616u)]
-    [DataRow(@"DC-S5\dc-s5_hr_96MP.RW2", 1920u)]
+    [DataRow(@"Sony_ILCE-7RM3\DSC03791.ARW", 1616u)]
+    [DataRow(@"Sony_ILCE-7RM4\DSC00395.ARW", 1616u)]
+    [DataRow(@"Panasonic_DC-S5\dc-s5_hr_96MP.RW2", 1920u)]
     public async Task ScreenSizedJpeg_StandsInForAHighResRaw(string file, uint width)
     {
         var jpeg = await HqEmbedded("FLY_RAW_MODERN_DIR", file);
