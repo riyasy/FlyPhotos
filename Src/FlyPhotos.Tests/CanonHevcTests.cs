@@ -84,8 +84,8 @@ public sealed class CanonHevcTests
 
     /// <summary>
     /// With RAW decoding off, an HDR PQ CR3 shows its HEVC images and is never developed: the PRVW scaled as the
-    /// preview, the full-size large preview as the HQ. Prints the develops' times beside them. Inconclusive when
-    /// FLY_CR3_DIR is not set.
+    /// preview, the full-size large preview as the HQ (LibRaw and Rawler). Prints the develops' times beside them.
+    /// Inconclusive when FLY_CR3_DIR is not set.
     /// </summary>
     [TestMethod]
     public async Task An_hdr_cr3_shows_its_hevc_images()
@@ -121,6 +121,13 @@ public sealed class CanonHevcTests
             hq.Release();
 
             sw.Restart();
+            var rawler = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.Rawler, ctrl, new ImageFile(path));
+            long rawlerMs = sw.ElapsedMilliseconds;
+            Assert.IsNotNull(rawler, name);
+            var r = rawler.Bitmap.SizeInPixels;
+            rawler.Release();
+
+            sw.Restart();
             var developed = (PreviewDisplayItem?)await ImageReader.Run(DecodeStep.LibRawDeveloped, ctrl, new ImageFile(path));
             long developMs = sw.ElapsedMilliseconds;
             developed?.Release();
@@ -135,9 +142,11 @@ public sealed class CanonHevcTests
             AppConfig.Settings.DecodeRawData = false;
 
             Console.WriteLine($"{name}: preview {p.Width}x{p.Height} in {previewMs} ms (half develop {developMs} ms), " +
-                              $"HQ {h.Width}x{h.Height} in {hqMs} ms (full develop {f.Width}x{f.Height} in {fullMs} ms)");
+                              $"HQ {h.Width}x{h.Height} in {hqMs} ms, Rawler HQ in {rawlerMs} ms " +
+                              $"(full develop {f.Width}x{f.Height} in {fullMs} ms)");
             Assert.AreEqual(WicFrame.PreviewMaxSize, Math.Max(p.Width, p.Height), name);
             Assert.AreEqual(((double)h.Width, (double)h.Height), (metadata.FullWidth, metadata.FullHeight), $"{name}: HQ is the full size");
+            Assert.AreEqual(h, r, $"{name}: Rawler's HQ is the same large preview");
         }
         if (hdr == 0) Assert.Inconclusive("No HDR PQ CR3 in FLY_CR3_DIR");
     }

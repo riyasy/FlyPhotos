@@ -64,15 +64,16 @@ internal static class NativeRawReader
                 return new StaticHqDisplayItem(bitmap, Origin.Disk, jpeg.Rotation);
             }
         }
-        using (var hevc = DecodeHevc(path, largest: true, out var found))
-        {
-            if (hevc != null)
-            {
-                ColorManagement.FromSrgb?.Apply(hevc.Pixels, hevc.Width, hevc.Height, ColorTransform.Layout.StraightRgba);
-                return new StaticHqDisplayItem(hevc.ToBitmap(ctrl), Origin.Disk, found!.Rotation);
-            }
-        }
-        return Develop(ctrl, path, HalfSizeUnshrunk, ct);
+        return GetHevcHq(ctrl, path) ?? Develop(ctrl, path, HalfSizeUnshrunk, ct);
+    }
+
+    /// <summary>A Canon HDR CR3's full-size HEVC large preview, tone-mapped to sRGB; null for any other file.</summary>
+    public static StaticHqDisplayItem? GetHevcHq(ICanvasResourceCreatorWithDpi ctrl, string path)
+    {
+        using var hevc = DecodeHevc(path, largest: true, out var found);
+        if (hevc == null) return null;
+        ColorManagement.FromSrgb?.Apply(hevc.Pixels, hevc.Width, hevc.Height, ColorTransform.Layout.StraightRgba);
+        return new StaticHqDisplayItem(hevc.ToBitmap(ctrl), Origin.Disk, found!.Rotation);
     }
 
     // A Canon HDR CR3's PRVW, scaled to the preview size; null for any other file.

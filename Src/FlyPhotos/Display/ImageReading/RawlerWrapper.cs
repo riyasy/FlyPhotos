@@ -76,7 +76,8 @@ internal static class RawlerWrapper
             if (success && bitmap != null)
                 return new StaticHqDisplayItem(bitmap, Origin.Disk, rotation1);
 
-            // Embedded preview unavailable — fall through to full RAW decode.
+            // Rawler can't decode a Canon HDR CR3's HEVC previews.
+            if (NativeRawReader.GetHevcHq(ctrl, inputPath) is { } hevc) return hevc;
         }
 
         nint ptr = NativeRustBridge.rawler_render_raw(inputPath, out var width, out var height, out var rotation2);
