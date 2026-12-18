@@ -439,7 +439,7 @@
     <value>ഡീകോഡർ മാറ്റി</value>
   </data>
   <data name="SettingsCardDecodeRawData.Description" xml:space="preserve">
-    <value>RAW ഫയലിനുള്ളിലെ എംബെഡഡ് JPEG നു പകരം യഥാർത്ഥ RAW ഡാറ്റ ഉപയോഗിക്കുക</value>
+    <value>ക്യാമറ ഫയലിൽ എംബെഡ് ചെയ്ത JPEG കാണിക്കുന്നതിനു പകരം RAW ഡാറ്റ ഡെവലപ്പ് ചെയ്യുക. ഓഫ് ആയിരിക്കുമ്പോഴും, എംബെഡഡ് JPEG ഇല്ലെങ്കിലോ ഫോട്ടോയ്ക്ക് പകരമാകാൻ കഴിയാത്തത്ര ചെറുതാണെങ്കിലോ RAW ഡെവലപ്പ് ചെയ്യും.</value>
   </data>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>ക്യാമറ RAW ഡീകോഡ് ചെയ്യുക</value>

@@ -442,7 +442,7 @@ Asetukset &gt; Sovellukset &gt; Oletussovellukset.</value>
     <value>Dekooderi vaihdettu</value>
   </data>
   <data name="SettingsCardDecodeRawData.Description" xml:space="preserve">
-    <value>Käytä todellisia RAW-tietoja RAW-tiedoston sisällä olevan upotetun JPEG-kuvan sijaan.</value>
+    <value>Kehitä RAW-tiedot kameran tiedostoon upottaman JPEG-kuvan näyttämisen sijaan. Kun asetus on pois päältä, RAW-tiedosto kehitetään silti, jos sen upotettu JPEG-kuva puuttuu tai on liian pieni korvaamaan valokuvan.</value>
   </data>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Dekoodaa kameran RAW-tiedostot</value>

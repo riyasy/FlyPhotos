@@ -441,7 +441,7 @@ FlyPhotos를 선택한 다음 항상을 선택합니다.</value>
     <value>디코더 변경됨</value>
   </data>
   <data name="SettingsCardDecodeRawData.Description" xml:space="preserve">
-    <value>RAW 파일 내에 포함된 JPEG 대신 실제 RAW 데이터를 사용합니다.</value>
+    <value>카메라가 파일에 포함한 JPEG를 표시하는 대신 RAW 데이터를 현상합니다. 이 옵션이 꺼져 있어도 포함된 JPEG가 없거나 사진을 대신하기에 너무 작으면 RAW를 현상합니다.</value>
   </data>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>카메라 RAW 디코딩</value>

@@ -442,7 +442,7 @@
     <value>Декодер змінено</value>
   </data>
   <data name="SettingsCardDecodeRawData.Description" xml:space="preserve">
-    <value>Використовувати справжні RAW-дані замість вбудованого JPEG у RAW-файлі.</value>
+    <value>Проявляти RAW-дані замість показу JPEG, вбудованого камерою у файл. Якщо параметр вимкнено, RAW-файл усе одно проявляється, коли вбудований JPEG відсутній або замалий, щоб замінити фото.</value>
   </data>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Декодування RAW камери</value>

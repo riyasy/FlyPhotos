@@ -442,7 +442,7 @@ Inställningar &gt; Appar &gt; Standardappar.</value>
     <value>Avkodare ändrad</value>
   </data>
   <data name="SettingsCardDecodeRawData.Description" xml:space="preserve">
-    <value>Använd faktisk RAW-data istället för den inbäddade JPEG-bilden i RAW-filen.</value>
+    <value>Framkalla RAW-data istället för att visa den JPEG-bild som kameran bäddar in i filen. När inställningen är avstängd framkallas en RAW-fil ändå om dess inbäddade JPEG-bild saknas eller är för liten för att ersätta fotot.</value>
   </data>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Avkoda kamerans RAW-filer</value>

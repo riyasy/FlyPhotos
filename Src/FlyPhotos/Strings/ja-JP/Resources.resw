@@ -441,7 +441,7 @@ FlyPhotosを選択し、「常に」をクリックします。</value>
     <value>デコーダーを変更しました</value>
   </data>
   <data name="SettingsCardDecodeRawData.Description" xml:space="preserve">
-    <value>RAWファイル内の埋め込みJPEGの代わりに実際のRAWデータを使用します。</value>
+    <value>カメラがファイルに埋め込んだJPEGを表示する代わりに、RAWデータを現像します。オフの場合でも、埋め込みJPEGがないか、写真の代わりとして使うには小さすぎる場合は、RAWを現像します。</value>
   </data>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>カメラRAWをデコード</value>

@@ -442,7 +442,7 @@ w Ustawieniach &gt; Aplikacje &gt; Aplikacje domyślne.</value>
     <value>Zmieniono dekoder</value>
   </data>
   <data name="SettingsCardDecodeRawData.Description" xml:space="preserve">
-    <value>Użyj rzeczywistych danych RAW zamiast osadzonego pliku JPEG w pliku RAW.</value>
+    <value>Wywołuj dane RAW zamiast wyświetlać obraz JPEG osadzony przez aparat w pliku. Gdy opcja jest wyłączona, plik RAW i tak zostanie wywołany, jeśli osadzony obraz JPEG nie istnieje lub jest zbyt mały, by zastąpić zdjęcie.</value>
   </data>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Dekoduj RAW z aparatu</value>

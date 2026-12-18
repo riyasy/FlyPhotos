@@ -442,7 +442,7 @@
     <value>解碼器已變更</value>
   </data>
   <data name="SettingsCardDecodeRawData.Description" xml:space="preserve">
-    <value>使用實際 RAW 資料，而不是 RAW 檔案內嵌的 JPEG</value>
+    <value>對 RAW 資料進行顯像，而不是顯示相機內嵌於檔案中的 JPEG。關閉時，若內嵌 JPEG 不存在或太小、不足以代替照片，仍會對 RAW 進行顯像。</value>
   </data>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>解碼相機 RAW</value>

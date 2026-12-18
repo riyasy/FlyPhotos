@@ -442,7 +442,7 @@ Settings &gt; Apps &gt; Default apps.</value>
     <value>Decoder Changed</value>
   </data>
   <data name="SettingsCardDecodeRawData.Description" xml:space="preserve">
-    <value>Use actual RAW data instead of the embedded JPEG inside the RAW file.</value>
+    <value>Develop the RAW data instead of showing the JPEG the camera embeds in the file. When off, a RAW is still developed if its embedded JPEG is missing or too small to stand in for the photo.</value>
   </data>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Decode Camera RAW</value>

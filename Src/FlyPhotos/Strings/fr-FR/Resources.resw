@@ -442,7 +442,7 @@ Paramètres &gt; Applications &gt; Applications par défaut.</value>
     <value>Décodeur modifié</value>
   </data>
   <data name="SettingsCardDecodeRawData.Description" xml:space="preserve">
-    <value>Utiliser les données RAW réelles au lieu du JPEG intégré dans le fichier RAW.</value>
+    <value>Développer les données RAW au lieu d'afficher le JPEG que l'appareil photo intègre dans le fichier. Si l'option est désactivée, un fichier RAW est tout de même développé lorsque son JPEG intégré est absent ou trop petit pour remplacer la photo.</value>
   </data>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Décoder les fichiers RAW de l'appareil photo</value>

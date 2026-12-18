@@ -442,7 +442,7 @@ Configurações &gt; Aplicativos &gt; Aplicativos padrão.</value>
     <value>Decodificador alterado</value>
   </data>
   <data name="SettingsCardDecodeRawData.Description" xml:space="preserve">
-    <value>Usar os dados RAW reais em vez do JPEG incorporado no arquivo RAW.</value>
+    <value>Revelar os dados RAW em vez de mostrar o JPEG que a câmera incorpora no arquivo. Quando desativado, o arquivo RAW ainda é revelado se o JPEG incorporado estiver ausente ou for pequeno demais para substituir a foto.</value>
   </data>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Decodificar RAW da câmera</value>

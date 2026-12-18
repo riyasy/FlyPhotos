@@ -442,7 +442,7 @@
     <value>تم تغيير فك الترميز</value>
   </data>
   <data name="SettingsCardDecodeRawData.Description" xml:space="preserve">
-    <value>استخدام بيانات RAW الفعلية بدلاً من JPEG المضمنة داخل ملف RAW.</value>
+    <value>معالجة بيانات RAW بدلاً من عرض صورة JPEG التي تضمّنها الكاميرا في الملف. عند إيقاف هذا الخيار، تتم معالجة ملف RAW مع ذلك إذا كانت صورة JPEG المضمنة مفقودة أو أصغر من أن تحل محل الصورة.</value>
   </data>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>فك ترميز صور RAW من الكاميرا</value>

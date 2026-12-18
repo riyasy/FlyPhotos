@@ -441,7 +441,7 @@ Válassza ki a FlyPhotos-t, és válassza a Mindig lehetőséget.</value>
     <value>Dekódoló megváltozott</value>
   </data>
   <data name="SettingsCardDecodeRawData.Description" xml:space="preserve">
-    <value>Tényleges RAW adatok használata a RAW fájlba ágyazott JPEG helyett.</value>
+    <value>A RAW adatok előhívása a fényképezőgép által a fájlba ágyazott JPEG megjelenítése helyett. Kikapcsolt állapotban a RAW fájl akkor is előhívásra kerül, ha a beágyazott JPEG hiányzik, vagy túl kicsi ahhoz, hogy helyettesítse a fényképet.</value>
   </data>
   <data name="SettingsCardDecodeRawData.Header" xml:space="preserve">
     <value>Fényképezőgép RAW dekódolása</value>
