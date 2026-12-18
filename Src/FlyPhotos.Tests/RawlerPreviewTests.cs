@@ -45,8 +45,10 @@ public sealed class RawlerPreviewTests
 
         AppConfig.Settings = new AppSettings { DecodeRawData = true };
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
-        Assert.IsNull(await ImageReader.Run(DecodeStep.Rawler, ctrl, new ImageFile(path)));
-        var wic = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.WicRawHq, ctrl, new ImageFile(path));
+        using var rawlerFile = new ImageFile(path);
+        Assert.IsNull(await ImageReader.Run(DecodeStep.Rawler, ctrl, rawlerFile));
+        using var wicFile = new ImageFile(path);
+        var wic = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.WicRawHq, ctrl, wicFile);
         Assert.IsNotNull(wic);
         wic.Release();
     }

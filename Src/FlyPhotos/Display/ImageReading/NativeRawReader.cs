@@ -70,7 +70,12 @@ internal static class NativeRawReader
     /// <summary>A Canon HDR CR3's full-size HEVC large preview, tone-mapped to sRGB; null for any other file.</summary>
     public static StaticHqDisplayItem? GetHevcHq(ICanvasResourceCreatorWithDpi ctrl, string path)
     {
-        using var hevc = DecodeHevc(path, largest: true, out var found);
+        NativeImage? decoded;
+        CanonHevc.Image? found;
+        // A corrupt HEVC preview falls back to a develop, not to the next decoder.
+        try { decoded = DecodeHevc(path, largest: true, out found); }
+        catch (System.IO.InvalidDataException) { return null; }
+        using var hevc = decoded;
         if (hevc == null) return null;
         ColorManagement.FromSrgb?.Apply(hevc.Pixels, hevc.Width, hevc.Height, ColorTransform.Layout.StraightRgba);
         return new StaticHqDisplayItem(hevc.ToBitmap(ctrl), Origin.Disk, found!.Rotation);

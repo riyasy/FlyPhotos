@@ -11,20 +11,15 @@ namespace FlyPhotos.Tests;
 
 /// <summary>
 /// Opt-in: LibRaw and Rawler HQ, Decode RAW off and on, for every RAW under FLY_RAW_SWEEP_DIR, written to the CSV at
-/// FLY_RAW_SWEEP_CSV with a Flags column where the two disagree. Colour management is off, so both show the
-/// decoders' own pixels; the Space columns name the colour space the colour step would take them as.
+/// FLY_RAW_SWEEP_CSV with a Flags column where the two disagree. Colour management is off (on with
+/// FLY_RAW_SWEEP_CM=1), so both show the decoders' own pixels; the Space columns name the space the colour step would assume.
 /// </summary>
 [TestClass]
 public sealed class RawSweepTests
 {
     private const int LargestJpeg = 1 << 20;
 
-    private static readonly HashSet<string> RawExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".3fr", ".ari", ".arw", ".bay", ".cap", ".cr2", ".cr3", ".crm", ".crw", ".dcr", ".dcs", ".dng", ".drf",
-        ".eip", ".erf", ".fff", ".iiq", ".k25", ".kdc", ".mef", ".mos", ".mrw", ".nef", ".nrw", ".orf", ".ori",
-        ".pef", ".ptx", ".pxn", ".qtk", ".raf", ".raw", ".rw2", ".rwl", ".sr2", ".srf", ".srw"
-    };
+    private static readonly HashSet<string> RawExtensions = new(NativeRawWrapper.Extensions, StringComparer.OrdinalIgnoreCase);
 
     private sealed record Result(string Kind, int W, int H, int Rot, long Ms, (int R, int G, int B)? Mean, string Space)
     {
@@ -110,7 +105,8 @@ public sealed class RawSweepTests
         var sw = Stopwatch.StartNew();
         try
         {
-            var hq = (StaticHqDisplayItem?)await ImageReader.Run(step, ctrl, new ImageFile(path));
+            using var file = new ImageFile(path);
+            var hq = (StaticHqDisplayItem?)await ImageReader.Run(step, ctrl, file);
             long ms = sw.ElapsedMilliseconds;
             if (hq == null) return new Result("null", 0, 0, 0, ms, null, "");
             try
