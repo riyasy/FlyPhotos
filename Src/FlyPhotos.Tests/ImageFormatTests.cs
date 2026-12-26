@@ -102,6 +102,14 @@ public sealed class ImageFormatTests
     }
 
     [TestMethod]
+    public void Jxl_codestream_and_container_are_detected()
+    {
+        Assert.AreEqual(ImageFormat.Jxl, ImageFormats.Detect([0xFF, 0x0A, 0xFA, 0x7F, 0, 0]));
+        Assert.AreEqual(ImageFormat.Jxl, ImageFormats.Detect([0, 0, 0, 0x0C, .. "JXL "u8, 0x0D, 0x0A, 0x87, 0x0A, 0, 0, 0, 0x14]));
+        Assert.IsNull(ImageFormats.Detect([0xFF, 0x0B, 0, 0]));
+    }
+
+    [TestMethod]
     public void Extension_aliases_share_a_format()
     {
         Assert.AreEqual(ImageFormat.Jpeg, ImageFormats.FromExtension(".jpeg"));

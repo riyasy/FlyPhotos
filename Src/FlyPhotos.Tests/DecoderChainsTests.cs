@@ -63,7 +63,7 @@ public sealed class DecoderChainsTests
     {
         CollectionAssert.AreEqual(new[] { D.HeifEmbeddedOnly, D.HeifResized, D.MagickResized }, Chain(".heic", Purpose.Preview));
         CollectionAssert.AreEqual(new[] { D.HeifEmbeddedOnly, D.HeifResized, D.MagickResized }, Chain(".avif", Purpose.Preview));
-        CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagicScalerResized, D.MagickResized }, Chain(".jxl", Purpose.Preview));
+        CollectionAssert.AreEqual(new[] { D.JxlResized, D.MagickResized }, Chain(".jxl", Purpose.Preview));
         CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.MagicScalerResized, D.MagickResized }, Chain(".jpg", Purpose.Preview));
         CollectionAssert.AreEqual(new[] { D.WicEmbedded, D.WicResized }, Chain(".tif", Purpose.Preview));
         CollectionAssert.AreEqual(new[] { D.MagickResized }, Chain(".tga", Purpose.Preview));
@@ -192,6 +192,16 @@ public sealed class DecoderChainsTests
         CollectionAssert.AreEqual(new[] { D.DdsHq }, Chain(".dds", Purpose.FirstPreview));
         CollectionAssert.AreEqual(new[] { D.DdsResized }, Chain(".dds", Purpose.Preview));
         Assert.AreEqual(0, Chain(".dds", Purpose.Large).Count);
+    }
+
+    [TestMethod]
+    public void Jxl_uses_libjxl_whatever_windows_codec_is_installed()
+    {
+        // WIC claims .jxl in the stand-in codec set: never tried, so every PC decodes a JXL alike.
+        CollectionAssert.AreEqual(new[] { D.JxlHq, D.MagickHq }, Chain(".jxl", Purpose.Hq));
+        CollectionAssert.AreEqual(new[] { D.JxlHq, D.MagickHq }, Chain(".jxl", Purpose.FirstPreview));
+        CollectionAssert.AreEqual(new[] { D.JxlResized, D.MagickResized }, Chain(".JXL", Purpose.Preview));
+        CollectionAssert.AreEqual(new[] { D.LargeJxl }, Chain(".jxl", Purpose.Large));
     }
 
     [TestMethod]

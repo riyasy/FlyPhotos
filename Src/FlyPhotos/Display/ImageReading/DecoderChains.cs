@@ -31,6 +31,7 @@ internal enum DecodeStep
 {
     HeifEmbeddedOnly, HeifResized, HeifHq, AvifHq,
     DdsHq, DdsResized,
+    JxlHq, JxlResized,
     WicEmbedded, WicResized, WicHq, WicRawHq,
     MagickHq, MagickResized,
     MagicScalerResized,
@@ -38,7 +39,7 @@ internal enum DecodeStep
     Gif, Webp, Png, Tiff, IcoHq, IcoPreview,
     Rawler,
     LibRawEmbedded, LibRawDeveloped, LibRawHq,
-    LargeHeif, LargeWic, LargeMagick
+    LargeHeif, LargeJxl, LargeWic, LargeMagick
 }
 
 /// <summary>The user settings that change which decoders are tried.</summary>
@@ -126,6 +127,14 @@ internal static class DecoderChains
             case (Purpose.Preview, ImageFormat.Dds): Add(DecodeStep.DdsResized); break;
             // No tiled path: the DDS reader caps its decode at the GPU limit, so a DDS is never oversized.
             case (Purpose.Large, ImageFormat.Dds): break;
+            // libjxl first, so every PC decodes a JXL alike whatever Windows codec it has (#276). Magick reads JXL
+            // through libjxl too: it is only there for a file our build rejects.
+            case (Purpose.Preview, ImageFormat.Jxl):
+                Add(DecodeStep.JxlResized);
+                Add(DecodeStep.MagickResized, codecs.Magick(extension));
+                break;
+            // No Magick: its float pixels would need ~16 B/px of a gigapixel image.
+            case (Purpose.Large, ImageFormat.Jxl): Add(DecodeStep.LargeJxl); break;
             case (Purpose.Preview, ImageFormat.Svg): Add(DecodeStep.SvgResized); break;
             // Windows.Data.Pdf only. ImageMagick reads PDFs through Ghostscript, which is not shipped.
             case (Purpose.Preview, ImageFormat.Pdf): Add(DecodeStep.PdfResized); break;
@@ -193,6 +202,10 @@ internal static class DecoderChains
                     break;
                 case ImageFormat.Psd: Add(DecodeStep.MagickHq); break;
                 case ImageFormat.Dds: Add(DecodeStep.DdsHq); break;
+                case ImageFormat.Jxl:
+                    Add(DecodeStep.JxlHq);
+                    Add(DecodeStep.MagickHq, codecs.Magick(extension));
+                    break;
                 case ImageFormat.Svg: Add(DecodeStep.SvgHq); break;
                 case ImageFormat.Pdf: Add(DecodeStep.PdfHq); break;
                 case ImageFormat.Gif: Add(DecodeStep.Gif); break;

@@ -133,14 +133,21 @@ internal static class ColorManagement
     /// for an animation's later frames; null when none was needed.</summary>
     public static ColorTransform? Convert(NativeImage image)
     {
-        if (!AppConfig.Settings.ColorManagement) return null;
-        var color = image.Icc.IsEmpty
-            ? To(RgbSpace.FromNclx(image.Nclx.Primaries, image.Nclx.Transfer))
-            : To(RgbSpace.FromIcc(image.Icc), image.Icc);
+        var color = For(image);
         if (color == null) return null;
         color.Apply(image.Pixels, image.Width, image.Height, ColorTransform.Layout.StraightRgba);
         image.StraightAlpha = false; // premultiplied by the conversion
         return color;
+    }
+
+    /// <summary>The conversion a libheif or libjxl decode needs by its ICC or else nclx profile, not applied; null
+    /// when none is needed.</summary>
+    public static ColorTransform? For(NativeImage image)
+    {
+        if (!AppConfig.Settings.ColorManagement) return null;
+        return image.Icc.IsEmpty
+            ? To(RgbSpace.FromNclx(image.Nclx.Primaries, image.Nclx.Transfer))
+            : To(RgbSpace.FromIcc(image.Icc), image.Icc);
     }
 
     /// <summary>

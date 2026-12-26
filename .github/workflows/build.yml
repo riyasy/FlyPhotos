@@ -176,8 +176,21 @@ jobs:
             --overlay-ports=ports `
             --overlay-triplets=triplets
 
+      # libjxl for FlyNativeLibJxl: its own manifest, all-static triplets like DirectXTex's.
+      # See Src/build_libjxl/readme.txt.
+      - name: Install vcpkg libjxl
+        if: ${{ inputs.native == 'Build fresh' }}
+        working-directory: Src/build_libjxl
+        run: |
+          vcpkg install `
+            --triplet ${{ matrix.dxtex-triplet }} `
+            --x-manifest-root=. `
+            --x-install-root=${{ matrix.install-root }} `
+            --overlay-triplets=triplets
+
       # -----------------------------------------------------------------------
-      # Step 2 -- Native C++: FlyNativeLib.dll, FlyNativeLibHeif.dll, FlyNativeLibDds.dll, FlyNativeLibRaw.dll
+      # Step 2 -- Native C++: FlyNativeLib.dll, FlyNativeLibHeif.dll, FlyNativeLibDds.dll, FlyNativeLibJxl.dll,
+      # FlyNativeLibRaw.dll
       # -----------------------------------------------------------------------
       # FlyContextMenuHelper.exe is deliberately not built or shipped -- an
       # unsigned helper .exe trips antivirus heuristics. The project is still
@@ -219,6 +232,17 @@ jobs:
         working-directory: Src/FlyNativeLibDds
         run: |
           msbuild FlyNativeLibDds.vcxproj `
+            /p:Configuration=Release `
+            /p:Platform=${{ matrix.platform }} `
+            /p:PlatformToolset=${{ matrix.toolset }} `
+            /p:PreferredToolArchitecture=${{ matrix.toolarch }}
+
+      # Links the static jxl.lib installed by "Install vcpkg libjxl" above.
+      - name: Build FlyNativeLibJxl
+        if: ${{ inputs.native == 'Build fresh' }}
+        working-directory: Src/FlyNativeLibJxl
+        run: |
+          msbuild FlyNativeLibJxl.vcxproj `
             /p:Configuration=Release `
             /p:Platform=${{ matrix.platform }} `
             /p:PlatformToolset=${{ matrix.toolset }} `
@@ -313,6 +337,7 @@ jobs:
           Copy-Item "Src/$platform/Release/FlyNativeLib.dll"          -Destination $externalDir -Force
           Copy-Item "Src/$platform/Release/FlyNativeLibHeif.dll"       -Destination $externalDir -Force
           Copy-Item "Src/$platform/Release/FlyNativeLibDds.dll"        -Destination $externalDir -Force
+          Copy-Item "Src/$platform/Release/FlyNativeLibJxl.dll"        -Destination $externalDir -Force
           Copy-Item "Src/$platform/Release/FlyNativeLibRaw.dll"        -Destination $externalDir -Force
 
           # OpenMP runtime imported by FlyNativeLibRaw.dll (it imports only KERNEL32).
@@ -336,7 +361,7 @@ jobs:
           $externalDir = "Src/FlyPhotos/External/${{ matrix.platform }}"
           $expected = @(
             "heif.dll", "dav1d.dll", "libde265.dll", "libpng16.dll", "z.dll",
-            "FlyNativeLib.dll", "FlyNativeLibHeif.dll", "FlyNativeLibDds.dll", "FlyNativeLibRaw.dll", "vcomp140.dll",
+            "FlyNativeLib.dll", "FlyNativeLibHeif.dll", "FlyNativeLibDds.dll", "FlyNativeLibJxl.dll", "FlyNativeLibRaw.dll", "vcomp140.dll",
             "fly_rust_bridge.dll"
           )
           $failed = $false

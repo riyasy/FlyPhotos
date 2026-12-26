@@ -30,12 +30,18 @@ internal static class LargeImageReader
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
 
     /// <summary>
-    /// Header-only fallback size check (no pixel decode): cached size, WIC, then a Magick ping for what WIC can't read.
+    /// Header-only fallback size check (no pixel decode): cached size, libjxl for a JXL or WIC for the rest, then a
+    /// Magick ping.
     /// </summary>
     public static async Task<bool> IsOversizedAsync(ImageFile file, int maxSize)
     {
         if (file.Size is { IsValid: true } known) return known.IsOversized(maxSize);
-        if (await TryWicIsOversizedAsync(file, maxSize) is { } oversized) return oversized;
+        // Never WIC for a JXL: which codec would open it depends on the PC.
+        if (file.Format == ImageFormat.Jxl)
+        {
+            if (TryProbeJxlSize(file) is { } jxlSize) return jxlSize.IsOversized(maxSize);
+        }
+        else if (await TryWicIsOversizedAsync(file, maxSize) is { } oversized) return oversized;
 
         if (TryProbeMagickSize(file) is { IsValid: true } magickSize)
             return magickSize.IsOversized(maxSize);
@@ -54,6 +60,14 @@ internal static class LargeImageReader
         {
             return null;
         }
+    }
+
+    /// <summary>Header-only libjxl size, recorded on <paramref name="file"/>; null when libjxl cannot read the header.</summary>
+    public static ImageSize? TryProbeJxlSize(ImageFile file)
+    {
+        if (NativeJxlWrapper.Size(file.ReleaseForPathReader()) is not var (w, h)) return null;
+        file.RecordSize(w, h);
+        return new ImageSize(w, h);
     }
 
     /// <summary>Header-only ImageMagick ping (no pixel allocation); null when Magick cannot read the header.</summary>
@@ -92,6 +106,48 @@ internal static class LargeImageReader
                 ColorManagement.Convert(img);
                 level0 = new TileLevel(img.Width, img.Height);
                 level0.FillAll(img.Pixels);
+            }
+            return ToItem(ctrl, ref level0, DirectXPixelFormat.R8G8B8A8UIntNormalized, ct);
+        }
+        finally
+        {
+            level0?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Decodes a JPEG XL with native libjxl straight into the level-0 tiles, so no full-image buffer exists beside
+    /// them: a gigapixel JXL needs no second copy of its pixels.
+    /// </summary>
+    public static unsafe TiledHqDisplayItem DecodeJxl(ICanvasResourceCreatorWithDpi ctrl, ImageFile file,
+        CancellationToken ct)
+    {
+        var path = file.ReleaseForPathReader();
+        var size = file.Size is { IsValid: true } known ? known
+            : TryProbeJxlSize(file) ?? throw new InvalidDataException("Not a readable JPEG XL file");
+        TileLevel? level0 = new TileLevel(size.Width, size.Height);
+        try
+        {
+            using (var info = NativeJxlWrapper.DecodeToTiles(path, level0.TileAddresses, level0.Cols, level0.Rows,
+                       size.Width, size.Height, ct))
+            {
+                var color = ColorManagement.For(info);
+                var level = level0; // the lambda can't capture level0: it is passed by ref below
+                // A tile is packed Stride² pixels, gutters included, so each converts as one small image.
+                if (color != null || info.StraightAlpha)
+                {
+                    Parallel.For(0, level.Cols * level.Rows, new ParallelOptions { CancellationToken = ct }, i =>
+                    {
+                        fixed (byte* p = level.Tile(i % level.Cols, i / level.Cols))
+                        {
+                            if (color != null)
+                                color.Apply(p, TileLevel.Stride, TileLevel.Stride, TileLevel.Stride * 4,
+                                    ColorTransform.Layout.StraightRgba);
+                            else
+                                PixelUpload.Premultiply(p, TileLevel.Stride, TileLevel.Stride, TileLevel.Stride * 4);
+                        }
+                    });
+                }
             }
             return ToItem(ctrl, ref level0, DirectXPixelFormat.R8G8B8A8UIntNormalized, ct);
         }

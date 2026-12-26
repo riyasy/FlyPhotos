@@ -97,20 +97,8 @@ internal static class NativeRawWrapper
     /// <exception cref="OperationCanceledException"><paramref name="ct"/> stopped it.</exception>
     public static (NativeImage Image, int Rotation) Develop(string path, int maxSide, CancellationToken ct)
     {
-        // The flag LibRaw polls; the registration is disposed (waiting out a running callback) before it is freed.
-        var cancel = Marshal.AllocHGlobal(sizeof(int));
-        Marshal.WriteInt32(cancel, 0);
-        RawError rc;
-        NativeRawBridge.RawImage img;
-        try
-        {
-            using (ct.Register(() => Marshal.WriteInt32(cancel, 1)))
-                rc = NativeRawBridge.fly_raw_develop(path, maxSide, cancel, out img);
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(cancel);
-        }
+        NativeRawBridge.RawImage img = default;
+        var rc = NativeCancelFlag.Run(ct, cancel => NativeRawBridge.fly_raw_develop(path, maxSide, cancel, out img));
         if (rc == RawError.Cancelled) throw new OperationCanceledException(ct);
         if (rc != RawError.Ok) throw new Exception($"LibRaw develop failed: {rc}");
         var image = new NativeImage(NativeImage.Owner.Raw, DirectXPixelFormat.B8G8R8A8UIntNormalized, img.pixels,

@@ -160,7 +160,8 @@ internal static class PreviewPolicy
                 : size.Pixels <= StreamingLightMaxPixels ? PreviewCost.Light
                 : PreviewCost.Heavy,
 
-            DecodeStep.MagicScalerResized or DecodeStep.WicResized or DecodeStep.WicEmbedded =>
+            // JxlResized reads only the DC pass of a large lossy JXL, but a lossless one has none: full decode.
+            DecodeStep.MagicScalerResized or DecodeStep.WicResized or DecodeStep.WicEmbedded or DecodeStep.JxlResized =>
                 ClassifyFullDecode(size),
 
             DecodeStep.DdsResized => ClassifyDds(size, dds),

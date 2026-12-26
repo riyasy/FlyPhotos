@@ -114,6 +114,7 @@ internal static class CodecDiscovery
             new() { FriendlyName = "SVG Decoder", Type = "Fly", FileExtensions = [".svg"] },
             new() { FriendlyName = "HEIC Decoder", Type = "Fly", FileExtensions = [.. HeifExtensions] },
             new() { FriendlyName = "DDS Decoder", Type = "Fly", FileExtensions = [".dds"] },
+            new() { FriendlyName = "JPEG XL Decoder", Type = "Fly", FileExtensions = [".jxl"] },
             new() { FriendlyName = "PDF Decoder", Type = "Fly", FileExtensions = [".pdf"] },
             new() { FriendlyName = "RAW Decoder (LibRaw)", Type = "Fly", FileExtensions = [.. _libRawExtensions] }
         };

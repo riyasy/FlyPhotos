@@ -329,6 +329,9 @@ internal static class ImageReader
             case DecodeStep.MagickResized:
                 return LargeImageReader.TryProbeMagickSize(file) is { IsValid: true };
 
+            case DecodeStep.JxlResized:
+                return LargeImageReader.TryProbeJxlSize(file) != null;
+
             case DecodeStep.HeifResized:
                 // Only reached without a cached size if HeifEmbeddedOnly was skipped; probe header without decoding.
                 try
@@ -400,6 +403,8 @@ internal static class ImageReader
             DecodeStep.AvifHq => await NativeAvifReader.GetHq(ctrl, file),
             DecodeStep.DdsHq => NativeDdsReader.GetHq(ctrl, file.ReleaseForPathReader()),
             DecodeStep.DdsResized => NativeDdsReader.GetResized(ctrl, file.ReleaseForPathReader()),
+            DecodeStep.JxlHq => NativeJxlReader.GetHq(ctrl, file, ct),
+            DecodeStep.JxlResized => NativeJxlReader.GetResized(ctrl, file, ct),
             DecodeStep.WicEmbedded => await WicReader.GetEmbedded(ctrl, file),
             DecodeStep.WicResized => await WicReader.GetResized(ctrl, file),
             DecodeStep.WicHq => await WicReader.GetHq(ctrl, file),
@@ -423,6 +428,7 @@ internal static class ImageReader
             DecodeStep.LibRawDeveloped => NativeRawReader.GetDeveloped(ctrl, file.ReleaseForPathReader(), ct),
             DecodeStep.LibRawHq => await NativeRawReader.GetHq(ctrl, file.ReleaseForPathReader(), ct),
             DecodeStep.LargeHeif => LargeImageReader.DecodeHeif(ctrl, file.ReleaseForPathReader(), ct),
+            DecodeStep.LargeJxl => LargeImageReader.DecodeJxl(ctrl, file, ct),
             DecodeStep.LargeWic => await LargeImageReader.DecodeWic(ctrl, file, ct),
             DecodeStep.LargeMagick => LargeImageReader.DecodeMagick(ctrl, file.ReleaseForPathReader(), ct),
             _ => throw new ArgumentOutOfRangeException(nameof(step), step, null)

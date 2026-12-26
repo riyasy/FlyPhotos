@@ -9,7 +9,7 @@ namespace FlyPhotos.Display.ImageReading;
 /// The formats that get their own decoder chain. Everything else (JPEG, BMP, the WIC/Magick long tail)
 /// shares the generic chain, which is picked by extension.
 /// </summary>
-internal enum ImageFormat { Other, Jpeg, Png, Gif, Webp, Bmp, Tiff, Ico, Heif, Avif, Psd, Svg, Dds, Pdf, Raw }
+internal enum ImageFormat { Other, Jpeg, Png, Gif, Webp, Bmp, Tiff, Ico, Heif, Avif, Psd, Svg, Dds, Pdf, Raw, Jxl }
 
 /// <summary>Maps extensions and file headers to <see cref="ImageFormat"/>. Pure: no I/O.</summary>
 internal static class ImageFormats
@@ -29,7 +29,8 @@ internal static class ImageFormats
         [".psd"] = ImageFormat.Psd,
         [".svg"] = ImageFormat.Svg,
         [".dds"] = ImageFormat.Dds,
-        [".pdf"] = ImageFormat.Pdf
+        [".pdf"] = ImageFormat.Pdf,
+        [".jxl"] = ImageFormat.Jxl
     };
 
     /// <summary>The format an extension names, else <see cref="ImageFormat.Raw"/> when <paramref name="codecs"/> has a
@@ -62,6 +63,7 @@ internal static class ImageFormats
         ImageFormat.Svg => ".svg",
         ImageFormat.Dds => ".dds",
         ImageFormat.Pdf => ".pdf",
+        ImageFormat.Jxl => ".jxl",
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, "This format has no single extension")
     };
 
@@ -79,6 +81,10 @@ internal static class ImageFormats
         if (header.StartsWith("8BPS"u8)) return ImageFormat.Psd;
         if (header.StartsWith("DDS "u8)) return ImageFormat.Dds;
         if (header.StartsWith("%PDF-"u8)) return ImageFormat.Pdf;
+        // A bare codestream, or the ISO-BMFF container's fixed 12-byte signature box.
+        if (header.StartsWith((ReadOnlySpan<byte>)[0xFF, 0x0A]) ||
+            header.StartsWith((ReadOnlySpan<byte>)[0, 0, 0, 0x0C, 0x4A, 0x58, 0x4C, 0x20, 0x0D, 0x0A, 0x87, 0x0A]))
+            return ImageFormat.Jxl;
         // "BM" alone is weak; its two reserved header fields (bytes 6-9) are always zero.
         if (header.Length >= 14 && header.StartsWith("BM"u8) && BinaryPrimitives.ReadUInt32LittleEndian(header[6..]) == 0)
             return ImageFormat.Bmp;

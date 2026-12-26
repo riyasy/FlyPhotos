@@ -13,7 +13,7 @@ namespace FlyPhotos.Infra.Interop;
 /// free memory that is still being read.</remarks>
 public sealed unsafe class NativeImage : IDisposable
 {
-    internal enum Owner { Heif, Dds, Rust, NativeMemory, Raw }
+    internal enum Owner { Heif, Dds, Rust, NativeMemory, Raw, Jxl }
 
     private readonly Owner _owner;
     private readonly int _length;
@@ -100,6 +100,10 @@ public sealed unsafe class NativeImage : IDisposable
                 break;
             case Owner.Raw:
                 NativeRawBridge.fly_raw_free(data);
+                break;
+            case Owner.Jxl:
+                var jxl = new NativeJxlBridge.PixelBuffer { data = data, dataSize = _length };
+                NativeJxlBridge.FreePixelBuffer(ref jxl);
                 break;
         }
     }

@@ -63,6 +63,9 @@ internal sealed unsafe class TileLevel : IDisposable
     /// <summary>The pixels of tile (<paramref name="col"/>, <paramref name="row"/>), gutter included. Valid until Dispose.</summary>
     public Span<byte> Tile(int col, int row) => TileAt(row * Cols + col);
 
+    /// <summary>The tiles' addresses, row-major, for a native decoder that writes them in place. Valid until Dispose.</summary>
+    public ReadOnlySpan<nint> TileAddresses => _tiles;
+
     private Span<byte> TileAt(int index) => _tiles[index] is var p and not 0
         ? new Span<byte>((void*)p, TileBytes)
         : throw new ObjectDisposedException(nameof(TileLevel));
