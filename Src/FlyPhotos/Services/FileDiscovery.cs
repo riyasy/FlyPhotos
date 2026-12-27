@@ -43,7 +43,7 @@ internal static class FileDiscovery
             if (sameName < 0 && targetName.Equals(Path.GetFileName(files[i].AsSpan()), StringComparison.OrdinalIgnoreCase))
                 sameName = i;
         }
-        return sameName >= 0 ? (files, sameName) : ([selectedFilePath, .. files], 0);
+        return sameName >= 0 ? (files, sameName) : ((string[])[selectedFilePath, .. files], 0);
     }
 
     private static IReadOnlyList<string> ListFiles(string selectedFilePath, bool flyLaunchedExternally)
