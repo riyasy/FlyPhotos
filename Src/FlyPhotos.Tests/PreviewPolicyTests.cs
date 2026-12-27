@@ -212,6 +212,32 @@ public sealed class PreviewPolicyTests
     }
 
     [TestMethod]
+    [DataRow(".avif")]
+    [DataRow(".heic")]
+    public async Task Avif_libheif_cannot_open_still_reaches_magick_whatever_its_extension(string extension)
+    {
+        AppConfig.Settings = new AppSettings();
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        var path = Path.Combine(Path.GetTempPath(), "FlyBrokenAvif_" + Guid.NewGuid().ToString("N") + extension);
+        try
+        {
+            // An AVIF header with nothing readable after it.
+            var bytes = new byte[4096];
+            byte[] ftyp = [0, 0, 0, 0x18, .. "ftypavif"u8, 0, 0, 0, 0, .. "avifmif1"u8];
+            ftyp.CopyTo(bytes, 0);
+            File.WriteAllBytes(path, bytes);
+
+            using var file = new ImageFile(path);
+            var (outcome, _) = await ImagePipeline.DecodePreviewWithTraceAsync(ctrl, file, PreviewCost.Light);
+            Assert.AreEqual(PreviewOutcomeKind.NeedsHeavy, outcome.Kind, "MagickResized is left to the heavy lane");
+        }
+        finally
+        {
+            try { File.Delete(path); } catch (IOException) { }
+        }
+    }
+
+    [TestMethod]
     public async Task NeedsHeavy_carries_start_index_and_heavy_pass_resumes_without_retrying_light_steps()
     {
         AppConfig.Settings = new AppSettings();

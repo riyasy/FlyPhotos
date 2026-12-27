@@ -211,8 +211,7 @@ internal static class ImagePipeline
             if (item != null) return item;
 
             // Step 4: if it threw, the extension may be wrong: check the header.
-            if (threw) await attempt.FailedOnOtherFormatAsync(SameFirstOpen);
-            if (attempt.MustRetry) return null;
+            if (threw && await attempt.MustRetryAfterFailureAsync(SameFirstOpen)) return null;
         }
         return null;
     }
@@ -271,7 +270,7 @@ internal static class ImagePipeline
             {
                 if (!await attempt.ProbeHeaderForAsync(step))
                 {
-                    if (await attempt.FailedOnOtherFormatAsync(SamePreview)) return PreviewOutcome.Failed();
+                    if (await attempt.MustRetryAfterFailureAsync(SamePreview)) return default;
                     if (!step.AllowWithoutSizeProbe) continue;
                 }
 
@@ -284,11 +283,11 @@ internal static class ImagePipeline
                 if (cost > maxCost) return NeedsHeavy(i);
             }
 
-            // Step 4: run the decoder; the first preview wins. If it threw and the header shows another format, give up:
-            // the file is decoded again as that, unless it has the same decoders.
+            // Step 4: run the decoder; the first preview wins. If it threw, the extension may be wrong: check the header,
+            // and stop if it shows a format that needs other decoders.
             var (item, threw) = await attempt.RunPreviewAsync(step);
             if (item != null) return PreviewOutcome.Loaded(item);
-            if (threw && await attempt.FailedOnOtherFormatAsync(SamePreview)) return PreviewOutcome.Failed();
+            if (threw && await attempt.MustRetryAfterFailureAsync(SamePreview)) return default;
         }
 
         // Step 5: too big to preview: the strip gets its picture from the full image, once that is loaded.

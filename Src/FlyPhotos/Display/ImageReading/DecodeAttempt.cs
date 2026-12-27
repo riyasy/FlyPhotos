@@ -94,9 +94,15 @@ internal sealed class DecodeAttempt(
         return MustRetry;
     }
 
-    /// <summary>After a failed step: true when the header shows another format. A known size means the file was readable.</summary>
-    public async Task<bool> FailedOnOtherFormatAsync(Func<FormatPlan, FormatPlan, bool> sameSteps) =>
-        !Probe.HasValidSize && await DetectOtherFormatAsync(sameSteps);
+    /// <summary>
+    /// Checks the header after a failed step, unless the size is known: then the file was readable.
+    /// True when the pass must stop (<see cref="MustRetry"/>).
+    /// </summary>
+    public async Task<bool> MustRetryAfterFailureAsync(Func<FormatPlan, FormatPlan, bool> sameSteps)
+    {
+        if (!Probe.HasValidSize) await DetectOtherFormatAsync(sameSteps);
+        return MustRetry;
+    }
 
     /// <summary>
     /// Reads the header, once. True when it shows another format than the name: the pass goes on as that format
