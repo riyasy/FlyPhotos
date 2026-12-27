@@ -200,6 +200,26 @@ public sealed class ClosableStreamTests
         Assert.AreEqual(Greys[1].R, Centre(animator).R, "frame 1 (fdAT)");
     }
 
+    [TestMethod]
+    public async Task An_apng_plays_without_allocating_its_chunks_again_for_every_frame()
+    {
+        const int textSize = 200_000; // written into every frame's PNG, like all global chunks
+        var plain = await Apng(Greys[0], Greys[1]);
+        byte[] text = [.. "tEXt"u8, .. Enumerable.Repeat((byte)'a', textSize)], length = new byte[4], crc = new byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(length, textSize);
+        BinaryPrimitives.WriteUInt32BigEndian(crc, Crc32.Compute(text));
+        const int afterIhdr = 33;
+        using var animator = await PngAnimator.CreateAsync([.. plain[..afterIhdr], .. length, .. text, .. crc, .. plain[afterIhdr..]], Ctrl, null);
+
+        for (int frame = 0; frame < 2; frame++) await animator.UpdateAsync(TimeSpan.FromMilliseconds(frame * 100 + 50)); // the stream grows once
+        var before = GC.GetTotalAllocatedBytes(precise: true);
+        for (int frame = 2; frame < 12; frame++) await animator.UpdateAsync(TimeSpan.FromMilliseconds(frame * 100 + 50));
+        var perFrame = (GC.GetTotalAllocatedBytes(precise: true) - before) / 10;
+
+        Assert.AreEqual(Greys[1].R, Centre(animator).R);
+        Assert.IsTrue(perFrame < textSize / 2, $"{perFrame:N0} bytes per frame");
+    }
+
     // A PDF of `pages` empty A4 pages, with a correct xref table.
     private string Pdf(string name, int pages)
     {

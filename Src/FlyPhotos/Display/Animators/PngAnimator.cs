@@ -208,16 +208,6 @@ public partial class PngAnimator : IAnimator
     private readonly byte[] _ihdrBuffer = new byte[13];
 
     /// <summary>
-    ///     Reusable scratch buffer for CRC computation inside <see cref="Parser.WriteChunk" />.
-    ///     Each PNG chunk's CRC covers the 4-byte type tag followed by the chunk data.
-    ///     The buffer is grown via <see cref="Array.Resize{T}" /> only when a chunk is larger
-    ///     than any previously seen, and is never shrunk. This eliminates the per-chunk heap
-    ///     allocation that would otherwise occur on every <see cref="Parser.WriteChunk" /> call
-    ///     on the hot frame-render path.
-    /// </summary>
-    private readonly byte[] _crcBuffer = new byte[256];
-
-    /// <summary>
     ///     Index of the last fully composited frame, or <c>-1</c> after a surface reset.
     ///     Drives the catch-up render loop in <see cref="UpdateAsync" />.
     /// </summary>
@@ -407,7 +397,7 @@ public partial class PngAnimator : IAnimator
         // _reusableStream and _reusableWriter avoid the per-frame
         // stream and writer allocations that would otherwise occur here.
         var patchBitmap = await Parser.ReconstructAndLoadCanvasBitmapAsync(
-            _reusableStream, _reusableWriter, _ihdrBuffer, _crcBuffer, _globalChunks,
+            _reusableStream, _reusableWriter, _ihdrBuffer, _globalChunks,
             metadata.FrameDataChunks, (uint)metadata.Bounds.Width, (uint)metadata.Bounds.Height,
             _canvas.Device, _color, _patch, this);
         using var ownedPatch = patchBitmap == _patch ? null : patchBitmap; // a texture of this frame's own
@@ -651,10 +641,6 @@ public partial class PngAnimator : IAnimator
         /// <param name="ms">Reusable in-memory stream (reset to 0 on entry).</param>
         /// <param name="w">Binary writer over <paramref name="ms" />.</param>
         /// <param name="ihdr">Reusable 13-byte IHDR data buffer (mutated in-place).</param>
-        /// <param name="crcBuf">
-        ///     Reusable scratch buffer for CRC computation. Grown automatically if any chunk
-        ///     exceeds its current length; never shrunk. Owned by the <c>PngAnimator</c> instance.
-        /// </param>
         /// <param name="globals">Global ancillary chunks to inject after IHDR.</param>
         /// <param name="data">Frame pixel data chunks (IDAT).</param>
         /// <param name="wPx">Frame width in pixels.</param>
@@ -664,7 +650,7 @@ public partial class PngAnimator : IAnimator
         /// <param name="patch">With <paramref name="color" />: the texture the frame is written to, top-left, and returned;
         /// any other result is the caller's to dispose.</param>
         public static async Task<CanvasBitmap> ReconstructAndLoadCanvasBitmapAsync(
-            MemoryStream ms, BinaryWriter w, byte[] ihdr, byte[] crcBuf,
+            MemoryStream ms, BinaryWriter w, byte[] ihdr,
             IEnumerable<PngChunk> globals, IEnumerable<PngChunk> data,
             uint wPx, uint hPx, CanvasDevice dev, ColorTransform color, CanvasRenderTarget patch, PngAnimator owner)
         {
@@ -674,10 +660,10 @@ public partial class PngAnimator : IAnimator
             Array.Copy(GetU32BE(wPx), 0, ihdr, 0, 4);
             Array.Copy(GetU32BE(hPx), 0, ihdr, 4, 4);
 
-            WriteChunk(w, "IHDR", ihdr, ref crcBuf);
-            foreach (var c in globals) WriteChunk(w, c.Type, c.Data.Span, ref crcBuf);
-            foreach (var c in data) WriteChunk(w, c.Type, c.Data.Span, ref crcBuf);
-            WriteChunk(w, "IEND", [], ref crcBuf);
+            WriteChunk(ms, w, "IHDR", ihdr);
+            foreach (var c in globals) WriteChunk(ms, w, c.Type, c.Data.Span);
+            foreach (var c in data) WriteChunk(ms, w, c.Type, c.Data.Span);
+            WriteChunk(ms, w, "IEND", []);
 
             w.Flush();
             // Closed before the next frame reuses the buffer.
@@ -758,38 +744,17 @@ public partial class PngAnimator : IAnimator
         private static PngChunk ConvertFdat(PngChunk f) => new() { Type = "IDAT", Data = f.Data[4..] };
 
         /// <summary>
-        ///     Writes a complete PNG chunk to <paramref name="w" />:
-        ///     4-byte big-endian length, 4-byte type, data bytes, 4-byte CRC32.
-        ///     CRC covers the type and data fields, per PNG spec �5.3.
-        ///     <para>
-        ///         <paramref name="crcBuf" /> is a caller-owned scratch buffer grown in place
-        ///         via <see cref="Array.Resize{T}" /> only when the chunk (4 type bytes + data)
-        ///         exceeds its current capacity. It is never shrunk, so it converges to the size
-        ///         of the largest chunk seen and causes no further allocations at steady state.
-        ///         The CRC is computed over a <see cref="ReadOnlySpan{T}" /> slice of
-        ///         <paramref name="crcBuf" /> so only the relevant bytes are hashed � no trimmed
-        ///         array copy is allocated regardless of whether the buffer is larger than needed.
-        ///     </para>
+        ///     Writes a complete PNG chunk: 4-byte big-endian length, 4-byte type, data bytes, 4-byte CRC32.
         /// </summary>
-        private static void WriteChunk(BinaryWriter w, string t, ReadOnlySpan<byte> d, ref byte[] crcBuf)
+        /// <param name="ms">The stream <paramref name="w" /> writes to.</param>
+        private static void WriteChunk(MemoryStream ms, BinaryWriter w, string type, ReadOnlySpan<byte> data)
         {
-            // The CRC input is the 4-byte type tag immediately followed by the chunk data.
-            int needed = 4 + d.Length;
-            if (crcBuf.Length < needed)
-                Array.Resize(ref crcBuf, needed);
-
-            // Encode the 4-byte chunk type directly into the scratch buffer � no temp array.
-            Encoding.ASCII.GetBytes(t, 0, 4, crcBuf, 0);
-            d.CopyTo(crcBuf.AsSpan(4));
-
-            WriteU32BE(w, (uint)d.Length);
-            w.Write(crcBuf, 0, 4); // write type tag bytes
-            if (d.Length > 0) w.Write(d); // write data bytes
-
-            // Compute CRC over a zero-alloc ReadOnlySpan slice of the scratch buffer.
-            // This covers exactly the type + data bytes regardless of the buffer's full length,
-            // without creating a trimmed byte[] copy that the byte[] overload would require.
-            WriteU32BE(w, Crc32.Compute(crcBuf.AsSpan(0, needed)));
+            WriteU32BE(w, (uint)data.Length);
+            int start = (int)ms.Position;
+            foreach (char c in type) w.Write((byte)c);
+            w.Write(data);
+            // The CRC covers the type and the data, read back from the stream so they need no buffer of their own.
+            WriteU32BE(w, Crc32.Compute(ms.GetBuffer().AsSpan(start, (int)ms.Position - start)));
         }
 
         /// <summary>Writes a 32-bit big-endian unsigned integer to a <see cref="BinaryWriter" />.</summary>
