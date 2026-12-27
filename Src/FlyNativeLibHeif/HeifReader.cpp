@@ -35,9 +35,9 @@ static std::vector<heif_item_id> ThumbnailIdsLargestFirst(const heif_image_handl
     return ids;
 }
 
-// PixelBuffer.dataSize is an int.
+// PixelBuffer.dataSize is an int. libheif returns -1 for a size it can't give.
 static bool FitsPixelBuffer(int width, int height) {
-    return static_cast<int64_t>(width) * height * 4 <= INT_MAX;
+    return width >= 0 && height >= 0 && static_cast<int64_t>(width) * height * 4 <= INT_MAX;
 }
 
 // Where each target pixel ends along one side: `cut` parts of 1/dst into source pixel `end`.
@@ -54,11 +54,12 @@ struct Edges {
 
 // Shrinks an RGBA image by averaging the source area under each target pixel; straight alpha weighs the colours.
 // Rows go first, in loops the compiler can vectorize: docs/work/20261227-heif-embedded-previews/history.md.
-static void ShrinkByAveraging(const heif_image* image, bool straight_alpha, uint8_t* dst, int dst_w, int dst_h) {
+static bool ShrinkByAveraging(const heif_image* image, bool straight_alpha, uint8_t* dst, int dst_w, int dst_h) {
     using namespace DirectX;
 
     int stride = 0;
     const uint8_t* src = heif_image_get_plane_readonly(image, heif_channel_interleaved, &stride);
+    if (!src) return false; // reading it would end the app: catch (...) doesn't stop an access violation
     const int src_w = heif_image_get_width(image, heif_channel_interleaved);
     const int src_h = heif_image_get_height(image, heif_channel_interleaved);
     const Edges across(src_w, dst_w), down(src_h, dst_h);
@@ -131,6 +132,7 @@ static void ShrinkByAveraging(const heif_image* image, bool straight_alpha, uint
             PackedVector::XMStoreUByte4(reinterpret_cast<PackedVector::XMUBYTE4*>(out), XMVectorRound(colour)); // the store truncates
         }
     }
+    return true;
 }
 
 HeifReader::HeifReader() {
@@ -224,7 +226,9 @@ HeifError HeifReader::ExtractThumbnail(const std::string& input_filename, PixelB
         out_buffer.height = std::max(1, static_cast<int>(int64_t{ primary_h } * 800 / longest_side));
         out_buffer.dataSize = out_buffer.width * out_buffer.height * 4;
         std::unique_ptr<uint8_t[]> pixels(new uint8_t[out_buffer.dataSize]);
-        ShrinkByAveraging(primary_image, out_buffer.straightAlpha != 0, pixels.get(), out_buffer.width, out_buffer.height);
+        if (!ShrinkByAveraging(primary_image, out_buffer.straightAlpha != 0, pixels.get(), out_buffer.width, out_buffer.height)) {
+            return HeifError::ImageDecodeError;
+        }
         out_buffer.data = pixels.release();
         return HeifError::Ok;
     }

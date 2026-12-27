@@ -26,12 +26,12 @@ enum class HeifError {
 /// @brief A C-style struct to pass raw image data to C#.
 /// @note The `data` buffer is allocated in C++ and must be freed by the caller.
 struct PixelBuffer {
-    uint8_t* data;            ///< Pointer to the raw RGBA pixel data.
-    int dataSize;             ///< Total size of the data buffer in bytes.
-    int width;                ///< Width of the decoded image in pixels.
-    int height;               ///< Height of the decoded image in pixels.
-    int primaryImageWidth;    ///< Width of the original primary image (useful for thumbnails).
-    int primaryImageHeight;   ///< Height of the original primary image (useful for thumbnails).
+    uint8_t* data = nullptr;  ///< Pointer to the raw RGBA pixel data.
+    int dataSize = 0;         ///< Total size of the data buffer in bytes.
+    int width = 0;            ///< Width of the decoded image in pixels.
+    int height = 0;           ///< Height of the decoded image in pixels.
+    int primaryImageWidth = 0;  ///< Width of the original primary image (useful for thumbnails).
+    int primaryImageHeight = 0; ///< Height of the original primary image (useful for thumbnails).
     int iccSize = 0;          ///< ICC profile bytes, stored right after the pixels in the same allocation (0: none).
     uint16_t nclxPrimaries = 0; ///< nclx colour primaries (ISO/IEC 23091-2); 0 when the image has no nclx profile.
     uint16_t nclxTransfer = 0;  ///< nclx transfer characteristics; 0 when the image has no nclx profile.
