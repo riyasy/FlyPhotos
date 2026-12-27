@@ -28,13 +28,9 @@ internal class Localizer
             // 2. Get the language the Framework decided to use (Result of OS preferences + App Resources)
             // ApplicationLanguages.Languages[0] is the "winner" determined by Windows.
             var resolved = ApplicationLanguages.Languages[0];
-            // 3. Match the resolved language to your Supported list.
-            // FIX: Compare the language code (part before '-') against language code to avoid "fil" matching "fi".
-            var resolvedIso = resolved.Split('-')[0];
-            var matched = Constants.SupportedLanguages.FirstOrDefault(l => l.Split('-')[0] == resolvedIso);
-            // 4. Fallback to en-US if no match found (worst case), otherwise use the match
-            var finalLanguage = matched ?? DefaultLang;
-            // 5. Apply and Save
+            // 3. Match it to a supported language; en-US if none is close
+            var finalLanguage = Match(resolved) ?? DefaultLang;
+            // 4. Apply and Save
             ApplicationLanguages.PrimaryLanguageOverride = finalLanguage;
             return finalLanguage;
         }
@@ -44,5 +40,19 @@ internal class Localizer
             ApplicationLanguages.PrimaryLanguageOverride = DefaultLang;
             return DefaultLang;
         }
+    }
+
+    /// <summary>The supported language closest to <paramref name="language"/> (a BCP-47 tag), or null.</summary>
+    internal static string Match(string language)
+    {
+        var exact = Constants.SupportedLanguages.FirstOrDefault(l => l.Equals(language, StringComparison.OrdinalIgnoreCase));
+        if (exact != null) return exact;
+
+        var parts = language.Split('-');
+        bool Has(string part) => parts.Contains(part, StringComparer.OrdinalIgnoreCase);
+        // Traditional Chinese: by script, or by region when Windows gives no script (zh-HK).
+        if (parts[0] == "zh" && !Has("Hans") && (Has("Hant") || Has("HK") || Has("MO"))) return "zh-TW";
+        // The whole language code is compared, so "fil" doesn't match "fi".
+        return Constants.SupportedLanguages.FirstOrDefault(l => l.Split('-')[0] == parts[0]);
     }
 }
