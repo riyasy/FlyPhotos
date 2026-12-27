@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.IO;
 using System.Threading.Tasks;
 using FlyPhotos.Core.Model;
@@ -21,7 +22,13 @@ internal static class NativeHeifReader
         primarySize = pw > 0 && ph > 0 ? new ImageSize(pw, ph) : null;
         if (heifImage == null) return null;
 
-        var canvasBitmap = heifImage.ToBitmap(ctrl);
+        CanvasBitmap canvasBitmap = heifImage.ToBitmap(ctrl);
+        // Canon and Sony store 1620 px previews: four times the memory a cached preview needs.
+        if (Math.Max(heifImage.Width, heifImage.Height) > WicFrame.PreviewMaxSize)
+        {
+            using var full = canvasBitmap;
+            canvasBitmap = BitmapShrinker.Shrink(full.Device, full, WicFrame.PreviewMaxSize);
+        }
         var metaData = new ImageMetadata(heifImage.PrimaryImageWidth, heifImage.PrimaryImageHeight);
         return new PreviewDisplayItem(canvasBitmap, Origin.Disk, metaData);
     }

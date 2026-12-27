@@ -1,0 +1,23 @@
+diff --git a/libheif/image-items/image_item.cc b/libheif/image-items/image_item.cc
+--- a/libheif/image-items/image_item.cc
++++ b/libheif/image-items/image_item.cc
+@@ -1387,6 +1387,19 @@ Result<std::shared_ptr<HeifPixelImage>> ImageItem::decode_image(const heif_decod
+                  "Too many pixels decoded for derived images (possible reference amplification)"};
+   }
+ 
++  // FlyPhotos: Canon and Sony HIF previews decode larger than 'ispe' because the encoder padding is not
++  // declared. The picture is at the top left. A smaller image is still rejected below.
++  const uint32_t signaled_w = get_ispe_width(), signaled_h = get_ispe_height();
++  if (!decode_coded_tile_only && signaled_w > 0 && signaled_h > 0 &&
++      img->get_width() >= signaled_w && img->get_height() >= signaled_h &&
++      (img->get_width() > signaled_w || img->get_height() > signaled_h)) {
++    auto cropResult = img->crop(0, signaled_w - 1, 0, signaled_h - 1, m_heif_context->get_security_limits());
++    if (!cropResult) {
++      return cropResult.error();
++    }
++    img = *cropResult;
++  }
++
+   // --- validate the decoded image against the signaled size (pre-transform)
+ 
+   if (Error err = check_decoded_image_size(*img, decode_coded_tile_only, tile_x0, tile_y0)) {

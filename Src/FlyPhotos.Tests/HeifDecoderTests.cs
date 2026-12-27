@@ -426,6 +426,25 @@ public sealed class HeifDecoderTests
         AssertPixel(img.Pixels, 64, 32, 16, Blue);
     }
 
+    /// <summary>Canon and Sony HIF previews decode larger than their stated size; the padding is right and below.</summary>
+    [TestMethod]
+    public void Image_larger_than_its_declared_size_is_cropped_to_the_top_left()
+    {
+        byte[] altered = Altered("quadrants.heic", "ispe", 8, 0, 0, 0, 48, 0, 0, 0, 40); // ispe: type, version, w, h
+        using var img = NativeHeifWrapper.DecodePrimaryImage(Save(altered, "padded.heic"));
+        Assert.AreEqual((48, 40), (img.Width, img.Height));
+        AssertPixel(img.Pixels, 48, 16, 16, Red);
+        AssertPixel(img.Pixels, 48, 44, 16, Green);
+        AssertPixel(img.Pixels, 48, 16, 38, Blue);
+    }
+
+    [TestMethod]
+    public void Image_smaller_than_its_declared_size_is_rejected()
+    {
+        byte[] altered = Altered("quadrants.heic", "ispe", 8, 0, 0, 0, 80, 0, 0, 0, 48);
+        Assert.ThrowsExactly<Exception>(() => NativeHeifWrapper.DecodePrimaryImage(Save(altered, "too_small.heic")));
+    }
+
     // ---- Bad input returns an error, never crashes the process --------------------------------------------
 
     [TestMethod]

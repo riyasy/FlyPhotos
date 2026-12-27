@@ -1,9 +1,10 @@
 #include "pch.h"
 
 #include "HeifReader.h"
-#include <iostream>
+#include <algorithm>
 #include <memory>
 #include <cassert>
+#include <utility>
 #include "PixelBufferEncoder.h"
 #include <libheif/heif_sequences.h>
 
@@ -11,6 +12,24 @@
 // libheif hands alpha back as the file stores it, straight unless the file says premultiplied.
 static uint8_t HasStraightAlpha(const heif_image_handle* handle) {
     return heif_image_handle_has_alpha_channel(handle) && !heif_image_handle_is_premultiplied_alpha(handle);
+}
+
+static std::vector<heif_item_id> ThumbnailIdsLargestFirst(const heif_image_handle* primary) {
+    std::vector<heif_item_id> ids(heif_image_handle_get_number_of_thumbnails(primary));
+    heif_image_handle_get_list_of_thumbnail_IDs(primary, ids.data(), static_cast<int>(ids.size()));
+
+    std::vector<std::pair<int, heif_item_id>> sized; // long side, ID
+    for (heif_item_id id : ids) {
+        heif_image_handle* handle = nullptr;
+        if (heif_image_handle_get_thumbnail(primary, id, &handle).code != heif_error_Ok) continue;
+        sized.emplace_back(std::max(heif_image_handle_get_width(handle), heif_image_handle_get_height(handle)), id);
+        heif_image_handle_release(handle);
+    }
+    std::stable_sort(sized.begin(), sized.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+
+    ids.clear();
+    for (const auto& thumbnail : sized) ids.push_back(thumbnail.second);
+    return ids;
 }
 
 HeifReader::HeifReader() {
@@ -50,27 +69,13 @@ HeifError HeifReader::ExtractThumbnail(const std::string& input_filename, PixelB
     out_buffer.primaryImageHeight = heif_image_handle_get_height(primary_image_handle);
     out_buffer.straightAlpha = HasStraightAlpha(primary_image_handle);
 
-    // 4. Try to find and retrieve an embedded thumbnail handle.
-    heif_item_id thumbnail_id;
-    if (heif_image_handle_get_list_of_thumbnail_IDs(primary_image_handle, &thumbnail_id, 1) > 0) {
+    // 4. Use the largest embedded thumbnail that decodes: some files hold one libheif can't read.
+    for (heif_item_id id : ThumbnailIdsLargestFirst(primary_image_handle)) {
         heif_image_handle* thumbnail_handle = nullptr;
-        err = heif_image_handle_get_thumbnail(primary_image_handle, thumbnail_id, &thumbnail_handle);
-        if (err.code == 0) {
-            // Success: an embedded thumbnail was found and retrieved.
-            // Delegate to the helper, which will take ownership of thumbnail_handle.
-            HeifError thumb_decode_result = ExtractImageToBuffer(thumbnail_handle, out_buffer);
-            if (thumb_decode_result == HeifError::Ok) {
-                // SUCCESS: The embedded thumbnail was found, retrieved, AND decoded successfully.
-                // We are done, so we can return immediately.
-                return HeifError::Ok;
-            }
-            else {
-                // FAILURE: The embedded thumbnail was corrupt or could not be decoded.
-                // We log this specific issue and then allow the code to "fall through"
-                std::cerr << "Note: Embedded thumbnail found but failed to decode. Generating a new one." << std::endl;
-            }
+        if (heif_image_handle_get_thumbnail(primary_image_handle, id, &thumbnail_handle).code == heif_error_Ok &&
+            ExtractImageToBuffer(thumbnail_handle, out_buffer) == HeifError::Ok) { // takes ownership of the handle
+            return HeifError::Ok;
         }
-        // If getting the thumbnail failed, we fall through to the generation logic below.
     }
 
     if (embedded_only) {
