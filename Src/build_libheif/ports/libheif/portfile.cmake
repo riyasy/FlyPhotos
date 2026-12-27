@@ -9,6 +9,7 @@
         find-modules.diff
         gdk-pixbuf.patch
         symbol-exports.diff
+        aux-reference-zero-is-primary.patch
         sequence-config-only-on-decoder-change.patch
         vvc-pkgconfig.patch
 )

@@ -95,7 +95,7 @@ HeifError HeifReader::ExtractThumbnail(const std::string& input_filename, PixelB
 
     if (longest_side <= 800) {
         // The primary image is small enough, use it directly as the thumbnail.
-        FillPixelBufferFromImage(primary_image, primary_w, primary_h, out_buffer);
+        FillPixelBufferFromImage(primary_image, out_buffer);
         return HeifError::Ok;
     }
     else {
@@ -119,7 +119,7 @@ HeifError HeifReader::ExtractThumbnail(const std::string& input_filename, PixelB
         std::shared_ptr<heif_image> scaled_image_guard(scaled_image, heif_image_release);
 
         // Fill the output buffer using the scaled image data.
-        FillPixelBufferFromImage(scaled_image, thumb_w, thumb_h, out_buffer);
+        FillPixelBufferFromImage(scaled_image, out_buffer);
         return HeifError::Ok;
     }
 }
@@ -138,23 +138,7 @@ HeifError HeifReader::ExtractPrimaryImage(const std::string& input_filename, Pix
         return HeifError::FileReadError;
     }
 
-    // Sequence tracks are already parsed by the read above; this only checks whether that list is empty.
-    out_is_animated = heif_context_has_sequence(context.get());
-
-    // 2. Get the primary image handle.
-    heif_image_handle* primary_image_handle = nullptr;
-    err = heif_context_get_primary_image_handle(context.get(), &primary_image_handle);
-    if (err.code) {
-        return HeifError::NoPrimaryImage;
-    }
-
-    // 3. Set the primary image dimensions. For the primary image, these are the same as its own dimensions.
-    out_buffer.primaryImageWidth = heif_image_handle_get_width(primary_image_handle);
-    out_buffer.primaryImageHeight = heif_image_handle_get_height(primary_image_handle);
-
-    // 4. Delegate the decoding and buffer allocation to the shared helper function.
-    //    The helper will take ownership of the primary_image_handle.
-    return ExtractImageToBuffer(primary_image_handle, out_buffer);
+    return ExtractPrimaryImageFromContext(context.get(), out_buffer, out_is_animated);
 }
 
 /**
@@ -170,22 +154,43 @@ HeifError HeifReader::ExtractPrimaryImageFromMemory(const uint8_t* data, size_t 
         return HeifError::FileReadError;
     }
 
-    // 2. Quickly check for sequence tracks (Animation check).
-    out_is_animated = heif_context_has_sequence(context.get()) || heif_context_number_of_sequence_tracks(context.get()) > 0;
+    return ExtractPrimaryImageFromContext(context.get(), out_buffer, out_is_animated);
+}
 
-    // 3. Get the primary image handle.
+HeifError HeifReader::ExtractPrimaryImageFromContext(heif_context* context, PixelBuffer& out_buffer, bool& out_is_animated) {
+    out_is_animated = heif_context_has_sequence(context);
+
     heif_image_handle* primary_image_handle = nullptr;
-    err = heif_context_get_primary_image_handle(context.get(), &primary_image_handle);
+    heif_error err = heif_context_get_primary_image_handle(context, &primary_image_handle);
     if (err.code) {
-        return HeifError::NoPrimaryImage;
+        return out_is_animated ? ExtractFirstFrame(context, out_buffer) : HeifError::NoPrimaryImage;
     }
 
     out_buffer.primaryImageWidth = heif_image_handle_get_width(primary_image_handle);
     out_buffer.primaryImageHeight = heif_image_handle_get_height(primary_image_handle);
 
-    // 4. Delegate the decoding and buffer allocation to the shared helper function.
-    // The ExtractImageToBuffer function takes ownership of primary_image_handle and will release it via its own std::shared_ptr.
+    // Takes ownership of primary_image_handle.
     return ExtractImageToBuffer(primary_image_handle, out_buffer);
+}
+
+HeifError HeifReader::ExtractFirstFrame(const heif_context* context, PixelBuffer& out_buffer) {
+    std::shared_ptr<heif_track> track(heif_context_get_track(context, 0), heif_track_release); // 0: the first visual track
+    if (!track) {
+        return HeifError::NoPrimaryImage;
+    }
+
+    heif_image* image = nullptr;
+    heif_error err = heif_track_decode_next_image(track.get(), &image, heif_colorspace_RGB, heif_chroma_interleaved_RGBA, nullptr);
+    if (err.code || !image) {
+        return HeifError::ImageDecodeError;
+    }
+    std::shared_ptr<heif_image> image_guard(image, heif_image_release);
+
+    FillPixelBufferFromImage(image, out_buffer);
+    out_buffer.primaryImageWidth = out_buffer.width;
+    out_buffer.primaryImageHeight = out_buffer.height;
+    out_buffer.straightAlpha = heif_track_has_alpha_channel(track.get()) != 0;
+    return HeifError::Ok;
 }
 
 /**
@@ -206,14 +211,10 @@ HeifError HeifReader::ExtractImageToBuffer(heif_image_handle* image_handle, Pixe
     // Manage the decoded image's lifetime.
     std::shared_ptr<heif_image> image_guard(image, heif_image_release);
 
-    // Get dimensions and delegate to the new buffer-filling helper.
-    const int width = heif_image_handle_get_width(image_handle);
-    const int height = heif_image_handle_get_height(image_handle);
-
     // The colour profile (#86) rides in the pixels' allocation, so FreePixelBuffer frees it too.
     size_t icc_size = heif_image_handle_get_raw_color_profile_size(image_handle);
     if (icc_size > (4u << 20)) icc_size = 0; // larger is malformed; the managed side caps it the same way
-    FillPixelBufferFromImage(image, width, height, out_buffer, icc_size);
+    FillPixelBufferFromImage(image, out_buffer, icc_size);
     out_buffer.straightAlpha = HasStraightAlpha(image_handle);
     if (out_buffer.data && icc_size > 0 &&
         heif_image_handle_get_raw_color_profile(image_handle, out_buffer.data + out_buffer.dataSize).code == heif_error_Ok)
@@ -234,9 +235,10 @@ HeifError HeifReader::ExtractImageToBuffer(heif_image_handle* image_handle, Pixe
  * This function contains the common logic for allocating the buffer and
  * using PixelBufferEncoder to fill it with pixel data.
  */
-void HeifReader::FillPixelBufferFromImage(const heif_image* image, int width, int height, PixelBuffer& out_buffer,
-    size_t extra_bytes) {
-    // Set the dimensions for the output buffer.
+void HeifReader::FillPixelBufferFromImage(const heif_image* image, PixelBuffer& out_buffer, size_t extra_bytes) {
+    // The decoded size: the size the file declares needn't match it.
+    const int width = heif_image_get_width(image, heif_channel_interleaved);
+    const int height = heif_image_get_height(image, heif_channel_interleaved);
     out_buffer.width = width;
     out_buffer.height = height;
 

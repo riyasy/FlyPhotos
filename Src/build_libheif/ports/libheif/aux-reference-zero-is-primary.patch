@@ -1,0 +1,17 @@
+diff --git a/libheif/context.cc b/libheif/context.cc
+--- a/libheif/context.cc
++++ b/libheif/context.cc
+@@ -924,6 +924,13 @@ Error HeifContext::interpret_heif_file_images()
+ 
+           std::vector<heif_item_id> refs = ref.to_item_ID;
+ 
++          // FlyPhotos: GPAC 0.8 writes 0, which is no valid item ID, where it means the primary image.
++          for (heif_item_id& id : refs) {
++            if (id == 0 && !m_heif_file->has_item_with_id(0)) {
++              id = m_primary_image->get_id();
++            }
++          }
++
+           // alpha channel
+ 
+           if (auxC_property->get_aux_type() == "urn:mpeg:avc:2015:auxid:1" ||   // HEIF (avc)

@@ -367,6 +367,66 @@ public sealed class HeifDecoderTests
         Assert.AreEqual(IntPtr.Zero, NativeAvifBridge.OpenAvifAnimation(IntPtr.Zero, 0));
     }
 
+    // ---- Files that bend the rules: a fixture with one box altered -----------------------------------------
+
+    /// <summary>The fixture's bytes, with <paramref name="patch"/> written <paramref name="offset"/> bytes after the
+    /// first <paramref name="boxType"/> name.</summary>
+    private static byte[] Altered(string file, string boxType, int offset, params byte[] patch)
+    {
+        byte[] bytes = File.ReadAllBytes(Fixture(file));
+        int at = bytes.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(boxType));
+        Assert.IsTrue(at > 0, boxType);
+        patch.CopyTo(bytes, at + offset);
+        return bytes;
+    }
+
+    /// <summary>GPAC 0.8 writes alpha images that point at item 0 instead of the primary image.</summary>
+    [TestMethod]
+    public void Alpha_that_points_at_item_zero_belongs_to_the_primary_image()
+    {
+        const string file = "colors-animated-12bpc-keyframes-0-2-3.avif";
+        byte[] altered = Altered(file, "auxl", 8, 0, 0); // auxl: type, from (2), count (2), to (2)
+
+        using var expected = NativeHeifWrapper.DecodePrimaryImage(Fixture(file));
+        using var img = NativeHeifWrapper.DecodePrimaryImageFromMemory(altered, out bool animated);
+        Assert.IsNotNull(img);
+        Assert.IsTrue(animated);
+        Assert.IsTrue(img.StraightAlpha);
+        CollectionAssert.AreEqual(expected.Pixels.ToArray(), img.Pixels.ToArray());
+
+        using var anim = new Animation(altered);
+        Assert.IsTrue(NativeAvifBridge.AvifHasAlpha(anim.Handle));
+        Assert.IsTrue(anim.Next().durationMs > 0);
+    }
+
+    /// <summary>A pure image sequence (common for .heics) has no still image: its first frame stands in.</summary>
+    [TestMethod]
+    public void Sequence_without_a_primary_image_gives_its_first_frame()
+    {
+        byte[] altered = Altered("animated_rgb_once.avif", "meta", 0, "free"u8.ToArray());
+
+        using var fromMemory = NativeHeifWrapper.DecodePrimaryImageFromMemory(altered, out bool animated);
+        using var fromFile = NativeHeifWrapper.DecodePrimaryImage(Save(altered, "no_primary.avif"), out bool fileAnimated);
+        Assert.IsTrue(animated && fileAnimated);
+        foreach (var img in new[] { fromMemory, fromFile })
+        {
+            Assert.AreEqual((32, 32), (img.Width, img.Height));
+            Assert.AreEqual((32, 32), (img.PrimaryImageWidth, img.PrimaryImageHeight));
+            AssertPixel(img.Pixels, 32, 16, 16, Red);
+        }
+    }
+
+    /// <summary>Trusting the declared size would read past the decoded pixels.</summary>
+    [TestMethod]
+    public void Thumbnail_smaller_than_its_declared_size_keeps_its_real_size()
+    {
+        byte[] altered = Altered("with_thumbnail.heic", "clap", 4, 0, 0, 4, 0); // clap: type, width numerator (4)
+        using var img = NativeHeifWrapper.DecodeThumbnail(Save(altered, "thumbnail_size.heic"), embeddedOnly: true);
+        Assert.AreEqual((64, 32), (img.Width, img.Height));
+        Assert.AreEqual(64 * 32 * 4, img.Pixels.Length);
+        AssertPixel(img.Pixels, 64, 32, 16, Blue);
+    }
+
     // ---- Bad input returns an error, never crashes the process --------------------------------------------
 
     [TestMethod]

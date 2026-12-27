@@ -55,11 +55,17 @@ public:
     HeifError ExtractPrimaryImageFromMemory(const uint8_t* data, size_t size, PixelBuffer& out_buffer, bool& out_is_animated);
 
 private:
+    ///@brief The shared rest of ExtractPrimaryImage and ExtractPrimaryImageFromMemory, once the file is read.
+    HeifError ExtractPrimaryImageFromContext(heif_context* context, PixelBuffer& out_buffer, bool& out_is_animated);
+
+    ///@brief Decodes the first frame of a sequence that has no primary image.
+    HeifError ExtractFirstFrame(const heif_context* context, PixelBuffer& out_buffer);
+
     ///@brief Internal helper to decode any image handle into a packed RGBA buffer.
     HeifError ExtractImageToBuffer(heif_image_handle* image_handle, PixelBuffer& out_buffer);
 
-    ///@brief Fills a PixelBuffer from a decoded heif_image.
-    void FillPixelBufferFromImage(const heif_image* image, int width, int height, PixelBuffer& out_buffer, size_t extra_bytes = 0);
+    ///@brief Fills a PixelBuffer from a decoded heif_image, at that image's own size.
+    void FillPixelBufferFromImage(const heif_image* image, PixelBuffer& out_buffer, size_t extra_bytes = 0);
 };
 
 #endif // HEIF_READER_H
