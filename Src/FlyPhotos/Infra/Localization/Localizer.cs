@@ -50,9 +50,10 @@ internal class Localizer
 
         var parts = language.Split('-');
         bool Has(string part) => parts.Contains(part, StringComparer.OrdinalIgnoreCase);
-        // Traditional Chinese: by script, or by region when Windows gives no script (zh-HK).
-        if (parts[0] == "zh" && !Has("Hans") && (Has("Hant") || Has("HK") || Has("MO"))) return "zh-TW";
         // The whole language code is compared, so "fil" doesn't match "fi".
-        return Constants.SupportedLanguages.FirstOrDefault(l => l.Split('-')[0] == parts[0]);
+        bool IsLanguage(string code) => parts[0].Equals(code, StringComparison.OrdinalIgnoreCase);
+        // Traditional Chinese: by script, or by region when Windows gives no script (zh-HK).
+        if (IsLanguage("zh") && !Has("Hans") && (Has("Hant") || Has("TW") || Has("HK") || Has("MO"))) return "zh-TW";
+        return Constants.SupportedLanguages.FirstOrDefault(l => IsLanguage(l.Split('-')[0]));
     }
 }

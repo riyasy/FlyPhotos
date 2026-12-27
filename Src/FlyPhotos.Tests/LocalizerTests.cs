@@ -18,7 +18,12 @@ public sealed class LocalizerTests
     [DataRow("zh-Hans-CN", "zh-CN")]
     [DataRow("zh-Hans-HK", "zh-CN")]
     [DataRow("de-AT", "de-DE")]
+    [DataRow("zh-TW-u-ca-roc", "zh-TW")]
+    [DataRow("zh-Hans-TW", "zh-CN")]
+    [DataRow("ZH-hant", "zh-TW")]
+    [DataRow("PT-ao", "pt-PT")]
     [DataRow("fil-PH", null)] // not Finnish
+    [DataRow("FIL-PH", null)]
     public void The_first_launch_language_is_the_closest_supported_one(string windows, string? expected) =>
         Assert.AreEqual(expected, Localizer.Match(windows));
 }
