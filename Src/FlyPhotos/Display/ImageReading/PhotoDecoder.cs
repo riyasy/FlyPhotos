@@ -1,13 +1,12 @@
 #nullable enable
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Services;
 using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Effects;
-using Microsoft.UI;
-using Windows.Foundation;
+using NLog;
 
 namespace FlyPhotos.Display.ImageReading;
 
@@ -69,6 +68,8 @@ internal interface IPhotoDecoder
 /// </summary>
 internal sealed class PhotoDecoder : IPhotoDecoder
 {
+    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+
     // The main canvas's Win2D device: every bitmap is created on it, so the canvas can draw it directly.
     private readonly ICanvasResourceCreatorWithDpi _device;
 
@@ -76,7 +77,7 @@ internal sealed class PhotoDecoder : IPhotoDecoder
     public PhotoDecoder(ICanvasResourceCreatorWithDpi device)
     {
         _device = device;
-        ImagePipeline.Initialize(device); // the indicators are made lazily, once the device is up
+        Indicators.Initialize(device);
     }
 
     // Touching the instance opens the SQLite database.
@@ -85,7 +86,13 @@ internal sealed class PhotoDecoder : IPhotoDecoder
     // The special first-photo path may bring the HQ straight away (a small file is decoded in full at once).
     public async Task<bool> LoadFirstPreview(Photo photo)
     {
-        var outcome = await Task.Run(() => ImagePipeline.LoadFirstPhotoAsync(_device, photo.FilePath));
+        var loaded = await Task.Run<FirstLoadOutcome?>(async () =>
+            File.Exists(photo.FilePath) ? await ImagePipeline.LoadFirstPhotoAsync(_device, photo.FilePath) : null);
+        if (loaded is not { } outcome)
+        {
+            photo.Slots.TryAttachHq(Indicators.HqFileNotFound());
+            return false;
+        }
         if (outcome.IsOversized) photo.Slots.KnownOversized = true;
         switch (outcome.Kind)
         {
@@ -95,10 +102,10 @@ internal sealed class PhotoDecoder : IPhotoDecoder
             case FirstLoadKind.DeferToTiledHq:
                 return true;
             case FirstLoadKind.HqLoaded:
-            case FirstLoadKind.Failed:
                 photo.Slots.TryAttachHq((HqDisplayItem)outcome.Item!);
                 return false;
             default:
+                photo.Slots.TryAttachHq(HqFailed());
                 return false;
         }
     }
@@ -106,17 +113,19 @@ internal sealed class PhotoDecoder : IPhotoDecoder
     // Thread pool. Goes straight to the tiled reader when the photo is already known to be too large for the GPU.
     public Task<HqDisplayItem?> LoadHq(Photo photo, bool allowLarge, CancellationToken ct) => Task.Run(async () =>
     {
+        if (!File.Exists(photo.FilePath)) return Indicators.HqFileNotFound();
         var slots = photo.Slots;
         var outcome = await ImagePipeline.LoadHqAsync(_device, photo.FilePath,
             slots.IsKnownOversized(_device.Device.MaximumBitmapSizeInPixels), allowLarge, ct);
         if (outcome.IsOversized) slots.KnownOversized = true; // a deferred neighbour skips the doomed normal decode next time
-        if (outcome.Item is TiledHqDisplayItem tiled) await HealCachedPreviewSize(photo, tiled);
-        return outcome.Item;
+        return outcome.Kind == HqOutcomeKind.Failed ? HqFailed() : outcome.Item;
     });
 
     public Task<PreviewOutcome> LoadPreview(Photo photo, PreviewCost maxCost, PreviewHint hint = default,
         CancellationToken ct = default) =>
-        Task.Run(() => ImagePipeline.LoadPreviewAsync(_device, photo.FilePath, maxCost, hint, ct));
+        Task.Run(() => File.Exists(photo.FilePath)
+            ? ImagePipeline.LoadPreviewAsync(_device, photo.FilePath, maxCost, hint, ct)
+            : Task.FromResult(PreviewOutcome.Loaded(Indicators.PreviewFileNotFound())));
 
     public bool IsOversized(ImageSize size) => size.IsOversized(_device.Device.MaximumBitmapSizeInPixels);
 
@@ -138,34 +147,14 @@ internal sealed class PhotoDecoder : IPhotoDecoder
                 if (hq.Rotation is 90 or 270) (fullW, fullH) = (fullH, fullW);
             }
 
-            var (w, h) = WicFrame.Fit(src.SizeInPixels.Width, src.SizeInPixels.Height, WicFrame.PreviewMaxSize);
-            // Own an independent GPU bitmap so evicting TiledHqDisplayItem (and its Overview) never frees the preview.
-            var target = new CanvasRenderTarget(_device.Device, w, h, 96);
-            try
-            {
-                using var clamped = new BorderEffect
-                {
-                    Source = src,
-                    ExtendX = CanvasEdgeBehavior.Clamp,
-                    ExtendY = CanvasEdgeBehavior.Clamp
-                };
-                // Clear before source-over draw (Direct2D render targets aren't guaranteed zeroed), and avoid
-                // HighQualityCubic's intermediate surfaces when downscaling a huge static HQ to 800 px.
-                var interpolation = (long)src.SizeInPixels.Width * src.SizeInPixels.Height > 4096L * 4096L
-                    ? CanvasImageInterpolation.MultiSampleLinear
-                    : CanvasImageInterpolation.HighQualityCubic;
-                using (var ds = target.CreateDrawingSession())
-                {
-                    ds.Clear(Colors.Transparent);
-                    ds.DrawImage(clamped, new Rect(0, 0, w, h), src.Bounds, 1, interpolation);
-                }
-                return new PreviewDisplayItem(target, Origin.Disk, new ImageMetadata(fullW, fullH), hq.Rotation);
-            }
-            catch
-            {
-                target.Dispose();
-                return null;
-            }
+            // Its own GPU bitmap, so evicting the HQ (and a tiled one's overview) never frees the preview.
+            var preview = BitmapShrinker.Shrink(_device.Device, src, WicFrame.PreviewMaxSize);
+            return new PreviewDisplayItem(preview, Origin.Disk, new ImageMetadata(fullW, fullH), hq.Rotation);
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn(ex, "No preview could be made from the full image");
+            return null;
         }
         finally
         {
@@ -176,24 +165,9 @@ internal sealed class PhotoDecoder : IPhotoDecoder
     public Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, int width, int height) =>
         Task.Run(() => PutInDiskCache(path, preview, width, height));
 
-    // The shared indicator items, made once by ImagePipeline.
-    public DisplayItem LoadingIndicator => ImagePipeline.GetLoadingIndicator();
-    public HqDisplayItem HqFailed() => ImagePipeline.GetHqFailedIndicator();
-    public PreviewDisplayItem PreviewFailed() => ImagePipeline.GetPreviewFailedIndicator();
-
-    /// <summary>
-    /// Older builds cached a failed large image's preview with the error icon's size as the photo's size,
-    /// which fools size-based routing and the initial fit. Rewrite that entry with the real size.
-    /// </summary>
-    // One-off migration for disk-cache entries written before large-image support; delete once
-    // those builds are a few releases old (a stale entry otherwise only costs a wrong first fit).
-    private static async Task HealCachedPreviewSize(Photo photo, TiledHqDisplayItem tiled)
-    {
-        if (photo.Slots.Preview is not { Origin: Origin.DiskCache, Bitmap: not null } p) return;
-        int w = tiled.Pyramid.FullWidth, h = tiled.Pyramid.FullHeight;
-        if (p.Metadata is { } m && (int)Math.Round(m.FullWidth) == w && (int)Math.Round(m.FullHeight) == h) return;
-        await PutInDiskCache(photo.FilePath, p, w, h);
-    }
+    public DisplayItem LoadingIndicator => Indicators.Loading;
+    public HqDisplayItem HqFailed() => Indicators.HqFailed();
+    public PreviewDisplayItem PreviewFailed() => Indicators.PreviewFailed();
 
     // Thread pool. Encodes and stores the preview under its own lease: the prefetch cache may unload the preview while
     // the write runs, and the lease keeps the bitmap alive until the write is done.

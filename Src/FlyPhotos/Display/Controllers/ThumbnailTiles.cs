@@ -210,8 +210,8 @@ internal sealed class ThumbnailTiles : IDisposable
             Invalidate();
         }
 
-        DrawSharedSurface(_placeholder!, device, ImagePipeline.GetLoadingIndicator().Bitmap, pixels);
-        DrawSharedSurface(_deferred!, device, ImagePipeline.GetDeferredPreviewIndicator().Bitmap, pixels);
+        DrawSharedSurface(_placeholder!, device, Indicators.Loading.Bitmap, pixels);
+        DrawSharedSurface(_deferred!, device, Indicators.DeferredPreview.Bitmap, pixels);
     }
 
     private void DrawSharedSurface(CompositionDrawingSurface surface, CanvasDevice device, CanvasBitmap? bitmap, int pixels)

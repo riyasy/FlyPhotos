@@ -192,7 +192,6 @@ public sealed class HeifDecoderTests
     {
         AppConfig.Settings = new AppSettings();
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
-        ImagePipeline.Initialize(ctrl);
 
         var steps = new List<string>();
         using var image = new ImageFile(Fixture(file));

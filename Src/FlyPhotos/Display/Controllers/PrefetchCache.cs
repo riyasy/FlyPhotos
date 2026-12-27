@@ -541,6 +541,8 @@ internal sealed class PrefetchCache : IDisposable
                     // If HQ landed concurrently after RunJob checked Slots.Hq, leave unparked once so PreviewLight backfills.
                     if (!job.TriedHqBackfill && job.Photo.Slots.Hq is { } landedHq && !landedHq.IsErrorOrUndefined())
                         break;
+                    // The HQ landed first, gave the preview and may be gone again: nothing to wait for.
+                    if (!job.Photo.Slots.IsErrorScreen(DisplayLevel.Preview)) break;
                     _previewDeferred.Add(key);
                     job.Photo.Slots.PreviewDeferred = true;
                     Loaded?.Invoke(key);

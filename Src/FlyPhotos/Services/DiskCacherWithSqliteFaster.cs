@@ -1,16 +1,13 @@
 #nullable enable
 using Microsoft.Data.Sqlite;
 using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Infra.Interop;
-using Microsoft.UI;
 using System;
 using System.Buffers;
 using NLog;
 using System.IO;
-using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -610,35 +607,7 @@ public sealed partial class DiskCacherWithSqlite : IDisposable
                 return output;
             }
 
-            bool quarterTurn = rotation is 90 or 270;
-            var (width, height) = WicFrame.Fit(quarterTurn ? px.Height : px.Width,
-                quarterTurn ? px.Width : px.Height, (uint)maxSize);
-
-            // The bitmap draws at its size in DIPs; the 96-dpi target's DIPs are pixels.
-            float w = (float)bitmap.Size.Width, h = (float)bitmap.Size.Height;
-            var rotate = rotation switch
-            {
-                90 => Matrix3x2.CreateRotation(MathF.PI / 2) * Matrix3x2.CreateTranslation(h, 0),
-                180 => Matrix3x2.CreateRotation(MathF.PI) * Matrix3x2.CreateTranslation(w, h),
-                270 => Matrix3x2.CreateRotation(3 * MathF.PI / 2) * Matrix3x2.CreateTranslation(0, w),
-                _ => Matrix3x2.Identity
-            };
-
-            using var target = new CanvasRenderTarget(bitmap.Device, width, height, 96);
-            // Clamped edges: otherwise the filter samples transparency outside the bitmap and the outermost
-            // rows and columns come out darker (black, once JPEG drops the alpha).
-            using var source = new BorderEffect
-            {
-                Source = bitmap, ExtendX = CanvasEdgeBehavior.Clamp, ExtendY = CanvasEdgeBehavior.Clamp
-            };
-            using (var ds = target.CreateDrawingSession())
-            {
-                ds.Clear(Colors.Transparent);
-                // Each axis scaled to fill the target exactly: Fit rounds the short side, so one shared factor
-                // can leave the last row or column only partly covered.
-                ds.Transform = rotate * Matrix3x2.CreateScale(width / (quarterTurn ? h : w), height / (quarterTurn ? w : h));
-                ds.DrawImage(source, 0, 0, bitmap.Bounds, 1, CanvasImageInterpolation.HighQualityCubic);
-            }
+            using var target = BitmapShrinker.Shrink(bitmap.Device, bitmap, (uint)maxSize, rotation);
             await target.SaveAsync(output.AsRandomAccessStream(), CanvasBitmapFileFormat.Jpeg, 0.85f);
             return output;
         }

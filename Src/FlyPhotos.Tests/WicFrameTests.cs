@@ -299,7 +299,6 @@ public sealed class WicFrameTests
             FlyPhotos.Infra.Configuration.AppConfig.Settings = new FlyPhotos.Infra.Configuration.AppSettings();
             using var gpu = new Microsoft.Graphics.Canvas.CanvasDevice();
             using var target = new Microsoft.Graphics.Canvas.CanvasRenderTarget(gpu, 1, 1, 96);
-            ImagePipeline.Initialize(target);
 
             var outcome = await ImagePipeline.LoadHqAsync(target, path);
             try

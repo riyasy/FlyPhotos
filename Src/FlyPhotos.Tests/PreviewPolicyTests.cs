@@ -298,7 +298,6 @@ public sealed class PreviewPolicyTests
     {
         AppConfig.Settings = new AppSettings();
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
-        ImagePipeline.Initialize(ctrl);
         var path = Path.Combine(AppContext.BaseDirectory, "TestData", "Color", "p3-v4.jxl");
 
         using var cts = new CancellationTokenSource();
@@ -314,7 +313,6 @@ public sealed class PreviewPolicyTests
     {
         AppConfig.Settings = new AppSettings { OpenExitZoom = false };
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
-        ImagePipeline.Initialize(ctrl);
         var src = Path.Combine(AppContext.BaseDirectory, "TestData", "Heif", "with_thumbnail.heic");
         var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "FlyFirstMisnamed_" + Guid.NewGuid().ToString("N"))).FullName;
         try
@@ -346,7 +344,6 @@ public sealed class PreviewPolicyTests
         int max = gpu.MaximumBitmapSizeInPixels;
         if (max > 65536) Assert.Inconclusive($"Device limit {max} px too large to test cheaply");
         using var ctrl = new CanvasRenderTarget(gpu, 1, 1, 96);
-        ImagePipeline.Initialize(ctrl);
         var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "FlyNoMagickOversized_" + Guid.NewGuid().ToString("N"))).FullName;
         try
         {
@@ -387,7 +384,6 @@ public sealed class PreviewPolicyTests
         int max = gpu.MaximumBitmapSizeInPixels;
         if (max > 65536) Assert.Inconclusive($"Device limit {max} px too large to test cheaply");
         using var ctrl = new CanvasRenderTarget(gpu, 1, 1, 96);
-        ImagePipeline.Initialize(ctrl);
         var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "FlyWideAvif_" + Guid.NewGuid().ToString("N"))).FullName;
         try
         {
@@ -460,7 +456,6 @@ public sealed class PreviewPolicyTests
     public async Task Magick_preview_is_heavy_shrunk_and_transparent(string extension)
     {
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
-        ImagePipeline.Initialize(ctrl);
         var path = Path.Combine(Path.GetTempPath(), "FlyMagickPreview_" + Guid.NewGuid().ToString("N") + extension);
         try
         {
@@ -504,7 +499,6 @@ public sealed class PreviewPolicyTests
         int max = gpu.MaximumBitmapSizeInPixels;
         if (max > 65536) Assert.Inconclusive($"Device limit {max} px too large to test cheaply");
         using var ctrl = new CanvasRenderTarget(gpu, 1, 1, 96);
-        ImagePipeline.Initialize(ctrl);
         var path = Path.Combine(Path.GetTempPath(), "FlyJpegAsPsd_" + Guid.NewGuid().ToString("N") + ".psd");
         try
         {
@@ -552,7 +546,6 @@ public sealed class PreviewPolicyTests
     {
         AppConfig.Settings = new AppSettings();
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
-        ImagePipeline.Initialize(ctrl);
         var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "FlySameChain_" + Guid.NewGuid().ToString("N"))).FullName;
         try
         {
@@ -639,7 +632,6 @@ public sealed class PreviewPolicyTests
     {
         AppConfig.Settings = new AppSettings();
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
-        ImagePipeline.Initialize(ctrl);
         var gifSrc = Path.Combine(AppContext.BaseDirectory, "TestData", "Color", "p3-v4-anim.gif");
         var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "FlyAnimJpg_" + Guid.NewGuid().ToString("N"))).FullName;
         try
@@ -684,7 +676,6 @@ public sealed class PreviewPolicyTests
     {
         AppConfig.Settings = new AppSettings();
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
-        ImagePipeline.Initialize(ctrl);
 
         var heic = Path.Combine(AppContext.BaseDirectory, "TestData", "Heif", "with_thumbnail.heic");
         var jxl = Path.Combine(AppContext.BaseDirectory, "TestData", "Color", "p3-v4.jxl");
@@ -713,7 +704,6 @@ public sealed class PreviewPolicyTests
     {
         AppConfig.Settings = new AppSettings();
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
-        ImagePipeline.Initialize(ctrl);
 
         var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "FlyRawMisnamed_" + Guid.NewGuid().ToString("N"))).FullName;
         try
@@ -767,7 +757,6 @@ public sealed class PreviewPolicyTests
         AppConfig.Settings = new AppSettings { OpenExitZoom = false };
         using var gpu = new CanvasDevice(forceSoftwareRenderer: false);
         using var ctrl = new CanvasRenderTarget(gpu, 1, 1, 96);
-        ImagePipeline.Initialize(ctrl);
         uint over = (uint)gpu.MaximumBitmapSizeInPixels + 1;
 
         var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "FlyOversizedDng_" + Guid.NewGuid().ToString("N"))).FullName;

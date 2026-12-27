@@ -56,7 +56,6 @@ public sealed class WebpFallbackTests
         File.Copy(Path.Combine(Dir, "p3-v4-anim.gif"), misnamed, overwrite: true);
 
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
-        ImagePipeline.Initialize(ctrl);
         using var file = new ImageFile(misnamed);
         var steps = new List<string>();
         var (outcome, _) = await ImagePipeline.DecodeHqWithTraceAsync(ctrl, file, onAttempt: steps.Add);

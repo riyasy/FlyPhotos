@@ -670,6 +670,30 @@ public sealed class PrefetchCacheTests
     }
 
     [TestMethod]
+    public void A_late_deferred_preview_does_not_block_the_one_the_hq_already_gave()
+    {
+        using var rig = new Rig(photos: 21, previewHalf: 2, hqHalf: 1, limits: new JobLimits(20, 4, 8, 4));
+        rig.Decoder.DeferredSize = new ImageSize(45_000, 30_000);
+        rig.Start(5);
+        var late = rig.Only(DecodeKind.PreviewLight, 5);
+
+        rig.Only(DecodeKind.Hq, 5).Complete(Reply.Tiled);
+        rig.Settle();
+        Assert.IsNotNull(rig.At(5).Slots.Preview, "the HQ gave the preview");
+
+        rig.Move(6);
+        Assert.IsNull(rig.At(5).Slots.Hq, "tiled HQ evicted when leaving centre");
+        late.Complete(Reply.Deferred);
+        rig.Settle();
+        Assert.IsFalse(rig.At(5).Slots.PreviewDeferred);
+
+        rig.Move(15);
+        Assert.IsNull(rig.At(5).Slots.Preview, "out of the window");
+        rig.Move(7);
+        Assert.AreEqual(1, rig.Pending(DecodeKind.PreviewLight, 5).Count, "its preview loads again");
+    }
+
+    [TestMethod]
     public void Uncompleted_needs_heavy_entries_are_pruned_when_scrolling_away()
     {
         using var rig = new Rig(photos: 40, previewHalf: 2, hqHalf: 1, limits: new JobLimits(5, 1, 1, 1));

@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,122 +12,19 @@ using NLog;
 
 namespace FlyPhotos.Display.ImageReading;
 
-/// <summary>Outcome kind of an HQ image load.</summary>
-internal enum HqOutcomeKind
-{
-    /// <summary>The image is ready (or the "file not found" screen is).</summary>
-    Loaded,
-    /// <summary>The image needs tiles, which the caller did not allow.</summary>
-    DeferredOversized,
-    /// <summary>The caller cancelled the load.</summary>
-    Cancelled,
-    /// <summary>No decoder could load it; the item is the error screen.</summary>
-    Failed
-}
-
-/// <summary>Result of loading an HQ image (standard or tiled).</summary>
-/// <param name="Kind">How the load ended.</param>
-/// <param name="Item">The image or the error screen; null when deferred or cancelled.</param>
-/// <param name="IsOversized">The image is over the GPU's maximum bitmap size.</param>
-internal readonly record struct HqOutcome(
-    HqOutcomeKind Kind,
-    HqDisplayItem? Item = null,
-    bool IsOversized = false)
-{
-    /// <summary>The image is ready.</summary>
-    public static HqOutcome Loaded(HqDisplayItem item, bool isOversized) => new(HqOutcomeKind.Loaded, item, isOversized);
-    /// <summary>The image needs tiles, and none were decoded.</summary>
-    public static HqOutcome DeferredOversized() => new(HqOutcomeKind.DeferredOversized, IsOversized: true);
-    /// <summary>The caller cancelled the load.</summary>
-    public static HqOutcome Cancelled(bool isOversized) => new(HqOutcomeKind.Cancelled, IsOversized: isOversized);
-    /// <summary>Nothing could load it; carries the error screen.</summary>
-    public static HqOutcome Failed(HqDisplayItem errorItem, bool isOversized) => new(HqOutcomeKind.Failed, errorItem, isOversized);
-}
-
-/// <summary>Outcome kind of loading the first photo at launch.</summary>
-internal enum FirstLoadKind
-{
-    /// <summary>A preview is ready; the full image is still to load.</summary>
-    PreviewLoaded,
-    /// <summary>The full image is ready (or the "file not found" screen is).</summary>
-    HqLoaded,
-    /// <summary>Oversized and without a quick preview: nothing to show until the tiles are loaded.</summary>
-    DeferToTiledHq,
-    /// <summary>No decoder could load it; the item is the error screen.</summary>
-    Failed
-}
-
-/// <summary>Result of loading the first photo: a preview, an immediate HQ, a deferral to tiled HQ, or an error screen.</summary>
-/// <param name="Kind">How the load ended.</param>
-/// <param name="Item">The preview, the full image or the error screen; null when deferred.</param>
-/// <param name="IsOversized">The image is over the GPU's maximum bitmap size.</param>
-internal readonly record struct FirstLoadOutcome(
-    FirstLoadKind Kind,
-    DisplayItem? Item = null,
-    bool IsOversized = false)
-{
-    /// <summary>A preview is ready; the full image is still to load.</summary>
-    public static FirstLoadOutcome PreviewLoaded(PreviewDisplayItem item, bool isOversized = false) =>
-        new(FirstLoadKind.PreviewLoaded, item, isOversized);
-    /// <summary>The full image is ready.</summary>
-    public static FirstLoadOutcome HqLoaded(HqDisplayItem item) => new(FirstLoadKind.HqLoaded, item);
-    /// <summary>Nothing to show until the tiles are loaded.</summary>
-    public static FirstLoadOutcome DeferToTiledHq() => new(FirstLoadKind.DeferToTiledHq, IsOversized: true);
-    /// <summary>Nothing could load it; carries the error screen.</summary>
-    public static FirstLoadOutcome Failed(HqDisplayItem errorItem) => new(FirstLoadKind.Failed, errorItem);
-}
-
 /// <summary>
 /// Orchestrates image decoding through three linear workflows (<see cref="LoadFirstPhotoAsync"/>,
 /// <see cref="LoadPreviewAsync"/>, <see cref="LoadHqAsync"/>) over <see cref="FormatRegistry"/>:
 /// the plan says which decoders to try, <see cref="DecodeAttempt"/> runs them and keeps what is learned on the way.
 /// <para>
-/// Stateless apart from the shared indicator items, so loads run concurrently on any number of thread-pool threads.
-/// Every item returned carries its creator's lease except the shared indicator/error items, which are never freed.
+/// Stateless, so loads run concurrently on any number of thread-pool threads. Every item returned carries its
+/// creator's lease. A failure is only reported: <see cref="PhotoDecoder"/> picks the picture to show for it.
 /// </para>
 /// </summary>
 internal static class ImagePipeline
 {
     /// <summary>Logs decode traces at debug level.</summary>
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
-
-    /// <summary>Provides pre-rendered indicator bitmaps (loading, error, file-not-found) used as fallback display items.</summary>
-    private static IndicatorFactory _indicators = null!;
-
-    /// <summary>Backs <see cref="GetLoadingIndicator"/>: made on first use, reset by <see cref="Initialize"/>, never freed.</summary>
-    private static DisplayItem? _loadingIndicator;
-
-    /// <summary>Backs <see cref="GetDeferredPreviewIndicator"/>, with the same lifetime.</summary>
-    private static DisplayItem? _deferredPreviewIndicator;
-
-    /// <summary>
-    /// Initializes shared resources that depend on the Win2D canvas, specifically the <see cref="IndicatorFactory"/>.
-    /// Must be called once before any other image loading methods.
-    /// </summary>
-    public static void Initialize(ICanvasResourceCreatorWithDpi d2dCanvas)
-    {
-        _indicators = new IndicatorFactory(d2dCanvas);
-        _loadingIndicator = null;
-        _deferredPreviewIndicator = null;
-    }
-
-    /// <summary>
-    /// The placeholder shown while nothing of a photo is loaded yet: one shared item (never freed, needs no lease),
-    /// so it can be told apart by reference.
-    /// </summary>
-    public static DisplayItem GetLoadingIndicator() =>
-        _loadingIndicator ??= new PreviewDisplayItem(_indicators.Loading, Origin.ErrorScreen);
-
-    /// <summary>The calm icon tile shown in the thumbnail strip when a super-large image's preview is deferred to HQ.</summary>
-    public static DisplayItem GetDeferredPreviewIndicator() =>
-        _deferredPreviewIndicator ??= new PreviewDisplayItem(_indicators.DeferredPreview, Origin.ErrorScreen);
-
-    /// <summary>The error preview shown when no decoder could make a preview (shared bitmap, never freed).</summary>
-    public static PreviewDisplayItem GetPreviewFailedIndicator() =>
-        new(_indicators.PreviewFailed, Origin.ErrorScreen);
-
-    /// <summary>The error screen shown when no decoder could load the full image (shared bitmap, never freed).</summary>
-    public static HqDisplayItem GetHqFailedIndicator() => HqFailed();
 
     // --- Entry points ---
 
@@ -142,19 +38,15 @@ internal static class ImagePipeline
     public static async Task<FirstLoadOutcome> LoadFirstPhotoAsync(
         ICanvasResourceCreatorWithDpi ctrl, string path, Action<string>? onAttempt = null)
     {
-        // Step 1: if the file no longer exists, show the "file not found" screen.
-        if (!File.Exists(path))
-            return FirstLoadOutcome.HqLoaded(new StaticHqDisplayItem(_indicators.FileNotFound, Origin.ErrorScreen));
-
         var identity = ImageIdentity.FromPath(path, CodecDiscovery.Support);
-        // Step 2: use the disk-cached preview, if there is one.
+        // Step 1: use the disk-cached preview, if there is one.
         // Open-exit-zoom skips the cached preview so the zoom plays on the full image. PDF's HQ has no pixels of
         // its own (PdfRenderer draws the preview until its first vector render lands), so cached PDF previews still apply.
         bool useDiskCache = !AppConfig.Settings.OpenExitZoom || identity.Format == ImageFormat.Pdf;
         if (useDiskCache && await FromDiskCacheAsync(ctrl, path) is { } cached)
             return FirstLoadOutcome.PreviewLoaded(cached);
 
-        // Step 3: decode the file (steps in DecodeFirstPhotoAsync).
+        // Step 2: decode the file (steps in DecodeFirstPhotoAsync).
         var (trace, hook) = WrapDebugTrace(onAttempt);
         using var file = new ImageFile(path);
         var (outcome, format) = await RunWithFormatRetryAsync(
@@ -183,15 +75,11 @@ internal static class ImagePipeline
         ICanvasResourceCreatorWithDpi ctrl, string path, PreviewCost maxCost,
         PreviewHint hint = default, CancellationToken ct = default)
     {
-        // Step 1: if the file no longer exists, show the "file not found" tile.
-        if (!File.Exists(path))
-            return PreviewOutcome.Loaded(new PreviewDisplayItem(_indicators.FileNotFound, Origin.ErrorScreen));
-
-        // Step 2: use the disk-cached preview, if there is one.
+        // Step 1: use the disk-cached preview, if there is one.
         if (await FromDiskCacheAsync(ctrl, path) is { } cached)
             return PreviewOutcome.Loaded(cached);
 
-        // Step 3: decode the file (steps in DecodePreviewAsync).
+        // Step 2: decode the file (steps in DecodePreviewAsync).
         using var file = new ImageFile(path);
         var (outcome, _) = await DecodePreviewWithTraceAsync(ctrl, file, maxCost, hint, onAttempt: null, ct);
         return outcome;
@@ -210,17 +98,13 @@ internal static class ImagePipeline
         ICanvasResourceCreatorWithDpi ctrl, string path, bool knownOversized = false,
         bool allowLarge = true, CancellationToken ct = default)
     {
-        // Step 1: if the file no longer exists, show the "file not found" screen.
-        if (!File.Exists(path))
-            return HqOutcome.Loaded(new StaticHqDisplayItem(_indicators.FileNotFound, Origin.ErrorScreen), isOversized: false);
-
-        // Step 2: decode the file (steps in DecodeHqAsync).
+        // The steps are in DecodeHqAsync.
         using var file = new ImageFile(path);
         var (outcome, _) = await DecodeHqWithTraceAsync(ctrl, file, knownOversized, allowLarge, onAttempt: null, ct);
         return outcome;
     }
 
-    // --- The same loads without the file and disk-cache checks; tests and profilers call these directly ---
+    // --- The same loads without the disk cache; tests and profilers call these directly ---
 
     /// <summary><see cref="LoadPreviewAsync"/> on an open file; also reports each decoder tried and the format it was decoded as.</summary>
     internal static async Task<(PreviewOutcome Outcome, ImageFormat Format)> DecodePreviewWithTraceAsync(
@@ -296,7 +180,7 @@ internal static class ImagePipeline
         var hq = await DecodeStandardHqAsync(attempt);
         if (attempt.MustRetry) return default;
         if (hq.Kind == HqOutcomeKind.Loaded) return FirstLoadOutcome.HqLoaded(hq.Item!);
-        if (hq.Kind != HqOutcomeKind.DeferredOversized) return FirstLoadOutcome.Failed(HqFailed());
+        if (hq.Kind != HqOutcomeKind.DeferredOversized) return FirstLoadOutcome.Failed();
 
         // Step 4: too big for one GPU bitmap: show a quick preview if there is one. The caller loads the tiles next.
         var preview = await TryOversizedPreviewAsync(attempt);
@@ -468,13 +352,13 @@ internal static class ImagePipeline
             var result = await attempt.RunHqAsync(step);
             if (result.Item != null) return HqOutcome.Loaded(result.Item, isOversized: false);
             if (result.Status == HqStepStatus.Oversized)
-                return attempt.CanTile ? HqOutcome.DeferredOversized() : HqOutcome.Failed(HqFailed(), isOversized: false);
+                return attempt.CanTile ? HqOutcome.DeferredOversized() : HqOutcome.Failed(isOversized: false);
         }
 
         // Step 5: nothing worked: the extension may be wrong; if not, the image may be too big.
         if (!await attempt.DetectOtherFormatAsync(SameHq) && await attempt.IsOversizedAsync())
             return HqOutcome.DeferredOversized();
-        return HqOutcome.Failed(HqFailed(), isOversized: false);
+        return HqOutcome.Failed(isOversized: false);
     }
 
     /// <summary>Decodes an image over the GPU's maximum bitmap size into tiles.</summary>
@@ -492,7 +376,7 @@ internal static class ImagePipeline
 
         // Step 3: nothing worked: check for a wrong extension. If it is one, the file is decoded again and this result ignored.
         await attempt.DetectOtherFormatAsync(SameTiled);
-        return HqOutcome.Failed(HqFailed(), isOversized: true);
+        return HqOutcome.Failed(isOversized: true);
     }
 
     // --- Helpers ---
@@ -529,7 +413,4 @@ internal static class ImagePipeline
         var (bitmap, width, height) = await DiskCacherWithSqlite.Instance.ReturnFromCache(d2dCanvas, path);
         return bitmap == null ? null : new PreviewDisplayItem(bitmap, Origin.DiskCache, new ImageMetadata(width, height));
     }
-
-    /// <summary>A new item over the shared error-screen bitmap.</summary>
-    private static StaticHqDisplayItem HqFailed() => new(_indicators.HqFailed, Origin.ErrorScreen);
 }

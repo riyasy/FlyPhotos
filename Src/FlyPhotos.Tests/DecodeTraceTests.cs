@@ -27,7 +27,6 @@ public sealed class DecodeTraceTests
         AppConfig.Settings = new AppSettings();
         using var device = CreateDevice();
         using var canvas = new CanvasRenderTarget(device, 1, 1, 96);
-        ImagePipeline.Initialize(canvas);
 
         var rows = new List<string> { "file\tmode\tformat\tsteps\toutcome" };
         var dirs = dirsEnv.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -118,7 +117,7 @@ public sealed class DecodeTraceTests
             }
             finally
             {
-                if (first.Item is { Origin: not Origin.ErrorScreen }) first.Item.Release();
+                first.Item?.Release();
             }
         }
     }
@@ -133,7 +132,6 @@ public sealed class DecodeTraceTests
 
     private static string DescribeItem(DisplayItem item) => item switch
     {
-        { Origin: Origin.ErrorScreen } => "ErrorScreen",
         PreviewDisplayItem p => $"Preview({p.Origin})",
         AnimatedHqDisplayItem a => $"AnimatedHq({a.Format})",
         MultiPageHqDisplayItem m => $"MultiPageHq(pages={m.PageOrder.Length})",

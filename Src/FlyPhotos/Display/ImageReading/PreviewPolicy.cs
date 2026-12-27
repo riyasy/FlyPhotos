@@ -1,6 +1,5 @@
 #nullable enable
 using System;
-using FlyPhotos.Core.Model;
 
 namespace FlyPhotos.Display.ImageReading;
 
@@ -26,53 +25,6 @@ internal enum PreviewCost
     Heavy,
     /// <summary>Too expensive for a preview: this decoder is not run.</summary>
     Skip
-}
-
-/// <summary>Result kind of a preview load attempt.</summary>
-internal enum PreviewOutcomeKind
-{
-    /// <summary>The preview is ready (or the "file not found" tile is).</summary>
-    Loaded,
-    /// <summary>The next decoder is too expensive for the light lane: load again in the heavy one.</summary>
-    NeedsHeavy,
-    /// <summary>Too big to preview: the preview is made from the full image, once that is loaded.</summary>
-    DeferredToHq,
-    /// <summary>No decoder could make a preview.</summary>
-    Failed
-}
-
-/// <summary>Resolved identity, probed header metadata, and resume index carried from the light pass to the heavy pass.</summary>
-/// <param name="Identity">The format the light pass settled on; null when there was no light pass.</param>
-/// <param name="Probe">The size and header data it read.</param>
-/// <param name="StartIndex">The decoder to resume at.</param>
-internal readonly record struct PreviewHint(
-    ImageIdentity? Identity = null,
-    ImageProbe Probe = default,
-    int StartIndex = 0)
-{
-    /// <summary>The size the light pass read; null when it is unknown.</summary>
-    public ImageSize? Size => Probe.Size;
-}
-
-/// <summary>Outcome of loading a preview: loaded bitmap, hand-off to heavy lane, deferred to HQ, or failed.</summary>
-/// <param name="Kind">How the load ended.</param>
-/// <param name="Item">The preview; null unless loaded.</param>
-/// <param name="Size">The image's size, when deferred to HQ.</param>
-/// <param name="Hint">Where the heavy lane resumes, when it is needed.</param>
-internal readonly record struct PreviewOutcome(
-    PreviewOutcomeKind Kind,
-    PreviewDisplayItem? Item = null,
-    ImageSize? Size = null,
-    PreviewHint Hint = default)
-{
-    /// <summary>The preview is ready.</summary>
-    public static PreviewOutcome Loaded(PreviewDisplayItem item) => new(PreviewOutcomeKind.Loaded, Item: item);
-    /// <summary>Load again in the heavy lane, from where <paramref name="hint"/> says.</summary>
-    public static PreviewOutcome NeedsHeavy(PreviewHint hint = default) => new(PreviewOutcomeKind.NeedsHeavy, Hint: hint);
-    /// <summary>Too big to preview; carries the size.</summary>
-    public static PreviewOutcome DeferredToHq(ImageSize size) => new(PreviewOutcomeKind.DeferredToHq, Size: size);
-    /// <summary>No decoder could make a preview.</summary>
-    public static PreviewOutcome Failed() => new(PreviewOutcomeKind.Failed);
 }
 
 /// <summary>

@@ -108,6 +108,28 @@ public sealed class PhotoDecoderTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task A_missing_or_unreadable_file_shows_its_error_picture(bool missing)
+    {
+        var path = Path.Combine(_folder, "bad.png");
+        if (!missing) File.WriteAllText(path, "not an image");
+
+        var first = NewPhoto(path);
+        Assert.IsFalse(await _decoder.LoadFirstPreview(first), "nothing more to load");
+        var expected = missing ? Indicators.HqFileNotFound() : Indicators.HqFailed();
+        Assert.AreSame(expected.Bitmap, first.Slots.Hq!.Bitmap);
+        var hq = await _decoder.LoadHq(NewPhoto(path), allowLarge: true, CancellationToken.None);
+        Assert.AreSame(expected.Bitmap, hq!.Bitmap);
+        Assert.IsTrue(hq.IsErrorOrUndefined());
+
+        // A failed preview is only reported: the prefetch cache picks its picture.
+        var preview = await _decoder.LoadPreview(NewPhoto(path), PreviewCost.Heavy, ct: CancellationToken.None);
+        if (missing) Assert.AreSame(Indicators.PreviewFileNotFound().Bitmap, preview.Item!.Bitmap);
+        else Assert.AreEqual(PreviewOutcomeKind.Failed, preview.Kind);
+    }
+
+    [TestMethod]
     public async Task The_thumbnail_is_the_centre_square()
     {
         // Thirds: red, green, blue. The centre square of a 300 x 100 image is the green third.
@@ -166,7 +188,7 @@ public sealed class PhotoDecoderTests
     }
 
     [TestMethod]
-    public async Task An_oversized_image_is_marked_deferred_for_a_neighbour_and_heals_a_stale_cached_size()
+    public async Task An_oversized_image_is_marked_and_deferred_for_a_neighbour()
     {
         // The software device takes bitmaps up to 8 million pixels a side; a GPU's limit (16384 typically) is what
         // makes an image oversized in the app, and an image just past it is cheap to make.
@@ -177,17 +199,7 @@ public sealed class PhotoDecoderTests
         _decoder = new PhotoDecoder(gpuCtrl);
 
         var path = await Png("wide.png", max + 16, 1);
-        // An older build cached this photo's preview with a wrong size.
-        using (var bitmap = CanvasBitmap.CreateFromColors(gpuCtrl, new Windows.UI.Color[16], 4, 4))
-        {
-            var stale = new PreviewDisplayItem(bitmap, Origin.Disk);
-            await _decoder.PutPreviewInDiskCache(path, stale, 600, 600);
-        }
-
         var photo = NewPhoto(path);
-        Assert.IsTrue(await _decoder.LoadFirstPreview(photo), "the cached preview first");
-        Assert.AreEqual(new ImageMetadata(600, 600), photo.Slots.Preview!.Metadata);
-
         Assert.IsNull(await _decoder.LoadHq(photo, allowLarge: false, CancellationToken.None), "deferred as a neighbour");
         Assert.IsTrue(photo.Slots.KnownOversized, "next time the doomed normal decode is skipped");
 
@@ -195,14 +207,6 @@ public sealed class PhotoDecoderTests
         Assert.IsInstanceOfType<TiledHqDisplayItem>(hq);
         Assert.AreEqual(max + 16, ((TiledHqDisplayItem)hq).Pyramid.FullWidth);
         hq.Release();
-
-        var reopened = NewPhoto(path);
-        Assert.IsTrue(await _decoder.LoadFirstPreview(reopened));
-        Assert.AreEqual(new ImageMetadata(max + 16, 1), reopened.Slots.Preview!.Metadata, "the cached size healed");
-
-        // Free the GPU bitmaps before the device goes.
-        foreach (var p in _photos) p.Slots.Retire();
-        _photos.Clear();
     }
 
     [TestMethod]

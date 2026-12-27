@@ -5,8 +5,6 @@ using FlyPhotos.Core.Model;
 using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Infra.Interop;
 using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Effects;
-using Windows.Foundation;
 
 namespace FlyPhotos.Display.ImageReading;
 
@@ -86,23 +84,9 @@ internal static class NativeRawReader
     {
         using var hevc = DecodeHevc(path, largest: false, out var found);
         if (hevc == null) return null;
-        var (width, height) = WicFrame.Fit((uint)hevc.Width, (uint)hevc.Height, WicFrame.PreviewMaxSize);
         using var full = hevc.ToBitmap(ctrl);
-        var preview = new CanvasRenderTarget(full.Device, width, height, 96);
-        try
-        {
-            // Clamped edges: the filter would otherwise blend transparency into the outermost rows and columns.
-            using var source = new BorderEffect { Source = full, ExtendX = CanvasEdgeBehavior.Clamp, ExtendY = CanvasEdgeBehavior.Clamp };
-            using (var ds = preview.CreateDrawingSession())
-                ds.DrawImage(source, new Rect(0, 0, width, height), full.Bounds, 1, CanvasImageInterpolation.HighQualityCubic);
-            return new PreviewDisplayItem(preview, Origin.Disk,
-                new ImageMetadata(found!.FullWidth, found.FullHeight), found.Rotation);
-        }
-        catch
-        {
-            preview.Dispose();
-            throw;
-        }
+        return new PreviewDisplayItem(BitmapShrinker.Shrink(full.Device, full, WicFrame.PreviewMaxSize), Origin.Disk,
+            new ImageMetadata(found!.FullWidth, found.FullHeight), found.Rotation);
     }
 
     // A Canon HDR CR3's PRVW, or its large preview, tone-mapped to sRGB; null without one.
