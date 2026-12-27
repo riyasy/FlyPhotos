@@ -16,11 +16,6 @@ internal sealed class IndicatorFactory(ICanvasResourceCreatorWithDpi canvas) : I
     private CanvasTextFormat _iconFormat;
     private CanvasTextFormat _textFormat;
 
-    //private static CanvasBitmap FileNotFound;
-    //private static CanvasBitmap PreviewFailed;
-    //private static CanvasBitmap HqFailed;
-    //private static CanvasBitmap Loading;
-
     public CanvasBitmap FileNotFound => field ??= Create("\uE783", "Status_FileNotFound");
     public CanvasBitmap PreviewFailed => field ??= Create("\uE91B", "Status_PreviewFailed");
     public CanvasBitmap HqFailed => field ??= Create("\uE91B", "Status_InvalidFile");
@@ -93,24 +88,6 @@ internal sealed class IndicatorFactory(ICanvasResourceCreatorWithDpi canvas) : I
         }
     }
 
-    //public static async Task Initialize_Old(CanvasControl d2dCanvas)
-    //{
-    //    FileNotFound = await LoadIndicatorAsync(d2dCanvas, "FileNotFound.png");
-    //    PreviewFailed = await LoadIndicatorAsync(d2dCanvas, "PreviewFailed.png");
-    //    HqFailed = await LoadIndicatorAsync(d2dCanvas, "HQImageFailed.png");
-    //    Loading = await LoadIndicatorAsync(d2dCanvas, "Loading.png");
-    //}
-
-    //private static async Task<CanvasBitmap> LoadIndicatorAsync(CanvasControl d2dCanvas, string fileName)
-    //{
-    //    var path = PathResolver.IsPackagedApp
-    //        ? $"ms-appx:///Assets/Images/{fileName}"
-    //        : Path.Combine(AppContext.BaseDirectory, "Assets", "Images", fileName);
-
-    //    return PathResolver.IsPackagedApp
-    //        ? await CanvasBitmap.LoadAsync(d2dCanvas, new Uri(path))
-    //        : await CanvasBitmap.LoadAsync(d2dCanvas, path);
-    //}
     public void Dispose()
     {
         _iconFormat?.Dispose();

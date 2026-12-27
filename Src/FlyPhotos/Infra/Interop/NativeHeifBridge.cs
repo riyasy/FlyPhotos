@@ -102,17 +102,6 @@ internal static partial class NativeHeifBridge
     private const string DllName = "FlyNativeLibHeif.dll";
 
     /// <summary>
-    /// Imports the native `ExtractPrimaryImage` function from `FlyNativeLibHeif.dll`.
-    /// This function decodes the primary image from a HEIF file into 32-bit RGBA pixel format.
-    /// </summary>
-    /// <param name="heicPath">The file path to the HEIC/HEIF image.</param>
-    /// <param name="outBuffer">An output <see cref="PixelBuffer"/> struct containing the pointer to the decoded pixel data and image metadata.</param>
-    /// <returns>A <see cref="HeifError"/> indicating the success or failure of the operation.</returns>
-    [LibraryImport(DllName, EntryPoint = "ExtractPrimaryImage", StringMarshalling = StringMarshalling.Utf16)]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    public static partial HeifError ExtractPrimaryImage(string heicPath, out PixelBuffer outBuffer);
-
-    /// <summary>
     /// Imports the native `ExtractPrimaryImageAndAnimationStatus` function from `FlyNativeLibHeif.dll`.
     /// This function decodes the primary image from a HEIF file into 32-bit RGBA pixel format,
     /// and reports whether the file contains an animated sequence track.
@@ -148,7 +137,7 @@ internal static partial class NativeHeifBridge
     /// <summary>
     /// Imports the native `FreePixelBuffer` function from `FlyNativeLibHeif.dll`.
     /// This critical function is responsible for freeing the unmanaged memory allocated by
-    /// `ExtractPrimaryImage` or `ExtractThumbnail` to prevent memory leaks.
+    /// `ExtractPrimaryImageAndAnimationStatus` or `ExtractThumbnail` to prevent memory leaks.
     /// </summary>
     /// <param name="buffer">A reference to the <see cref="PixelBuffer"/> struct whose `data` pointer needs to be freed.</param>
     [LibraryImport(DllName, EntryPoint = "FreePixelBuffer")]

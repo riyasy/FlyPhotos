@@ -128,36 +128,6 @@ internal class StorageOps
     });
 
     /// <summary>
-    /// [KEPT FOR REFERENCE — DO NOT USE IN PRODUCTION]
-    /// The original stream-acquisition implementation. Uses
-    /// <c>StorageFile.GetFileFromPathAsync()</c> which routes through the Windows Storage Broker
-    /// and fails for hidden and system files. Replaced by
-    /// <see cref="GetWin2DPerformantStream"/> which calls <c>shcore.dll</c> directly.
-    /// </summary>
-    /// <param name="path">Full path to the image file to open.</param>
-    /// <returns>An <see cref="IRandomAccessStream"/> for Win2D / WIC decoding.</returns>
-    public static async Task<IRandomAccessStream> GetWin2DPerformantStream_Old(string path)
-    {
-        var file = await StorageFile.GetFileFromPathAsync(path);
-            
-        if (ShouldBufferFile(path))
-        {
-            // UNC/Network: Buffer to native RAM to release file lock immediately
-            var memStream = new InMemoryRandomAccessStream();
-            using var fileStream = await file.OpenAsync(FileAccessMode.Read);
-            await RandomAccessStream.CopyAsync(fileStream, memStream);
-            memStream.Seek(0);
-            return memStream;
-        }
-        else
-        {
-            // Local: Stream directly to save RAM. 
-            // StorageFile.OpenAsync returns a native stream which is fast for Win2D.
-            return await file.OpenAsync(FileAccessMode.Read);
-        }
-    }
-
-    /// <summary>
     /// Returns a <see cref="StorageFile"/> suitable for use with
     /// <c>DataPackage.SetStorageItems</c> on the WinRT clipboard.
     /// For normal files the real <see cref="StorageFile"/> is returned directly. For hidden and
