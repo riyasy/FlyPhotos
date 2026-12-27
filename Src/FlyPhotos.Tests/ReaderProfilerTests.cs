@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Reflection;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.ImageReading;
+using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Services;
 using Microsoft.Graphics.Canvas;
 
@@ -20,6 +22,10 @@ public sealed class ReaderProfilerTests
 
     private readonly record struct ProbeResult(
         bool Success, long ElapsedMs, string FunctionUsed, bool Fallback, bool? Locked = null);
+
+    // The full-image readers read the settings.
+    [TestInitialize]
+    public void UseDefaultSettings() => AppConfig.Settings = new AppSettings();
 
     [TestMethod]
     public async Task ProfileFolder()
@@ -160,8 +166,14 @@ public sealed class ReaderProfilerTests
                     return Task.FromResult(item != null);
                 },
             };
-            foreach (var (name, run) in Decoders.ByName)
-                functionMap[name] = () => RunOne(canvas, imagePath, run);
+            foreach (var decoder in typeof(Decoders).GetFields(BindingFlags.Public | BindingFlags.Static).Select(f => f.GetValue(null)))
+            {
+                // Two variants of one decoder share a name and a reader, so either will do.
+                if (decoder is PreviewDecoder p)
+                    functionMap[p.Name] = () => RunOne(imagePath, async file => (await p.Execute(canvas, file, default)).Item);
+                else if (decoder is HqDecoder hq)
+                    functionMap[hq.Name] = () => RunOne(imagePath, async file => (await hq.Execute(canvas, file, default)).Item);
+            }
 
             var outRow = new string[headers.Length];
             outRow[0] = imagePath;
@@ -188,11 +200,10 @@ public sealed class ReaderProfilerTests
         catch { return new CanvasDevice(forceSoftwareRenderer: true); }
     }
 
-    private static async Task<bool> RunOne(ICanvasResourceCreatorWithDpi d, string path,
-        Func<ICanvasResourceCreatorWithDpi, ImageFile, CancellationToken, Task<DisplayItem?>> run)
+    private static async Task<bool> RunOne(string path, Func<ImageFile, Task<DisplayItem?>> run)
     {
         using var file = new ImageFile(path);
-        var item = await run(d, file, CancellationToken.None);
+        var item = await run(file);
         item?.Release();
         return item != null;
     }

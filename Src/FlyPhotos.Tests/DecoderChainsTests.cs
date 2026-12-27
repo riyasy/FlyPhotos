@@ -1,6 +1,7 @@
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Display.State;
+using static FlyPhotos.Display.ImageReading.Decoders;
 
 namespace FlyPhotos.Tests;
 
@@ -24,32 +25,29 @@ public sealed class DecoderChainsTests
         return FormatRegistry.For(ImageIdentity.FromExtension(ext, c), options ?? Defaults, c);
     }
 
-    private static string[] Names(PreviewDecoder[] steps) => steps.Select(s => s.Name).ToArray();
-    private static string[] Names(HqDecoder[] steps) => steps.Select(s => s.Name).ToArray();
-    private static string[] FirstOpenNames(FormatPlan plan) =>
-        plan.FirstOpenEmbedded.Select(s => s.Name).Concat(plan.Hq.Select(s => s.Name)).ToArray();
+    private static object[] FirstOpen(FormatPlan plan) => [.. plan.FirstOpenEmbedded, .. plan.Hq];
 
     [TestMethod]
     public void Heic_full_image_tries_libheif_then_wic_then_magick() =>
-        CollectionAssert.AreEqual(new[] { "HeifHq", "WicHq", "MagickHq" }, Names(Plan(".heic").Hq));
+        CollectionAssert.AreEqual(new[] { HeifHq, WicHq, MagickHq }, Plan(".heic").Hq);
 
     [TestMethod]
     public void Avif_skips_codecs_that_cannot_read_it() =>
-        CollectionAssert.AreEqual(new[] { "AvifHq", "MagickHq" }, Names(Plan(".avif").Hq));
+        CollectionAssert.AreEqual(new[] { AvifHq, MagickHq }, Plan(".avif").Hq);
 
     [TestMethod]
     public void First_photo_uses_embedded_preview_unless_open_exit_zoom()
     {
-        CollectionAssert.AreEqual(new[] { "HeifEmbeddedOnly", "HeifHq", "WicHq", "MagickHq" }, FirstOpenNames(Plan(".heic")));
-        CollectionAssert.AreEqual(new[] { "HeifHq", "WicHq", "MagickHq" },
-            FirstOpenNames(Plan(".heic", Defaults with { SkipEmbedded = true })));
+        CollectionAssert.AreEqual(new object[] { HeifEmbeddedOnly, HeifHq, WicHq, MagickHq }, FirstOpen(Plan(".heic")));
+        CollectionAssert.AreEqual(new object[] { HeifHq, WicHq, MagickHq },
+            FirstOpen(Plan(".heic", Defaults with { SkipEmbedded = true })));
     }
 
     [TestMethod]
     public void First_heif_photo_never_generates_a_preview_but_the_strip_does()
     {
-        CollectionAssert.AreEqual(new[] { "HeifEmbeddedOnly", "AvifHq", "MagickHq" }, FirstOpenNames(Plan(".avif")));
-        CollectionAssert.AreEqual(new[] { "HeifEmbeddedOnly", "HeifResized", "WicResized", "MagickResized" }, Names(Plan(".heic").Preview));
+        CollectionAssert.AreEqual(new object[] { HeifEmbeddedOnly, AvifHq, MagickHq }, FirstOpen(Plan(".avif")));
+        CollectionAssert.AreEqual(new[] { HeifEmbeddedOnly, HeifResized, WicResized, MagickResized }, Plan(".heic").Preview);
     }
 
     [TestMethod]
@@ -64,22 +62,22 @@ public sealed class DecoderChainsTests
     [TestMethod]
     public void Preview_chains_put_embedded_decoders_before_resizes_and_fallbacks()
     {
-        CollectionAssert.AreEqual(new[] { "HeifEmbeddedOnly", "HeifResized", "WicResized", "MagickResized" }, Names(Plan(".heic").Preview));
-        CollectionAssert.AreEqual(new[] { "HeifEmbeddedOnly", "HeifResized", "MagickResized" }, Names(Plan(".avif").Preview));
+        CollectionAssert.AreEqual(new[] { HeifEmbeddedOnly, HeifResized, WicResized, MagickResized }, Plan(".heic").Preview);
+        CollectionAssert.AreEqual(new[] { HeifEmbeddedOnly, HeifResized, MagickResized }, Plan(".avif").Preview);
         var avifWithWic = new CodecSupport(Set(".avif"), Set(), Set(".avif"), Set(), Set());
-        CollectionAssert.AreEqual(new[] { "HeifEmbeddedOnly", "HeifResized", "WicResized", "MagickResized" }, Names(Plan(".avif", codecs: avifWithWic).Preview));
-        CollectionAssert.AreEqual(new[] { "JxlResized", "MagickResized" }, Names(Plan(".jxl").Preview));
-        CollectionAssert.AreEqual(new[] { "WicEmbedded", "MagicScalerResized", "MagickResized" }, Names(Plan(".jpg").Preview));
-        CollectionAssert.AreEqual(new[] { "WicEmbedded", "WicResized" }, Names(Plan(".tif").Preview));
-        CollectionAssert.AreEqual(new[] { "MagickResized" }, Names(Plan(".tga").Preview));
+        CollectionAssert.AreEqual(new[] { HeifEmbeddedOnly, HeifResized, WicResized, MagickResized }, Plan(".avif", codecs: avifWithWic).Preview);
+        CollectionAssert.AreEqual(new[] { JxlResized, MagickResized }, Plan(".jxl").Preview);
+        CollectionAssert.AreEqual(new[] { WicEmbedded, MagicScalerStreaming, MagickResized }, Plan(".jpg").Preview);
+        CollectionAssert.AreEqual(new[] { WicEmbedded, WicResized }, Plan(".tif").Preview);
+        CollectionAssert.AreEqual(new[] { MagickResized }, Plan(".tga").Preview);
     }
 
     [TestMethod]
     public void Raw_decoders_follow_the_user_priority()
     {
-        CollectionAssert.AreEqual(new[] { "LibRawHq", "Rawler", "WicRawHq" }, Names(Plan(".nef").Hq));
-        CollectionAssert.AreEqual(new[] { "WicRawHq", "Rawler", "LibRawHq" },
-            Names(Plan(".nef", Defaults with { RawOrder = new[] { RawDecoder.WIC, RawDecoder.Rawler, RawDecoder.LibRaw } }).Hq));
+        CollectionAssert.AreEqual(new[] { LibRawHq, Rawler, WicRawHq }, Plan(".nef").Hq);
+        CollectionAssert.AreEqual(new[] { WicRawHq, Rawler, LibRawHq },
+            Plan(".nef", Defaults with { RawOrder = new[] { RawDecoder.WIC, RawDecoder.Rawler, RawDecoder.LibRaw } }).Hq);
     }
 
     [TestMethod]
@@ -94,15 +92,17 @@ public sealed class DecoderChainsTests
         var options = Defaults with { RawOrder = new[] { first, second, third } };
         var plan = Plan(".NEF", options);
 
-        foreach (var list in new[] { Names(plan.FirstOpenEmbedded), Names(plan.Preview), Names(plan.Hq), Names(plan.Tiled) })
+        foreach (var list in new[] { plan.FirstOpenEmbedded, plan.Preview })
         {
-            Assert.IsFalse(list.Any(n => n.StartsWith("Magick") || n == "LargeMagick"), string.Join(", ", list));
-            int scaler = Array.IndexOf(list, "MagicScalerResized");
-            Assert.IsTrue(scaler < 0 || scaler == list.Length - 1, string.Join(", ", list));
+            CollectionAssert.DoesNotContain(list, MagickResized);
+            CollectionAssert.DoesNotContain(list, MagicScalerStreaming);
+            int scaler = Array.IndexOf(list, MagicScalerFull);
+            Assert.IsTrue(scaler < 0 || scaler == list.Length - 1, string.Join<PreviewDecoder>(", ", list));
         }
+        CollectionAssert.DoesNotContain(plan.Hq, MagickHq);
 
-        CollectionAssert.AreEqual(new[] { "LargeWic" }, Names(plan.Tiled));
-        CollectionAssert.AreEqual(Names(plan.Hq), FirstOpenNames(Plan(".NEF", options with { SkipEmbedded = true })));
+        CollectionAssert.AreEqual(new[] { LargeWic }, plan.Tiled);
+        CollectionAssert.AreEqual(plan.Hq, FirstOpen(Plan(".NEF", options with { SkipEmbedded = true })));
     }
 
     [TestMethod]
@@ -114,7 +114,7 @@ public sealed class DecoderChainsTests
             Assert.AreEqual(ImageFormat.Raw, ImageFormats.FromExtension(extension, codecs), extension);
 
         var options = Defaults with { RawOrder = Array.Empty<RawDecoder>() };
-        CollectionAssert.AreEqual(new[] { "WicHq" }, Names(Plan(".dng", options, codecs).Hq));
+        CollectionAssert.AreEqual(new[] { WicHq }, Plan(".dng", options, codecs).Hq);
     }
 
     [TestMethod]
@@ -127,73 +127,77 @@ public sealed class DecoderChainsTests
 
     [TestMethod]
     public void Raw_preview_tries_embedded_previews_then_developing_then_a_full_wic_decode() =>
-        CollectionAssert.AreEqual(new[] { "LibRawEmbedded", "WicEmbedded", "LibRawDeveloped", "MagicScalerResized" },
-            Names(Plan(".nef").Preview));
+        CollectionAssert.AreEqual(new[] { LibRawEmbedded, WicEmbedded, LibRawDeveloped, MagicScalerFull },
+            Plan(".nef").Preview);
+
+    [TestMethod]
+    public void Dng_thumbnail_from_wic_is_costed_as_a_full_decode() =>
+        CollectionAssert.AreEqual(new[] { LibRawEmbedded, WicEmbeddedDng, LibRawDeveloped, MagicScalerFull }, Plan(".dng").Preview);
 
     [TestMethod]
     public void Raw_only_wic_reads_still_gets_a_preview()
     {
         var codecs = new CodecSupport(Set(".x3f"), Set(".x3f"), Set(), Set(), Set());
-        CollectionAssert.AreEqual(new[] { "WicEmbedded", "MagicScalerResized" },
-            Names(Plan(".x3f", Defaults, codecs).Preview));
+        CollectionAssert.AreEqual(new[] { WicEmbedded, MagicScalerFull },
+            Plan(".x3f", Defaults, codecs).Preview);
     }
 
     [TestMethod]
     public void First_raw_photo_shows_an_embedded_jpeg_then_the_raw_decoders() =>
-        CollectionAssert.AreEqual(new[] { "LibRawEmbedded", "WicEmbedded", "LibRawHq", "Rawler", "WicRawHq" },
-            FirstOpenNames(Plan(".nef")));
+        CollectionAssert.AreEqual(new object[] { LibRawEmbedded, WicEmbedded, LibRawHq, Rawler, WicRawHq },
+            FirstOpen(Plan(".nef")));
 
     [TestMethod]
     public void Imagemagick_is_never_tried_for_raw()
     {
         var plan = Plan(".nef");
-        Assert.IsFalse(Names(plan.Preview).Any(n => n.StartsWith("Magick")));
-        Assert.IsFalse(Names(plan.Hq).Any(n => n.StartsWith("Magick")));
-        Assert.IsFalse(Names(plan.Tiled).Any(n => n.Contains("Magick")));
+        CollectionAssert.DoesNotContain(plan.Preview, MagickResized);
+        CollectionAssert.DoesNotContain(plan.Hq, MagickHq);
+        CollectionAssert.DoesNotContain(plan.Tiled, LargeMagick);
     }
 
     [TestMethod]
     public void Jpeg_aliases_get_the_same_chain() =>
-        CollectionAssert.AreEqual(Names(Plan(".jpg").Hq),
-            Names(FormatRegistry.For(new ImageIdentity(ImageFormat.Jpeg, ".jpeg", ".jpg"), Defaults, Codecs).Hq));
+        CollectionAssert.AreEqual(Plan(".jpg").Hq,
+            FormatRegistry.For(new ImageIdentity(ImageFormat.Jpeg, ".jpeg", ".jpg"), Defaults, Codecs).Hq);
 
     [TestMethod]
     public void Dedicated_readers_for_animated_and_multi_page_formats()
     {
-        CollectionAssert.AreEqual(new[] { "Gif" }, FirstOpenNames(Plan(".gif")));
-        CollectionAssert.AreEqual(new[] { "Tiff" }, Names(Plan(".tiff").Hq));
-        CollectionAssert.AreEqual(new[] { "WicEmbedded", "WicResized" }, Names(Plan(".tif").Preview));
+        CollectionAssert.AreEqual(new object[] { Gif }, FirstOpen(Plan(".gif")));
+        CollectionAssert.AreEqual(new[] { Tiff }, Plan(".tiff").Hq);
+        CollectionAssert.AreEqual(new[] { WicEmbedded, WicResized }, Plan(".tif").Preview);
     }
 
     [TestMethod]
     public void Webp_falls_back_to_magick_when_the_windows_codec_fails()
     {
-        CollectionAssert.AreEqual(new[] { "Webp", "MagickHq" }, Names(Plan(".webp").Hq));
-        CollectionAssert.AreEqual(new[] { "WicResized", "MagickResized" }, Names(Plan(".webp").Preview));
+        CollectionAssert.AreEqual(new[] { Webp, MagickHq }, Plan(".webp").Hq);
+        CollectionAssert.AreEqual(new[] { WicResized, MagickResized }, Plan(".webp").Preview);
     }
 
     [TestMethod]
     public void Bmp_full_image_uses_the_generic_chain_but_preview_uses_wic_resize()
     {
-        CollectionAssert.AreEqual(new[] { "WicHq" }, Names(Plan(".bmp").Hq));
-        CollectionAssert.AreEqual(new[] { "WicResized" }, Names(Plan(".bmp").Preview));
+        CollectionAssert.AreEqual(new[] { WicHq }, Plan(".bmp").Hq);
+        CollectionAssert.AreEqual(new[] { WicResized }, Plan(".bmp").Preview);
     }
 
     [TestMethod]
     public void Oversized_images_try_libheif_only_for_heif_then_wic_then_magick()
     {
-        CollectionAssert.AreEqual(new[] { "LargeHeif", "LargeWic", "LargeMagick" }, Names(Plan(".heic").Tiled));
-        CollectionAssert.AreEqual(new[] { "LargeWic", "LargeMagick" }, Names(Plan(".jpg").Tiled));
-        CollectionAssert.AreEqual(new[] { "LargeMagick" }, Names(Plan(".psd").Tiled));
+        CollectionAssert.AreEqual(new[] { LargeHeif, LargeWic, LargeMagick }, Plan(".heic").Tiled);
+        CollectionAssert.AreEqual(new[] { LargeWic, LargeMagick }, Plan(".jpg").Tiled);
+        CollectionAssert.AreEqual(new[] { LargeMagick }, Plan(".psd").Tiled);
     }
 
     [TestMethod]
     public void Dds_uses_only_directxtex()
     {
         var plan = Plan(".dds");
-        CollectionAssert.AreEqual(new[] { "DdsHq" }, Names(plan.Hq));
-        CollectionAssert.AreEqual(new[] { "DdsHq" }, FirstOpenNames(plan));
-        CollectionAssert.AreEqual(new[] { "DdsResized" }, Names(plan.Preview));
+        CollectionAssert.AreEqual(new[] { DdsHq }, plan.Hq);
+        CollectionAssert.AreEqual(new object[] { DdsHq }, FirstOpen(plan));
+        CollectionAssert.AreEqual(new[] { DdsResized }, plan.Preview);
         Assert.AreEqual(0, plan.Tiled.Length);
     }
 
@@ -201,19 +205,19 @@ public sealed class DecoderChainsTests
     public void Jxl_uses_libjxl_whatever_windows_codec_is_installed()
     {
         var plan = Plan(".jxl");
-        CollectionAssert.AreEqual(new[] { "JxlHq", "MagickHq" }, Names(plan.Hq));
-        CollectionAssert.AreEqual(new[] { "JxlHq", "MagickHq" }, FirstOpenNames(plan));
-        CollectionAssert.AreEqual(new[] { "JxlResized", "MagickResized" }, Names(Plan(".JXL").Preview));
-        CollectionAssert.AreEqual(new[] { "LargeJxl" }, Names(plan.Tiled));
+        CollectionAssert.AreEqual(new[] { JxlHq, MagickHq }, plan.Hq);
+        CollectionAssert.AreEqual(new object[] { JxlHq, MagickHq }, FirstOpen(plan));
+        CollectionAssert.AreEqual(new[] { JxlResized, MagickResized }, Plan(".JXL").Preview);
+        CollectionAssert.AreEqual(new[] { LargeJxl }, plan.Tiled);
     }
 
     [TestMethod]
     public void Pdf_uses_only_windows_data_pdf()
     {
         var plan = Plan(".pdf");
-        CollectionAssert.AreEqual(new[] { "PdfHq" }, Names(plan.Hq));
-        CollectionAssert.AreEqual(new[] { "PdfHq" }, FirstOpenNames(plan));
-        CollectionAssert.AreEqual(new[] { "PdfResized" }, Names(plan.Preview));
+        CollectionAssert.AreEqual(new[] { PdfHq }, plan.Hq);
+        CollectionAssert.AreEqual(new object[] { PdfHq }, FirstOpen(plan));
+        CollectionAssert.AreEqual(new[] { PdfResized }, plan.Preview);
         Assert.AreEqual(0, plan.Tiled.Length);
     }
 
@@ -230,7 +234,7 @@ public sealed class DecoderChainsTests
     {
         var actual = ImageFormats.Detect([0, 0, 0, 0x20, .."ftypavif"u8, 0, 0, 0, 0])!.Value;
         var switched = ImageIdentity.FromExtension(".webp", Codecs).WithDetectedFormat(actual);
-        CollectionAssert.AreEqual(new[] { "AvifHq", "MagickHq" },
-            Names(FormatRegistry.For(switched, Defaults, Codecs).Hq));
+        CollectionAssert.AreEqual(new[] { AvifHq, MagickHq },
+            FormatRegistry.For(switched, Defaults, Codecs).Hq);
     }
 }

@@ -1,6 +1,5 @@
 #nullable enable
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using FlyPhotos.Core.Model;
@@ -457,39 +456,6 @@ internal static class Decoders
         Execute = HqDecoder.FromPath((ctrl, path, ct) =>
             Task.FromResult(HqStepResult.Decoded(LargeImageReader.DecodeMagick(ctrl, path, ct))))
     };
-
-    /// <summary>
-    /// Runs a single decoder by name, for the profiler tests. Leaves out <see cref="WicEmbeddedDng"/> and
-    /// <see cref="MagicScalerFull"/>, which share their name and reader with a listed one.
-    /// </summary>
-    public static readonly Dictionary<string, Func<ICanvasResourceCreatorWithDpi, ImageFile, CancellationToken, Task<DisplayItem?>>> ByName =
-        BuildByName();
-
-    /// <summary>Fills <see cref="ByName"/>.</summary>
-    private static Dictionary<string, Func<ICanvasResourceCreatorWithDpi, ImageFile, CancellationToken, Task<DisplayItem?>>> BuildByName()
-    {
-        var map = new Dictionary<string, Func<ICanvasResourceCreatorWithDpi, ImageFile, CancellationToken, Task<DisplayItem?>>>(
-            StringComparer.Ordinal);
-        PreviewDecoder[] previews =
-        [
-            HeifEmbeddedOnly, HeifResized, DdsResized, JxlResized, WicEmbedded, WicResized,
-            MagicScalerStreaming, MagickResized, PsdEmbedded, SvgResized, PdfResized, IcoPreview,
-            LibRawEmbedded, LibRawDeveloped
-        ];
-        foreach (var d in previews)
-            map[d.Name] = async (ctrl, file, ct) => (await d.Execute(ctrl, file, ct)).Item;
-
-        HqDecoder[] hqs =
-        [
-            HeifHq, AvifHq, DdsHq, JxlHq, WicHq, WicRawHq, MagickHq, SvgHq, PdfHq,
-            Gif, Webp, Png, Tiff, IcoHq, Rawler, LibRawHq,
-            LargeHeif, LargeJxl, LargeWic, LargeMagick
-        ];
-        foreach (var d in hqs)
-            map[d.Name] = async (ctrl, file, ct) => (await d.Execute(ctrl, file, ct)).Item;
-
-        return map;
-    }
 
     /// <summary>Runs libheif's preview; without one, passes on the size it read.</summary>
     private static PreviewStepResult RunHeifPreview(ICanvasResourceCreatorWithDpi ctrl, string path, bool embeddedOnly)
