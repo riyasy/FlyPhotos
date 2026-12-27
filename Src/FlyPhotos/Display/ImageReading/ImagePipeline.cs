@@ -23,7 +23,7 @@ namespace FlyPhotos.Display.ImageReading;
 /// </summary>
 internal static class ImagePipeline
 {
-    /// <summary>Logs decode traces at debug level.</summary>
+    /// <summary>Logs decode traces at debug level, in Debug builds only.</summary>
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
 
     // --- Entry points ---
@@ -394,17 +394,22 @@ internal static class ImagePipeline
         (a, b) => a.FirstOpenEmbedded.SequenceEqual(b.FirstOpenEmbedded) && SameHq(a, b);
 
     /// <summary>
-    /// Records the decoders tried for the debug log, on top of <paramref name="onAttempt"/>. With debug logging off
-    /// there is no trace, and the hook is <paramref name="onAttempt"/> itself.
+    /// Records the decoders tried for the debug log, on top of <paramref name="onAttempt"/>. In a release build there
+    /// is no trace, so no line per photo in users' logs, and the hook is <paramref name="onAttempt"/> itself.
     /// </summary>
     private static (List<string>? Trace, Action<string>? Hook) WrapDebugTrace(Action<string>? onAttempt)
     {
-        if (!Logger.IsDebugEnabled) return (null, onAttempt);
-        var trace = new List<string>(4);
-        Action<string> hook = onAttempt == null
-            ? trace.Add
-            : step => { trace.Add(step); onAttempt(step); };
-        return (trace, hook);
+#if DEBUG
+        if (Logger.IsDebugEnabled)
+        {
+            var trace = new List<string>(4);
+            Action<string> hook = onAttempt == null
+                ? trace.Add
+                : step => { trace.Add(step); onAttempt(step); };
+            return (trace, hook);
+        }
+#endif
+        return (null, onAttempt);
     }
 
     /// <summary>The preview in the disk cache, with the photo's full size; null when it is not cached.</summary>
