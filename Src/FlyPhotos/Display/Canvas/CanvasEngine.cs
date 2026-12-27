@@ -352,7 +352,8 @@ internal sealed class CanvasEngine
     /// <summary>Frees the queued items. The flag is cleared first, so an item queued meanwhile is freed by this loop or queues a fresh job.</summary>
     private void FreeReleasedItems()
     {
-        Volatile.Write(ref _freeQueued, 0);
+        // A full fence: with a plain write, the read after it could still run first and miss an update.
+        Interlocked.Exchange(ref _freeQueued, 0);
         while (_toFree.TryDequeue(out var item)) item.Free();
     }
 

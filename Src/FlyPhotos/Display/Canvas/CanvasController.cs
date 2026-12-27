@@ -372,7 +372,8 @@ internal sealed class CanvasController : ICanvasController
         if (Interlocked.CompareExchange(ref _zoomPercentPending, 1, 0) == 0)
             OnUi(() =>
             {
-                Volatile.Write(ref _zoomPercentPending, 0);
+                // A full fence: with a plain write, the read after it could still run first and miss an update.
+                Interlocked.Exchange(ref _zoomPercentPending, 0);
                 ZoomChanged?.Invoke(Volatile.Read(ref _zoomPercent));
             });
     }

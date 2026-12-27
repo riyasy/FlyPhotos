@@ -305,7 +305,8 @@ internal partial class PhotoDisplayController
         if (Interlocked.Exchange(ref _upgradeQueued, 1) == 0)
             PostToUi(() =>
             {
-                Volatile.Write(ref _upgradeQueued, 0);
+                // A full fence: with a plain write, the read after it could still run first and miss an update.
+                Interlocked.Exchange(ref _upgradeQueued, 0);
                 UpgradeCurrent();
             });
     }
