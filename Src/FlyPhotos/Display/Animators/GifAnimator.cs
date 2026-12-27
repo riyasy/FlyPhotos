@@ -206,6 +206,7 @@ public partial class GifAnimator : IAnimator
         BitmapDecoder decoder,
         ClosableStream.Opened stream,
         List<FrameMetadata> metadata,
+        GifCanvas size,
         ColorTransform color)
     {
         _decoder = decoder;
@@ -222,8 +223,8 @@ public partial class GifAnimator : IAnimator
             _frameCumulativeTime[i] = cumulative;
         }
 
-        PixelWidth = _decoder.OrientedPixelWidth;
-        PixelHeight = _decoder.OrientedPixelHeight;
+        PixelWidth = (uint)size.Width;
+        PixelHeight = (uint)size.Height;
 
         _compositedSurface = new CanvasRenderTarget(canvas, PixelWidth, PixelHeight, 96);
         _previousFrameBackup = new CanvasRenderTarget(canvas, PixelWidth, PixelHeight, 96);
@@ -264,7 +265,8 @@ public partial class GifAnimator : IAnimator
         {
             var decoder = await BitmapDecoder.CreateAsync(stream.Stream);
             var metadata = await ReadAllFrameMetadataAsync(decoder);
-            return new GifAnimator(canvas, decoder, stream, metadata, color);
+            var size = await GifCanvas.ReadAsync(decoder, canvas.Device.MaximumBitmapSizeInPixels);
+            return new GifAnimator(canvas, decoder, stream, metadata, size, color);
         }
         catch
         {
@@ -379,12 +381,18 @@ public partial class GifAnimator : IAnimator
         _color?.Apply(_pixelBuffer.AsSpan(0, requiredBytes), frameW, frameH, ColorTransform.Layout.StraightBgra);
         _reusablePatchTexture.SetPixelBytes(_pinnedBuffer, 0, 0, frameW, frameH);
 
-        // If this frame specifies disposal method 3 (restore-to-previous), snapshot the
-        // compositor surface now — before we draw — so it can be restored on the next iteration.
-        if (metadata.Disposal == 3)
+        // Restore-to-previous: back up the canvas without the previous frame, which is still on it. After another
+        // such frame the backup already is that. Cleared here, not on the surface: the render loop may draw it now.
+        if (metadata.Disposal == 3 && _previousFrameDisposal != 3)
         {
             using var backupDs = _previousFrameBackup.CreateDrawingSession();
+            backupDs.Clear(Colors.Transparent);
             backupDs.DrawImage(_compositedSurface);
+            if (_previousFrameDisposal == 2)
+            {
+                backupDs.Blend = CanvasBlend.Copy;
+                backupDs.FillRectangle(_previousFrameRect, Colors.Transparent);
+            }
         }
 
         using (var ds = _compositedSurface.CreateDrawingSession())
@@ -403,15 +411,13 @@ public partial class GifAnimator : IAnimator
             }
             else if (_previousFrameDisposal == 3)
             {
-                // Disposal method 3: restore-to-previous.
-                // Copy the pre-draw snapshot back onto the compositor using CanvasComposite.Copy
-                // so backup pixels replace destination pixels including their alpha channel.
-                // SourceOver would alpha-blend the backup over the current surface, leaving
-                // transparent regions in the backup see-through to whatever was drawn on top.
+                // Restore-to-previous: Copy, so the backup's transparent pixels replace what is there too.
+                // The whole canvas, because Copy also clears everything outside the rect it is given.
+                var canvasRect = new Rect(0, 0, PixelWidth, PixelHeight);
                 ds.DrawImage(
                     _previousFrameBackup,
-                    _previousFrameRect,
-                    _previousFrameRect,
+                    canvasRect,
+                    canvasRect,
                     1.0f,
                     CanvasImageInterpolation.NearestNeighbor,
                     CanvasComposite.Copy);

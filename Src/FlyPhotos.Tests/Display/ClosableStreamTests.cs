@@ -69,6 +69,18 @@ public sealed class ClosableStreamTests
     }
 
     [TestMethod]
+    public async Task An_avif_catches_up_ten_frames_at_most_after_a_long_stall()
+    {
+        // Red 100 ms, green 200 ms, blue 300 ms. The full 6050 ms would end on red; ten red frames' time, on blue.
+        var path = Path.Combine(AppContext.BaseDirectory, "TestData", "Heif", "animated_rgb_once.avif");
+        using var animator = await AvifAnimator.CreateAsync(await File.ReadAllBytesAsync(path), Ctrl, null);
+        await animator.UpdateAsync(TimeSpan.Zero);
+        await animator.UpdateAsync(TimeSpan.FromMilliseconds(6050));
+        var shown = Centre(animator);
+        Assert.IsTrue(shown.B > 200 && shown.R < 50, $"shown: {shown}");
+    }
+
+    [TestMethod]
     public async Task A_gif_animates_over_its_bytes()
     {
         var gif = await Encode(BitmapEncoder.GifEncoderId, 3);

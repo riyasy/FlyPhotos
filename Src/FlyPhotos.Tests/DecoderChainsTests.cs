@@ -167,6 +167,7 @@ public sealed class DecoderChainsTests
     public void Dedicated_readers_for_animated_and_multi_page_formats()
     {
         CollectionAssert.AreEqual(new object[] { Gif }, FirstOpen(Plan(".gif")));
+        CollectionAssert.AreEqual(new[] { GifResized }, Plan(".gif").Preview);
         CollectionAssert.AreEqual(new[] { Tiff }, Plan(".tiff").Hq);
         CollectionAssert.AreEqual(new[] { WicEmbedded, WicResized }, Plan(".tif").Preview);
     }

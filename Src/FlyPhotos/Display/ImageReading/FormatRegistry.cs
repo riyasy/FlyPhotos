@@ -61,8 +61,10 @@ internal static class FormatRegistry
     private static readonly PreviewDecoder[] EmptyPreviews = [];
     /// <summary>First open of JPEG, JPEG XR, BMP and the long tail.</summary>
     private static readonly PreviewDecoder[] OnlyWicEmbedded = [Decoders.WicEmbedded];
-    /// <summary>Preview of PNG, GIF and BMP.</summary>
+    /// <summary>Preview of PNG and BMP.</summary>
     private static readonly PreviewDecoder[] OnlyWicResized = [Decoders.WicResized];
+    /// <summary>Preview of GIF.</summary>
+    private static readonly PreviewDecoder[] OnlyGifResized = [Decoders.GifResized];
     /// <summary>First open of HEIF and AVIF.</summary>
     private static readonly PreviewDecoder[] OnlyHeifEmbedded = [Decoders.HeifEmbeddedOnly];
     /// <summary>First open of PSD.</summary>
@@ -136,7 +138,7 @@ internal static class FormatRegistry
 
             ImageFormat.Gif => new FormatPlan(
                 FirstOpenEmbedded: EmptyPreviews,
-                Preview: OnlyWicResized,
+                Preview: OnlyGifResized,
                 Hq: OnlyGif,
                 Tiled: GenericTiled(hasWic, hasMagick)),
 

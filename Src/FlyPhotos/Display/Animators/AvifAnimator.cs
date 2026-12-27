@@ -295,9 +295,9 @@ public partial class AvifAnimator : IAnimator
             return;
         }
 
-        // Cap the accumulator to avoid a burst of catch-up decodes after a long stall.
-        // (e.g. app backgrounded) would cause a burst of synchronous native decodes on the
-        // next tick, potentially freezing the render thread for a noticeable duration.
+        _accumulatedTimeMs += delta.TotalMilliseconds;
+
+        // Capped, so a long stall (the PC slept) doesn't decode every frame it missed before showing one.
         // 10 frames of catch-up per tick is enough to stay smooth under moderate frame drops.
         const int maxCatchUpFrames = 10;
         if (_currentFrameDurationMs > 0)
@@ -306,8 +306,6 @@ public partial class AvifAnimator : IAnimator
             if (_accumulatedTimeMs > maxAccumulated)
                 _accumulatedTimeMs = maxAccumulated;
         }
-
-        _accumulatedTimeMs += delta.TotalMilliseconds;
 
         if (_accumulatedTimeMs < _currentFrameDurationMs || _currentFrameDurationMs <= 0)
             return;

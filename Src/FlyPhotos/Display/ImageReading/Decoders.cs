@@ -201,6 +201,16 @@ internal static class Decoders
         Execute = async (ctrl, file, _) => PreviewStepResult.Decoded(await WicReader.GetResized(ctrl, file))
     };
 
+    /// <summary><see cref="WicResized"/> for GIF: the first frame may cover only part of the animation.</summary>
+    public static readonly PreviewDecoder GifResized = new()
+    {
+        Name = "GifResized",
+        Cost = PreviewCostRule.FullDecode,
+        HeaderProbe = ProbeKind.Wic,
+        AcceptsAnyFormat = true,
+        Execute = async (ctrl, file, _) => PreviewStepResult.Decoded(await GifReader.GetResized(ctrl, file))
+    };
+
     /// <summary>A resized decode of JPEG / JPEG XR with MagicScaler, cheap because it can decode at reduced size (1/8 IDCT).</summary>
     public static readonly PreviewDecoder MagicScalerStreaming = new()
     {

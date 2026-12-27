@@ -412,12 +412,18 @@ public partial class PngAnimator : IAnimator
             _canvas.Device, _color, _patch, this);
         using var ownedPatch = patchBitmap == _patch ? null : patchBitmap; // a texture of this frame's own
 
-        // If this frame specifies dispose-to-previous, snapshot the full compositor surface
-        // now � before we draw � so it can be restored on the next iteration's disposal step.
-        if (metadata.DisposeOp == APNG_DISPOSE_OP_PREVIOUS)
+        // Restore-to-previous: back up the canvas without the previous frame, which is still on it. After another
+        // such frame the backup already is that. Cleared here, not on the surface: the render loop may draw it now.
+        if (metadata.DisposeOp == APNG_DISPOSE_OP_PREVIOUS && _previousFrameDisposal != APNG_DISPOSE_OP_PREVIOUS)
         {
             using var backupDs = _previousFrameBackup.CreateDrawingSession();
+            backupDs.Clear(Colors.Transparent);
             backupDs.DrawImage(_compositedSurface, CanvasRect, CanvasRect);
+            if (_previousFrameDisposal == APNG_DISPOSE_OP_BACKGROUND)
+            {
+                backupDs.Blend = CanvasBlend.Copy;
+                backupDs.FillRectangle(_previousFrameRect, Colors.Transparent);
+            }
         }
 
         using (var ds = _compositedSurface.CreateDrawingSession())

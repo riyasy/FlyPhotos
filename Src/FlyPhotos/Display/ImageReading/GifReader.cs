@@ -34,6 +34,18 @@ internal static class GifReader
         return new PreviewDisplayItem(canvasBitmap, Origin.Disk, metaData);
     }
 
+    /// <summary>The first frame as a preview, on the GIF's whole canvas. Throws on failure.</summary>
+    public static async Task<PreviewDisplayItem> GetResized(ICanvasResourceCreatorWithDpi ctrl, ImageFile file)
+    {
+        var canvas = await GifCanvas.ReadAsync(await file.GetWicDecoderAsync(), ctrl.Device.MaximumBitmapSizeInPixels);
+        var preview = await WicReader.GetResized(ctrl, file);
+        if (canvas.IsFilled) return preview;
+
+        var scale = Math.Min(1.0, WicFrame.PreviewMaxSize / (double)Math.Max(canvas.Width, canvas.Height));
+        return new PreviewDisplayItem(canvas.Place(preview.Bitmap, scale), Origin.Disk,
+            new ImageMetadata(canvas.Width, canvas.Height));
+    }
+
     /// <summary>
     ///     Decodes the GIF file at full quality and returns either a static or animated display item.
     /// </summary>
@@ -66,10 +78,13 @@ internal static class GifReader
         var decoder = await BitmapDecoder.CreateAsync(BitmapDecoder.GifDecoderId, stream);
         using var softwareBitmap = await WicFrame.DecodeAsync(await decoder.GetFrameAsync(0), color);
 
+        var canvas = await GifCanvas.ReadAsync(decoder, ctrl.Device.MaximumBitmapSizeInPixels);
+
         // An animation's raw bytes for the animator (a memcpy, far cheaper than a second decode): read after the
         // decoder is done with the shared stream, and before the GPU bitmap, so a failed read leaves none behind.
         var bytes = decoder.FrameCount > 1 ? await file.GetBytesAsync() : null;
         var firstFrame = softwareBitmap.ToCanvasBitmap(ctrl);
+        if (!canvas.IsFilled) firstFrame = canvas.Place(firstFrame);
 
         return bytes != null
             ? new AnimatedHqDisplayItem(firstFrame, Origin.Disk, bytes, ImageFormat.Gif, color)
