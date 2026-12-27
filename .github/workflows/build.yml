@@ -72,18 +72,18 @@ jobs:
       # Those files are what tell vcpkg to use dav1d instead of aom.
       # -----------------------------------------------------------------------
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # -----------------------------------------------------------------------
       # Toolchain setup
       # -----------------------------------------------------------------------
       - name: Setup .NET 11
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '11.0.x'
 
       - name: Setup MSBuild
-        uses: microsoft/setup-msbuild@v2
+        uses: microsoft/setup-msbuild@v3
         # The default is the 32-bit x86 MSBuild. On the ARM runner that runs under
         # emulation, and the C++ targets then ignore PreferredToolArchitecture=arm64
         # and fall back to the 32-bit compiler (Microsoft.Cpp.ToolsetLocation.props).
@@ -111,7 +111,7 @@ jobs:
       # triggers a full recompile of the affected packages.
       - name: Cache vcpkg binary packages
         if: ${{ inputs.native == 'Build fresh' }}
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: vcpkg_cache
           key: vcpkg-${{ matrix.vcpkg-triplet }}-${{ hashFiles('Src/build_*/vcpkg*.json', 'Src/build_*/ports/**', 'Src/build_*/triplets/**') }}
@@ -412,7 +412,7 @@ jobs:
       # Step 8 -- Upload portable artifact
       # -----------------------------------------------------------------------
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: FlyPhotos-${{ matrix.platform }}-portable
           path: Src/FlyPhotos/bin/${{ matrix.rid }}/publish/

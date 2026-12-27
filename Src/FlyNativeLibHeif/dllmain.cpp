@@ -7,7 +7,7 @@ HINSTANCE g_hInst = NULL;
 void DllHeifInit()  { heif_init(nullptr); }
 void DllHeifDeinit(){ heif_deinit(); }
 
-static BOOL APIENTRY DllMain( HMODULE hModule,
+BOOL APIENTRY DllMain( HMODULE hModule,
                        DWORD  ul_reason_for_call,
                        LPVOID lpReserved
                      )
