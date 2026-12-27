@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Windows.Foundation;
 using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Infra.Interop;
+using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Hosting;
@@ -217,27 +218,22 @@ public partial class OpacityFader : IDisposable
     /// <summary>The cursor relative to the tracking element; outside the hot zone when it can't be read.</summary>
     private Point PointerPosition()
     {
-        var initialPointerPosRelativeToTrackingElement = new Point(0, -1); // Default to outside hot zone
+        var outside = new Point(0, -1);
+        if (_trackingElement.ActualWidth <= 0 || _trackingElement.ActualHeight <= 0) return outside;
+        if (_trackingElement.XamlRoot is not { } root || !Win32Methods.GetCursorPos(out var cursor)) return outside;
 
-        // Attempt to get the current cursor position if the tracking element has valid dimensions.
-        if (_trackingElement.ActualWidth > 0 && _trackingElement.ActualHeight > 0)
+        // Physical screen pixels -> window DIPs -> the element.
+        var hwnd = Win32Interop.GetWindowFromWindowId(root.ContentIslandEnvironment.AppWindowId);
+        if (!Win32Methods.ScreenToClient(hwnd, ref cursor)) return outside;
+        var inWindow = new Point(cursor.X / root.RasterizationScale, cursor.Y / root.RasterizationScale);
+        try
         {
-            if (Win32Methods.GetCursorPos(out var screenPoint))
-            {
-                var globalScreenPoint = new Point(screenPoint.X, screenPoint.Y);
-                try
-                {
-                    // Transform the global screen coordinates to be relative to the tracking element.
-                    var transform = _trackingElement.TransformToVisual(null); // 'null' represents the screen's coordinate system
-                    initialPointerPosRelativeToTrackingElement = transform.Inverse.TransformPoint(globalScreenPoint);
-                }
-                catch (ArgumentException)
-                {
-                    // Element's transform not ready — keep the default "outside" position.
-                }
-            }
+            return _trackingElement.TransformToVisual(null).Inverse.TransformPoint(inWindow); // null: the window
         }
-        return initialPointerPosRelativeToTrackingElement;
+        catch (ArgumentException)
+        {
+            return outside; // the element's transform isn't ready
+        }
     }
 
     /// <summary>

@@ -182,6 +182,7 @@ namespace FlyPhotos.UI.Behaviors
         {
             _currentBackdropType = backdropType;
             _backdropController?.RemoveSystemBackdropTarget(_window.As<ICompositionSupportsSystemBackdrop>());
+            _backdropController?.Dispose();
             _backdropController = null;
 
             _window.SystemBackdrop = null;

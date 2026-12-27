@@ -316,6 +316,11 @@ internal static partial class Win32Methods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool ClientToScreen(nint hWnd, ref POINT lpPoint);
 
+    /// <summary>Converts screen coordinates to client-area coordinates.</summary>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool ScreenToClient(nint hWnd, ref POINT lpPoint);
+
 #pragma warning disable SYSLIB1054
     /// <summary>
     /// Retrieves the show state and the restored, minimized, and maximized positions of the specified window.
