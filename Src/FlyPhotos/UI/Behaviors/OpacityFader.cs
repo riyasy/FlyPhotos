@@ -228,7 +228,11 @@ public partial class OpacityFader : IDisposable
         var inWindow = new Point(cursor.X / root.RasterizationScale, cursor.Y / root.RasterizationScale);
         try
         {
-            return _trackingElement.TransformToVisual(null).Inverse.TransformPoint(inWindow); // null: the window
+            var pos = _trackingElement.TransformToVisual(null).Inverse.TransformPoint(inWindow); // null: the window
+            // The cursor can be below or beside the window, which the hot zone's height check alone would accept.
+            var isInside = pos.X >= 0 && pos.X <= _trackingElement.ActualWidth
+                        && pos.Y >= 0 && pos.Y <= _trackingElement.ActualHeight;
+            return isInside ? pos : outside;
         }
         catch (ArgumentException)
         {
