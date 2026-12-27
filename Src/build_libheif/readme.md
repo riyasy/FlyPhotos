@@ -76,6 +76,7 @@ is, which is what CI does), `-IncludeDebug` (also build debug binaries).
 | `vcpkg.json` | yes | Project manifest: which packages and **features** we want |
 | `vcpkg-configuration.json` | yes | The vcpkg **baseline** (a commit of microsoft/vcpkg). It fixes the version of every package except libheif. |
 | `ports\libheif\` | yes | The patched overlay port. CI builds from this folder as committed. |
+| `ports\dav1d\` | yes, temporary | dav1d 1.5.4 plus one compile fix for MSVC 14.52. It pins dav1d until it is deleted (see [Upgrading](#3-upgrading-new-libheif-dav1d-libde265-)). |
 | `fly-patches\` | yes | Our fixes to libheif's own source code (see [section 5](#5-temporary-fixes-to-libheifs-source-fly-patches)) |
 | `triplets\arm64-windows-release.cmake` | yes | Release-only ARM64 triplet |
 | `vcpkg\` | no | Our private vcpkg clone (git-ignored) |
@@ -84,7 +85,8 @@ is, which is what CI does), `-IncludeDebug` (also build debug binaries).
 Package versions come from two places:
 
 - **libheif**: the overlay port (`ports\libheif\vcpkg.json`, `"version"`).
-- **Everything else** (dav1d, libde265, libpng, zlib): the baseline in `vcpkg-configuration.json`.
+- **dav1d**: `ports\dav1d\` while that folder exists, then the baseline.
+- **Everything else** (libde265, libpng, zlib): the baseline in `vcpkg-configuration.json`.
 
 ---
 
@@ -125,7 +127,8 @@ between releases, and a hand edit fails or, worse, builds something subtly wrong
    of our `fly-patches` works around, delete that patch. If a patch no longer applies, the build
    fails with an error naming the patch.
 
-6. **Re-seed the overlay:** delete `ports\libheif\`, then run
+6. **Re-seed the overlay:** delete `ports\libheif\`, and `ports\dav1d\` if the new baseline has dav1d
+   1.5.5 or later (otherwise dav1d silently stays at 1.5.4). Then run
    ```powershell
    .\01_vcpkg_libheif.ps1 -TargetPlatform Both
    .\03_native_dlls.ps1   -TargetPlatform Both
@@ -231,6 +234,17 @@ git init; git apply --check -v <path-to>.patch
   `2.avif`, `3.avif`, `5.avif`, `6.avif`, `7.avif`) without the patch. Then delete the file from
   `fly-patches\` and re-seed.
 
+### `aux-reference-zero-is-primary.patch` (added for libheif 1.23.7)
+
+- **Symptom:** transparent animated AVIFs written by GPAC 0.8 don't open in libheif at all
+  (`Non-existing alpha image referenced`), so Fly showed one still frame through WIC.
+- **Cause:** the file is wrong. Its alpha image should point at the primary image, but GPAC wrote item
+  ID 0, which is not a valid ID. libheif rejects the whole file for it.
+- **Fix:** in `libheif/context.cc`, an auxiliary image that points at item 0 (when no such item exists)
+  belongs to the primary image.
+- **When to remove:** when a libheif release opens `_testdata\avif\samples\star-8bpc-with-alpha.avifs`
+  without it. `HeifDecoderTests.Alpha_that_points_at_item_zero_belongs_to_the_primary_image` checks it.
+
 ---
 
 ## 6. Verifying a build
@@ -271,6 +285,7 @@ git init; git apply --check -v <path-to>.patch
 
 | Symptom | Likely cause |
 |---|---|
+| dav1d fails with `'__has_include_next' is not defined` | MSVC 14.52 with dav1d 1.5.4. `ports\dav1d\` fixes it; check that it is there and the overlay ports are used. |
 | `heif.dll does not import dav1d.dll` | dav1d built as a plugin or not at all. Check `-DWITH_DAV1D_PLUGIN` in `ports\libheif\portfile.cmake` (must be `OFF`, exactly once) and `"dav1d"` in the project `vcpkg.json` features. |
 | `heif.dll does not import libde265.dll` | `"libde265"` missing from the project `vcpkg.json` features, or upstream renamed it |
 | `heif.dll imports aom.dll` | The `aom` feature got enabled; the overlay port was not used (`--overlay-ports`), or the manifest lost `"default-features": false` |
