@@ -20,10 +20,9 @@ Magick.NET               15.1.2        Apache-2.0          2        Dirk Lemstra
 MetadataExtractor        2.10.0        Apache-2.0          2        Drew Noakes and contributors
 SQLitePCLRaw             3.53.3        Apache-2.0          2        SourceGear, LLC
 SQLite (e_sqlite3.dll)   -             Public domain       2        -
-NLog.Extensions.Logging  6.3.0         BSD-2-Clause        3        NLog Project
 dav1d                    1.5.4         BSD-2-Clause        3        VideoLAN and dav1d authors
 x86inc.asm (in dav1d)    -             ISC                 3        x264 project
-NLog                     -             BSD-3-Clause        4        Jaroslaw Kowalski, Kim Christensen, Julian Verdurmen
+NLog                     6.2.2         BSD-3-Clause        4        Jaroslaw Kowalski, Kim Christensen, Julian Verdurmen
 XmpCore                  6.1.10.1      BSD-3-Clause        4        Adobe Systems Incorporated
 libheif                  1.23.7        LGPL-3.0            6        Dirk Farin
 libde265                 1.1.3         LGPL-3.0            6        struktur AG, Dirk Farin
@@ -462,37 +461,6 @@ FULL APACHE LICENSE 2.0 TEXT:
 
 3. BSD 2-Clause License
 
-NLog.Extensions.Logging 6.3.0
-Copyright (c) 2004-2026 NLog Project - https://nlog-project.org/
-
-Licensed under the BSD 2-Clause License.
-
-Copyright (c) 2016, NLog
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-* Redistributions of source code must retain the above copyright notice, this
-  list of conditions and the following disclaimer.
-
-* Redistributions in binary form must reproduce the above copyright notice,
-  this list of conditions and the following disclaimer in the documentation
-  and/or other materials provided with the distribution.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
----
-
 dav1d 1.5.4 (dav1d.dll)
 Copyright © 2018-2025, VideoLAN and dav1d authors
 All rights reserved.
@@ -575,7 +543,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 4. BSD 3-Clause License
 
-NLog
+NLog 6.2.2
 Copyright (c) 2004-2024 Jaroslaw Kowalski <jaak@jkowalski.net>, Kim Christensen, Julian Verdurmen
 
 Licensed under the BSD 3-Clause License.
