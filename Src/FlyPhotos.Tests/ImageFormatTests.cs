@@ -1,4 +1,8 @@
+using System.IO.Compression;
 using FlyPhotos.Display.ImageReading;
+using FlyPhotos.Infra.Configuration;
+using FlyPhotos.Services;
+using Microsoft.Graphics.Canvas;
 
 namespace FlyPhotos.Tests;
 
@@ -118,6 +122,63 @@ public sealed class ImageFormatTests
         Assert.AreEqual(ImageFormat.Heif, ImageFormats.FromExtension(".hif"));
         Assert.AreEqual(ImageFormat.Other, ImageFormats.FromExtension(".nef"));
         Assert.AreEqual(ImageFormat.Other, ImageFormats.FromExtension(""));
+    }
+
+    [TestMethod]
+    [DataRow(".apng", ".png")]
+    [DataRow(".avifs", ".avif")]
+    [DataRow(".heics", ".heic")]
+    [DataRow(".heifs", ".heic")]
+    [DataRow(".psb", ".psd")]
+    [DataRow(".svgz", ".svg")]
+    [DataRow(".jif", ".jpg")]
+    [DataRow(".jfi", ".jpg")]
+    [DataRow(".pjpeg", ".jpg")]
+    [DataRow(".pjp", ".jpg")]
+    [DataRow(".hdp", ".jxr")]
+    public void Alias_gets_the_same_decoders_as_the_usual_extension(string alias, string usual)
+    {
+        var codecs = CodecDiscovery.Support;
+        var options = new ReadOptions(false, []);
+        var plan = FormatRegistry.For(ImageIdentity.FromExtension(alias, codecs), options, codecs);
+        var expected = FormatRegistry.For(ImageIdentity.FromExtension(usual, codecs), options, codecs);
+
+        Assert.AreNotEqual(0, plan.Hq.Length);
+        CollectionAssert.AreEqual(expected.FirstOpenEmbedded, plan.FirstOpenEmbedded);
+        CollectionAssert.AreEqual(expected.Preview, plan.Preview);
+        CollectionAssert.AreEqual(expected.Hq, plan.Hq);
+        CollectionAssert.AreEqual(expected.Tiled, plan.Tiled);
+    }
+
+    [TestMethod]
+    public void Every_extension_with_a_format_is_listed_in_a_folder()
+    {
+        foreach (var extension in ImageFormats.Extensions)
+            Assert.IsTrue(CodecDiscovery.SupportedExtensions.Contains(extension), extension);
+    }
+
+    [TestMethod]
+    public async Task Compressed_svg_opens()
+    {
+        AppConfig.Settings = new AppSettings();
+        using var gpu = new CanvasDevice();
+        using var ctrl = new CanvasRenderTarget(gpu, 1, 1, 96);
+        var path = Path.Combine(Path.GetTempPath(), $"Fly_{Guid.NewGuid():N}.svgz");
+        try
+        {
+            using (var gzip = new GZipStream(File.Create(path), CompressionLevel.Fastest))
+                gzip.Write("<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'><rect width='20' height='10'/></svg>"u8);
+
+            using var file = new ImageFile(path);
+            var (outcome, format) = await ImagePipeline.DecodeHqWithTraceAsync(ctrl, file);
+            try
+            {
+                Assert.AreEqual(HqOutcomeKind.Loaded, outcome.Kind);
+                Assert.AreEqual(ImageFormat.Svg, format);
+            }
+            finally { outcome.Item?.Release(); }
+        }
+        finally { File.Delete(path); }
     }
 
     [TestMethod]

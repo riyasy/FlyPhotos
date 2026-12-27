@@ -57,9 +57,11 @@ internal sealed class Photo
         ".tiff",
         ".tif",
         ".svg",
+        ".svgz",
         ".apng",
         ".ico",
         ".jxl",
-        ".psd"
+        ".psd",
+        ".psb"
     };
 }

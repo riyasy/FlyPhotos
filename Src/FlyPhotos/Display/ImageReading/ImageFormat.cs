@@ -14,7 +14,8 @@ internal enum ImageFormat { Other, Jpeg, JpegXr, Png, Gif, Webp, Bmp, Tiff, Ico,
 
 /// <summary>
 /// Immutable format identity for one decode plan run. <see cref="DiskExtension"/> is always the real filename
-/// extension (for camera-RAW codec quirks); <see cref="CodecExtension"/> switches to the canonical extension on mismatch.
+/// extension (for camera-RAW codec quirks); <see cref="CodecExtension"/> is the format's usual one, as codecs do not
+/// list every alias (.jfi, .apng).
 /// </summary>
 /// <param name="Format">The format to decode the file as.</param>
 /// <param name="DiskExtension">The extension in the file's name, with the dot.</param>
@@ -25,15 +26,16 @@ internal readonly record struct ImageIdentity(
     string CodecExtension)
 {
     /// <summary>The identity a file's name gives; the header is not read.</summary>
-    public static ImageIdentity FromPath(string path, CodecSupport codecs)
-    {
-        var ext = System.IO.Path.GetExtension(path);
-        return new ImageIdentity(ImageFormats.FromExtension(ext, codecs), ext, ext);
-    }
+    public static ImageIdentity FromPath(string path, CodecSupport codecs) =>
+        FromExtension(System.IO.Path.GetExtension(path), codecs);
 
     /// <summary>The identity an extension gives.</summary>
-    public static ImageIdentity FromExtension(string extension, CodecSupport codecs) =>
-        new(ImageFormats.FromExtension(extension, codecs), extension, extension);
+    public static ImageIdentity FromExtension(string extension, CodecSupport codecs)
+    {
+        var format = ImageFormats.FromExtension(extension, codecs);
+        var usual = format is ImageFormat.Raw or ImageFormat.Other ? extension : ImageFormats.ExtensionOf(format);
+        return new ImageIdentity(format, extension, usual);
+    }
 
     /// <summary>The same file as the format its header shows.</summary>
     public ImageIdentity WithDetectedFormat(ImageFormat actual) =>
@@ -47,21 +49,26 @@ internal static class ImageFormats
     private static readonly Dictionary<string, ImageFormat> ByExtension = new(StringComparer.OrdinalIgnoreCase)
     {
         [".jpg"] = ImageFormat.Jpeg, [".jpeg"] = ImageFormat.Jpeg, [".jpe"] = ImageFormat.Jpeg, [".jfif"] = ImageFormat.Jpeg,
+        [".jif"] = ImageFormat.Jpeg, [".jfi"] = ImageFormat.Jpeg, [".pjpeg"] = ImageFormat.Jpeg, [".pjp"] = ImageFormat.Jpeg,
         [".jxr"] = ImageFormat.JpegXr, [".wdp"] = ImageFormat.JpegXr, [".hdp"] = ImageFormat.JpegXr,
-        [".png"] = ImageFormat.Png,
+        [".png"] = ImageFormat.Png, [".apng"] = ImageFormat.Png,
         [".gif"] = ImageFormat.Gif,
         [".webp"] = ImageFormat.Webp,
         [".bmp"] = ImageFormat.Bmp,
         [".tif"] = ImageFormat.Tiff, [".tiff"] = ImageFormat.Tiff,
         [".ico"] = ImageFormat.Ico, [".icon"] = ImageFormat.Ico,
         [".heic"] = ImageFormat.Heif, [".heif"] = ImageFormat.Heif, [".hif"] = ImageFormat.Heif,
-        [".avif"] = ImageFormat.Avif,
-        [".psd"] = ImageFormat.Psd,
-        [".svg"] = ImageFormat.Svg,
+        [".heics"] = ImageFormat.Heif, [".heifs"] = ImageFormat.Heif,
+        [".avif"] = ImageFormat.Avif, [".avifs"] = ImageFormat.Avif,
+        [".psd"] = ImageFormat.Psd, [".psb"] = ImageFormat.Psd,
+        [".svg"] = ImageFormat.Svg, [".svgz"] = ImageFormat.Svg,
         [".dds"] = ImageFormat.Dds,
         [".pdf"] = ImageFormat.Pdf,
         [".jxl"] = ImageFormat.Jxl
     };
+
+    /// <summary>Every extension with a format of its own; Fly can open them all.</summary>
+    public static IEnumerable<string> Extensions => ByExtension.Keys;
 
     /// <summary>The format an extension names, else <see cref="ImageFormat.Raw"/> when <paramref name="codecs"/> has a
     /// RAW decoder for it, else <see cref="ImageFormat.Other"/>.</summary>

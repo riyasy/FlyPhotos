@@ -82,13 +82,19 @@
 			<uap:FileType>.jpe</uap:FileType>
 			<uap:FileType>.jpg</uap:FileType>
 			<uap:FileType>.jfif</uap:FileType>
+			<uap:FileType>.jif</uap:FileType>
+			<uap:FileType>.jfi</uap:FileType>
+			<uap:FileType>.pjpeg</uap:FileType>
+			<uap:FileType>.pjp</uap:FileType>
 			<uap:FileType>.exif</uap:FileType>
 			<uap:FileType>.png</uap:FileType>
+			<uap:FileType>.apng</uap:FileType>
 			<uap:FileType>.tiff</uap:FileType>
 			<uap:FileType>.tif</uap:FileType>
 			
 			<!-- Modern and Other Formats -->
 			<uap:FileType>.wdp</uap:FileType>
+			<uap:FileType>.hdp</uap:FileType>
 			<uap:FileType>.jxr</uap:FileType>
 			<uap:FileType>.dds</uap:FileType>
 			<uap:FileType>.heic</uap:FileType>
@@ -144,7 +150,9 @@
 			
 			<!-- Supports implemented by Fly -->
 			<uap:FileType>.psd</uap:FileType>
+			<uap:FileType>.psb</uap:FileType>
 			<uap:FileType>.svg</uap:FileType>
+			<uap:FileType>.svgz</uap:FileType>
 
 			<!-- ImageMagick formats -->
 			<uap:FileType>.cin</uap:FileType>

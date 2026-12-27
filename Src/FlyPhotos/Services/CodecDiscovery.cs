@@ -86,6 +86,8 @@ internal static class CodecDiscovery
 
         foreach (var codecInfo in _codecInfoList)
             SupportedExtensions.UnionWith(codecInfo.FileExtensions);
+        // Aliases no codec lists (.apng, .jfi) but Fly opens.
+        SupportedExtensions.UnionWith(ImageFormats.Extensions);
 
         _rawlerRawExtensions.UnionWith(GetRawlerSupportedExtensions_FromSnapShot());
 
@@ -97,7 +99,7 @@ internal static class CodecDiscovery
     public static CodecSupport Support { get; }
 
     /// <summary>Extensions decoded by the native libheif decoder (FlyNativeLibHeif).</summary>
-    private static readonly string[] HeifExtensions = [".heic", ".heif", ".hif", ".avif"];
+    private static readonly string[] HeifExtensions = [".heic", ".heif", ".hif", ".heics", ".heifs", ".avif", ".avifs"];
 
     // Return type MUST stay concrete List (not IReadOnlyList). Under Native AOT the CsWinRT
     // optimizer pre-bakes the CCW vtable from this declared type when the result flows into
@@ -110,8 +112,8 @@ internal static class CodecDiscovery
     {
         var list = new List<CodecInfo>
         {
-            new() { FriendlyName = "PSD Decoder", Type = "Fly", FileExtensions = [".psd"] },
-            new() { FriendlyName = "SVG Decoder", Type = "Fly", FileExtensions = [".svg"] },
+            new() { FriendlyName = "PSD Decoder", Type = "Fly", FileExtensions = [".psd", ".psb"] },
+            new() { FriendlyName = "SVG Decoder", Type = "Fly", FileExtensions = [".svg", ".svgz"] },
             new() { FriendlyName = "HEIC Decoder", Type = "Fly", FileExtensions = [.. HeifExtensions] },
             new() { FriendlyName = "DDS Decoder", Type = "Fly", FileExtensions = [".dds"] },
             new() { FriendlyName = "JPEG XL Decoder", Type = "Fly", FileExtensions = [".jxl"] },
