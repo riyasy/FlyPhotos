@@ -1,9 +1,7 @@
 #nullable enable
 
 using System;
-using System.IO;
 using System.Runtime.Intrinsics;
-using System.Threading.Tasks;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Infra.Interop;
 using ImageMagick;
@@ -14,41 +12,16 @@ namespace FlyPhotos.Display.ImageReading;
 internal static class MagickNetWrap
 {
     /// <summary>
-    /// Fully decodes an image with ImageMagick and returns a preview resized to fit within
-    /// <paramref name="maxDimension"/> on the longest side. Small images are uploaded as raw BGRA
-    /// pixel buffers to avoid an encode/decode round-trip. Large images are resized and encoded
-    /// to a compact JPEG stream (Q80) before being handed to Win2D.
+    /// Fully decodes an image with ImageMagick and returns a preview shrunk to fit within
+    /// <paramref name="maxDimension"/> on the longest side, with its transparency.
     /// </summary>
-    public static async Task<PreviewDisplayItem> GetResized(ICanvasResourceCreatorWithDpi resourceCreator, string path, uint maxDimension = 800)
+    public static PreviewDisplayItem GetResized(ICanvasResourceCreatorWithDpi resourceCreator, string path, uint maxDimension = 800)
     {
         using var image = new MagickImage(path);
         image.AutoOrient();
-
         var metadata = new ImageMetadata(image.Width, image.Height);
-
-        CanvasBitmap bitmap;
-        if (image.Width <= maxDimension && image.Height <= maxDimension)
-        {
-            bitmap = Upload(resourceCreator, image, null);
-        }
-        else
-        {
-            // Large image: resize first, then encode to a compact JPEG stream.
-            // Q80 is indistinguishable from Q95 at thumbnail sizes and produces
-            // a much smaller buffer for CanvasBitmap.LoadAsync to decode.
-            var geometry = new MagickGeometry(maxDimension, maxDimension) { Greater = true };
-            image.Resize(geometry);
-
-            using var stream = new MemoryStream(256 * 1024); // pre-size to avoid repeated doublings
-            image.Format = MagickFormat.Jpeg;
-            image.Quality = 80;
-            await image.WriteAsync(stream);
-
-            using var jpeg = ClosableStream.Open(stream);
-            bitmap = await CanvasBitmap.LoadAsync(resourceCreator, jpeg.Stream);
-        }
-
-        return new PreviewDisplayItem(bitmap, Origin.Disk, metadata);
+        image.Resize(new MagickGeometry(maxDimension, maxDimension) { Greater = true }); // Greater: never enlarges
+        return new PreviewDisplayItem(Upload(resourceCreator, image, null), Origin.Disk, metadata);
     }
 
     /// <summary>

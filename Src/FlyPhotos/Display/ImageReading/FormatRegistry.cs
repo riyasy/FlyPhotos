@@ -65,8 +65,10 @@ internal static class FormatRegistry
     private static readonly PreviewDecoder[] OnlyWicResized = [Decoders.WicResized];
     /// <summary>First open of HEIF and AVIF.</summary>
     private static readonly PreviewDecoder[] OnlyHeifEmbedded = [Decoders.HeifEmbeddedOnly];
-    /// <summary>First open and preview of PSD.</summary>
+    /// <summary>First open of PSD.</summary>
     private static readonly PreviewDecoder[] OnlyPsdEmbedded = [Decoders.PsdEmbedded];
+    /// <summary>Preview of PSD: the stored thumbnail, else a resized full decode.</summary>
+    private static readonly PreviewDecoder[] PsdPreview = [Decoders.PsdEmbedded, Decoders.MagickResized];
     /// <summary>Preview of DDS.</summary>
     private static readonly PreviewDecoder[] OnlyDdsResized = [Decoders.DdsResized];
     /// <summary>Preview of SVG.</summary>
@@ -184,7 +186,7 @@ internal static class FormatRegistry
             // PSD's embedded preview is used even with open-exit-zoom: full Magick decode is slow.
             ImageFormat.Psd => new FormatPlan(
                 FirstOpenEmbedded: OnlyPsdEmbedded,
-                Preview: OnlyPsdEmbedded,
+                Preview: PsdPreview,
                 Hq: OnlyMagickHq,
                 Tiled: GenericTiled(hasWic, hasMagick)),
 

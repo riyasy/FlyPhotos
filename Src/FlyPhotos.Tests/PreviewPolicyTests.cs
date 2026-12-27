@@ -453,6 +453,49 @@ public sealed class PreviewPolicyTests
         }
     }
 
+    /// <summary>A PSD without a stored thumbnail is decoded in the heavy lane; a shrunk Magick preview keeps its transparency.</summary>
+    [TestMethod]
+    [DataRow(".psd")]
+    [DataRow(".tga")]
+    public async Task Magick_preview_is_heavy_shrunk_and_transparent(string extension)
+    {
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        ImagePipeline.Initialize(ctrl);
+        var path = Path.Combine(Path.GetTempPath(), "FlyMagickPreview_" + Guid.NewGuid().ToString("N") + extension);
+        try
+        {
+            // Left half opaque blue, right half red but fully transparent: the red must not show.
+            using (var img = new MagickImage(new MagickColor("#FF000000"), 1200, 900))
+            using (var left = new MagickImage(MagickColors.Blue, 600, 900))
+            {
+                img.Composite(left, 0, 0, CompositeOperator.Copy);
+                img.Write(path);
+            }
+
+            using var file = new ImageFile(path);
+            var (light, _) = await ImagePipeline.DecodePreviewWithTraceAsync(ctrl, file, PreviewCost.Light);
+            Assert.AreEqual(PreviewOutcomeKind.NeedsHeavy, light.Kind);
+
+            var steps = new List<string>();
+            var (heavy, _) = await ImagePipeline.DecodePreviewWithTraceAsync(ctrl, file, PreviewCost.Heavy, light.Hint, steps.Add);
+            CollectionAssert.AreEqual(new[] { "MagickResized" }, steps);
+            var item = heavy.Item!;
+            try
+            {
+                Assert.AreEqual((800u, 600u), (item.Bitmap.SizeInPixels.Width, item.Bitmap.SizeInPixels.Height));
+                Assert.AreEqual((1200.0, 900.0), (item.Metadata!.FullWidth, item.Metadata.FullHeight));
+                var pixels = item.Bitmap.GetPixelColors(0, 300, 800, 1);
+                Assert.AreEqual(Windows.UI.Color.FromArgb(255, 0, 0, 255), pixels[100]);
+                Assert.AreEqual(Windows.UI.Color.FromArgb(0, 0, 0, 0), pixels[700]);
+            }
+            finally { item.Release(); }
+        }
+        finally
+        {
+            try { File.Delete(path); } catch (IOException) { }
+        }
+    }
+
     [TestMethod]
     public async Task Oversized_jpeg_named_psd_gets_a_jpeg_preview_on_first_open()
     {

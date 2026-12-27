@@ -70,6 +70,8 @@ public sealed class DecoderChainsTests
         CollectionAssert.AreEqual(new[] { WicEmbedded, MagicScalerStreaming, MagickResized }, Plan(".jpg").Preview);
         CollectionAssert.AreEqual(new[] { WicEmbedded, WicResized }, Plan(".tif").Preview);
         CollectionAssert.AreEqual(new[] { MagickResized }, Plan(".tga").Preview);
+        CollectionAssert.AreEqual(new[] { PsdEmbedded, MagickResized }, Plan(".psd").Preview);
+        CollectionAssert.AreEqual(new[] { PsdEmbedded }, Plan(".psd").FirstOpenEmbedded, "the full image follows at once");
     }
 
     [TestMethod]

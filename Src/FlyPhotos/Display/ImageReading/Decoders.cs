@@ -229,8 +229,8 @@ internal static class Decoders
         Cost = PreviewCostRule.Magick,
         HeaderProbe = ProbeKind.Magick,
         AcceptsAnyFormat = true,
-        Execute = PreviewDecoder.FromPath(async (ctrl, path, _) =>
-            PreviewStepResult.Decoded(await MagickNetWrap.GetResized(ctrl, path)))
+        Execute = PreviewDecoder.FromPath((ctrl, path, _) =>
+            Task.FromResult(PreviewStepResult.Decoded(MagickNetWrap.GetResized(ctrl, path))))
     };
 
     /// <summary>The JPEG thumbnail stored in a PSD / PSB.</summary>
