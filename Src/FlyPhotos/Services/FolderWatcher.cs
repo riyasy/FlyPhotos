@@ -56,6 +56,9 @@ internal sealed class FolderWatcher : IDisposable
     private readonly HashSet<string> _pendingRemoves = new(StringComparer.OrdinalIgnoreCase);
     // Current name -> the name the file had when the batch started, so a chain a->b->c reports a->c.
     private readonly Dictionary<string, string> _pendingRenames = new(StringComparer.OrdinalIgnoreCase);
+    // The latest delete and the removal it queued (null for a new file), kept until the next create or rename:
+    // Windows reports a change of case only as a delete directly followed by the rename.
+    private (string Path, string? Removal)? _lastDelete;
     // Events were lost (OnError): the next batch is a rescan and the pending lists were dropped.
     private bool _rescan;
     // A Flush is scheduled or running, so further events don't schedule another.
@@ -99,35 +102,47 @@ internal sealed class FolderWatcher : IDisposable
         {
             // A Changed event for a file that is not pending is an edit of a listed file — not tracked.
             if (e.ChangeType == WatcherChangeTypes.Changed && !_pendingAdds.ContainsKey(e.FullPath)) return;
+            if (e.ChangeType == WatcherChangeTypes.Created) _lastDelete = null;
             _pendingAdds[e.FullPath] = Environment.TickCount64;
             ArmTimer();
         }
     }
 
     // Thread pool. A supported file was deleted.
-    private void OnDeleted(object sender, FileSystemEventArgs e)
+    // Internal, like OnRenamed, so tests can put a batch between the two events of a change of case.
+    internal void OnDeleted(object? sender, FileSystemEventArgs e)
     {
         if (!_isSupported(e.FullPath)) return;
         lock (_lock)
         {
-            RemoveLocked(e.FullPath);
+            _lastDelete = (e.FullPath, RemoveLocked(e.FullPath));
             ArmTimer();
         }
     }
 
     // Caller holds _lock. The file at `path` is gone: a not-yet-reported new file is simply dropped, and a
-    // renamed one is reported as the removal of the name it started the batch with.
-    private void RemoveLocked(string path)
+    // renamed one is reported as the removal of the name it started the batch with. Returns the queued removal.
+    private string? RemoveLocked(string path)
     {
-        if (_pendingAdds.Remove(path)) return;
-        _pendingRemoves.Add(_pendingRenames.Remove(path, out var original) ? original : path);
+        if (_pendingAdds.Remove(path)) return null;
+        var removal = _pendingRenames.Remove(path, out var original) ? original : path;
+        _pendingRemoves.Add(removal);
+        return removal;
+    }
+
+    // Caller holds _lock. The deleted file is still there: pending again as what it was. If its removal went out
+    // in a batch meanwhile, the consumer no longer has it, so it is a new file.
+    private void UndoDeleteLocked(string path, string? removal)
+    {
+        if (removal != null && _pendingRemoves.Remove(removal)) _pendingRenames[path] = removal;
+        else _pendingAdds[path] = Environment.TickCount64;
     }
 
     // Supported -> supported with the same extension is a rename (the same photo, new name). Otherwise either
     // side may be unsupported: "x.tmp" -> "x.png" is how many tools finish writing an image (an addition), and
     // "x.png" -> "x.bak" takes an image away (a removal). A changed image extension ("x.png" -> "x.jpg") is a
     // removal plus an addition, since the photo's format-derived flags would no longer hold.
-    private void OnRenamed(object sender, RenamedEventArgs e)
+    internal void OnRenamed(object? sender, RenamedEventArgs e)
     {
         bool oldSupported = _isSupported(e.OldFullPath);
         bool newSupported = _isSupported(e.FullPath);
@@ -136,8 +151,9 @@ internal sealed class FolderWatcher : IDisposable
             StringComparison.OrdinalIgnoreCase);
         lock (_lock)
         {
-            // Windows reports a change of case only as a delete, then the rename: the file never went away.
-            if (e.OldFullPath.Equals(e.FullPath, StringComparison.OrdinalIgnoreCase)) _pendingRemoves.Remove(e.FullPath);
+            if (_lastDelete is var (path, removal) && path.Equals(e.OldFullPath, StringComparison.OrdinalIgnoreCase))
+                UndoDeleteLocked(path, removal);
+            _lastDelete = null;
             if (!newSupported)
                 RemoveLocked(e.OldFullPath);
             else if (!oldSupported || _pendingAdds.Remove(e.OldFullPath))
@@ -164,6 +180,7 @@ internal sealed class FolderWatcher : IDisposable
             _pendingAdds.Clear();
             _pendingRemoves.Clear();
             _pendingRenames.Clear();
+            _lastDelete = null;
             ArmTimer();
         }
     }
@@ -181,7 +198,7 @@ internal sealed class FolderWatcher : IDisposable
     // the lock), the removals and the renames. Re-arms itself while new files are still being written.
     private void Flush()
     {
-        List<string>? candidates = null;
+        List<(string Path, long Tick)>? candidates = null;
         bool rescan;
         lock (_lock)
         {
@@ -196,7 +213,7 @@ internal sealed class FolderWatcher : IDisposable
             if (!rescan)
                 foreach (var (path, tick) in _pendingAdds)
                     if (now - tick >= _quietMs)
-                        (candidates ??= []).Add(path);
+                        (candidates ??= []).Add((path, tick));
         }
         if (rescan)
         {
@@ -206,24 +223,29 @@ internal sealed class FolderWatcher : IDisposable
 
         // Probing opens files, so it runs outside the lock; events keep arriving meanwhile. A file that is
         // ready or gone is settled; one still being written stays pending for the next tick.
-        List<FileStamp>? ready = null;
-        List<string>? settled = null;
+        List<(string Path, long Tick, FileStamp? Stamp)>? settled = null;
         if (candidates != null)
-            foreach (var path in candidates)
+            foreach (var (path, tick) in candidates)
             {
                 var result = Probe(path, out var stamp);
                 if (result == ProbeResult.Busy) continue;
-                (settled ??= []).Add(path);
-                if (result == ProbeResult.Ready) (ready ??= []).Add(stamp);
+                (settled ??= []).Add((path, tick, result == ProbeResult.Ready ? stamp : null));
             }
 
+        List<FileStamp>? ready = null;
         FolderChanges? changes = null;
         lock (_lock)
         {
             if (_disposed) return;
             _timerArmed = false;
             if (settled != null)
-                foreach (var p in settled) _pendingAdds.Remove(p);
+                foreach (var (path, tick, stamp) in settled)
+                {
+                    // Deleted, renamed or written to since its probe: the result no longer holds.
+                    if (!_pendingAdds.TryGetValue(path, out var latest) || latest != tick) continue;
+                    _pendingAdds.Remove(path);
+                    if (stamp is { } s) (ready ??= []).Add(s);
+                }
 
             // A removal whose path is being re-created (a file replaced in place: delete, then write) waits for
             // the new file, so both arrive in one batch and the consumer can keep the viewer on it.

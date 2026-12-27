@@ -155,6 +155,81 @@ public sealed class FolderWatcherTests
     }
 
     [TestMethod]
+    public void New_image_changed_in_case_before_it_is_reported_is_just_added_under_its_new_name()
+    {
+        File.WriteAllBytes(P("NEW.PNG"), [1]);
+        File.Move(P("NEW.PNG"), P("new.png"));
+
+        WaitUntil(() => _batches.Count > 0, "a batch");
+        Settle();
+        CollectionAssert.AreEqual(new[] { "new.png" }, Added.ToArray());
+        Assert.AreEqual(0, Renamed.Count);
+        Assert.AreEqual(0, Removed.Count);
+    }
+
+    [TestMethod]
+    public void Rename_then_change_of_case_within_one_batch_reports_first_to_last()
+    {
+        WaitForAdded("a.png");
+
+        File.Move(P("a.png"), P("b.png"));
+        File.Move(P("b.png"), P("B.png"));
+
+        WaitUntil(() => Renamed.Count > 0, "rename seen");
+        Settle();
+        CollectionAssert.AreEqual(new[] { ("a.png", "B.png") }, Renamed);
+        Assert.AreEqual(0, Removed.Count);
+    }
+
+    [TestMethod]
+    public void Deleted_image_stays_removed_when_another_takes_its_name_and_changes_case()
+    {
+        WaitForAdded("gone.png");
+        WaitForAdded("other.png");
+
+        File.Delete(P("gone.png"));
+        File.Move(P("other.png"), P("gone.png"));
+        File.Move(P("gone.png"), P("GONE.png"));
+
+        WaitUntil(() => Renamed.Count > 0, "rename seen");
+        Settle();
+        CollectionAssert.AreEqual(new[] { ("other.png", "GONE.png") }, Renamed);
+        CollectionAssert.AreEqual(new[] { "gone.png" }, Removed.ToArray());
+    }
+
+    [TestMethod]
+    public void Replaced_image_that_changes_case_is_reported_as_removed_and_added()
+    {
+        WaitForAdded("swap.png");
+        _batches.Clear();
+
+        File.Delete(P("swap.png"));
+        File.WriteAllBytes(P("swap.png"), [9, 9]);
+        File.Move(P("swap.png"), P("SWAP.png"));
+
+        WaitUntil(() => _batches.Count > 0, "a batch");
+        Settle();
+        CollectionAssert.AreEqual(new[] { "swap.png" }, Removed.ToArray());
+        CollectionAssert.AreEqual(new[] { "SWAP.png" }, Added.ToArray());
+        Assert.AreEqual(0, Renamed.Count);
+    }
+
+    [TestMethod]
+    public void Change_of_case_split_over_two_batches_is_a_removal_then_an_addition()
+    {
+        WaitForAdded("split.png");
+        _batches.Clear();
+
+        // Raised directly: a batch between the two events can't be forced with a real rename.
+        _watcher.OnDeleted(null, new FileSystemEventArgs(WatcherChangeTypes.Deleted, _dir, "split.png"));
+        WaitUntil(() => Removed.Contains("split.png"), "split.png removed");
+        _watcher.OnRenamed(null, new RenamedEventArgs(WatcherChangeTypes.Renamed, _dir, "SPLIT.png", "split.png"));
+
+        WaitUntil(() => Added.Contains("SPLIT.png"), "SPLIT.png added");
+        Assert.AreEqual(0, Renamed.Count);
+    }
+
+    [TestMethod]
     public void Rename_chain_within_one_batch_reports_first_to_last()
     {
         WaitForAdded("a.png");
@@ -211,6 +286,28 @@ public sealed class FolderWatcherTests
 
         Settle();
         Assert.IsFalse(Added.Contains("flash.png"));
+    }
+
+    [TestMethod]
+    public void Images_deleted_while_new_ones_are_checked_do_not_stay_added()
+    {
+        // A steady stream, each file deleted at about the age it is checked at, so every batch has some
+        // that go between their check and the batch.
+        var alive = new Queue<(string Path, long Born)>();
+        var end = Environment.TickCount64 + QuietMs * 15;
+        for (int i = 0; Environment.TickCount64 < end || alive.Count > 0; i++)
+        {
+            if (Environment.TickCount64 < end)
+            {
+                alive.Enqueue((P($"tmp_{i}.png"), Environment.TickCount64));
+                File.WriteAllBytes(P($"tmp_{i}.png"), [1]);
+            }
+            while (alive.TryPeek(out var f) && Environment.TickCount64 - f.Born > QuietMs * 5 / 4)
+                File.Delete(alive.Dequeue().Path);
+        }
+
+        Settle();
+        WaitUntil(() => Added.IsSubsetOf(Removed), "every added file, now deleted, reported as removed");
     }
 
     [TestMethod]
