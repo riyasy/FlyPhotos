@@ -63,7 +63,7 @@ internal interface IPhotoDecoder
 }
 
 /// <summary>
-/// The real <see cref="IPhotoDecoder"/>: <see cref="ImageReader"/>'s chains and the SQLite disk cache. Stateless apart
+/// The real <see cref="IPhotoDecoder"/>: <see cref="ImagePipeline"/> and the SQLite disk cache. Stateless apart
 /// from the device, so any number of loads may run at once on the thread pool; the prefetch cache's job limits decide
 /// how many do. See <see cref="IPhotoDecoder"/> for what each member does.
 /// </summary>
@@ -76,45 +76,47 @@ internal sealed class PhotoDecoder : IPhotoDecoder
     public PhotoDecoder(ICanvasResourceCreatorWithDpi device)
     {
         _device = device;
-        ImageReader.Initialize(device); // the indicators are made lazily, once the device is up
+        ImagePipeline.Initialize(device); // the indicators are made lazily, once the device is up
     }
 
     // Touching the instance opens the SQLite database.
     public void WarmUp() => _ = DiskCacherWithSqlite.Instance;
 
-    // The special first-photo reader may return the HQ outright (a small file is decoded in full at once).
+    // The special first-photo path may bring the HQ straight away (a small file is decoded in full at once).
     public async Task<bool> LoadFirstPreview(Photo photo)
     {
-        var first = await Task.Run(() => ImageReader.GetFirstPreviewSpecialHandlingAsync(_device, photo.FilePath));
-        switch (first)
+        var outcome = await Task.Run(() => ImagePipeline.LoadFirstPhotoAsync(_device, photo.FilePath));
+        if (outcome.IsOversized) photo.Slots.KnownOversized = true;
+        switch (outcome.Kind)
         {
-            case null:
-                photo.Slots.KnownOversized = true;
+            case FirstLoadKind.PreviewLoaded:
+                photo.Slots.TryAttachPreview((PreviewDisplayItem)outcome.Item!);
                 return true;
-            case PreviewDisplayItem preview:
-                photo.Slots.TryAttachPreview(preview);
+            case FirstLoadKind.DeferToTiledHq:
                 return true;
-            case HqDisplayItem hq:
-                photo.Slots.TryAttachHq(hq);
-                break;
+            case FirstLoadKind.HqLoaded:
+            case FirstLoadKind.Failed:
+                photo.Slots.TryAttachHq((HqDisplayItem)outcome.Item!);
+                return false;
+            default:
+                return false;
         }
-        return false;
     }
 
     // Thread pool. Goes straight to the tiled reader when the photo is already known to be too large for the GPU.
     public Task<HqDisplayItem?> LoadHq(Photo photo, bool allowLarge, CancellationToken ct) => Task.Run(async () =>
     {
         var slots = photo.Slots;
-        var (hq, oversized) = await ImageReader.GetHqImage(_device, photo.FilePath,
+        var outcome = await ImagePipeline.LoadHqAsync(_device, photo.FilePath,
             slots.IsKnownOversized(_device.Device.MaximumBitmapSizeInPixels), allowLarge, ct);
-        if (oversized) slots.KnownOversized = true; // a deferred neighbour skips the doomed normal decode next time
-        if (hq is TiledHqDisplayItem tiled) await HealCachedPreviewSize(photo, tiled);
-        return hq;
+        if (outcome.IsOversized) slots.KnownOversized = true; // a deferred neighbour skips the doomed normal decode next time
+        if (outcome.Item is TiledHqDisplayItem tiled) await HealCachedPreviewSize(photo, tiled);
+        return outcome.Item;
     });
 
     public Task<PreviewOutcome> LoadPreview(Photo photo, PreviewCost maxCost, PreviewHint hint = default,
         CancellationToken ct = default) =>
-        Task.Run(() => ImageReader.GetPreview(_device, photo.FilePath, maxCost, hint, ct));
+        Task.Run(() => ImagePipeline.LoadPreviewAsync(_device, photo.FilePath, maxCost, hint, ct));
 
     public bool IsOversized(ImageSize size) => size.IsOversized(_device.Device.MaximumBitmapSizeInPixels);
 
@@ -174,10 +176,10 @@ internal sealed class PhotoDecoder : IPhotoDecoder
     public Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, int width, int height) =>
         Task.Run(() => PutInDiskCache(path, preview, width, height));
 
-    // The shared indicator items, made once by ImageReader.
-    public DisplayItem LoadingIndicator => ImageReader.GetLoadingIndicator();
-    public HqDisplayItem HqFailed() => ImageReader.GetHqFailedIndicator();
-    public PreviewDisplayItem PreviewFailed() => ImageReader.GetPreviewFailedIndicator();
+    // The shared indicator items, made once by ImagePipeline.
+    public DisplayItem LoadingIndicator => ImagePipeline.GetLoadingIndicator();
+    public HqDisplayItem HqFailed() => ImagePipeline.GetHqFailedIndicator();
+    public PreviewDisplayItem PreviewFailed() => ImagePipeline.GetPreviewFailedIndicator();
 
     /// <summary>
     /// Older builds cached a failed large image's preview with the error icon's size as the photo's size,

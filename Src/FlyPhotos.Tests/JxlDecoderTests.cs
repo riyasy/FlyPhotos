@@ -127,8 +127,9 @@ public sealed class JxlDecoderTests
     public async Task Oversized_check_of_a_truncated_file_uses_its_header()
     {
         using var file = new ImageFile(Save(Convert.FromBase64String(Tiles1500)[..40], "oversizedCut"));
-        Assert.IsTrue(await LargeImageReader.IsOversizedAsync(file, 1024));
-        Assert.AreEqual(new ImageSize(1500, 1100), file.Size);
+        var (oversized, probe) = await ImageHeaderProbe.IsOversizedAsync(file, ImageFormat.Jxl, default, 1024);
+        Assert.IsTrue(oversized);
+        Assert.AreEqual(new ImageSize(1500, 1100), probe.Size);
     }
 
     [TestMethod]

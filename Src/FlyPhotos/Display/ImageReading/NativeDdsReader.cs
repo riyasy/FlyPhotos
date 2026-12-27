@@ -15,7 +15,7 @@ internal static class NativeDdsReader
     /// <summary>
     /// The full-size top mip level, capped at the GPU's maximum bitmap size. A DDS is at most 16384 px (the
     /// D3D11 limit), which most GPUs can hold as is; an older GPU limited to 8192 gets a downscaled image
-    /// instead of an error. So a DDS is never "oversized" and needs no tiled path (see ImageReader.IsOversized).
+    /// instead of an error. So a DDS is never "oversized" and needs no tiled path (see FormatRegistry).
     /// </summary>
     public static HqDisplayItem GetHq(ICanvasResourceCreatorWithDpi ctrl, string path)
     {

@@ -32,14 +32,9 @@ internal static class IcoReader
     /// Opens an ICO file for high-quality display. A single-frame icon becomes a plain static item;
     /// a multi-frame one becomes a multi-page item whose pages run from the largest frame downwards.
     /// </summary>
-    public static async Task<HqDisplayItem?> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file)
+    public static async Task<HqStepResult> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file)
     {
         var decoder = await BitmapDecoder.CreateAsync(await file.GetStreamAsync());
-        // GIF, WebP or PNG data in an .ico: null, so the header check sends it to its own (animating) reader.
-        // Anything else WIC can read still decodes here, as before.
-        var codec = decoder.DecoderInformation.CodecId;
-        if (codec == BitmapDecoder.GifDecoderId || codec == BitmapDecoder.WebpDecoderId || codec == BitmapDecoder.PngDecoderId)
-            return null;
         var order = await GetFramesLargestFirstAsync(decoder);
 
         // Page 1 is the largest frame; it also sizes the initial view via Photo.GetActualSize().
@@ -51,9 +46,10 @@ internal static class IcoReader
         ColorManagement.FromSrgb?.Apply(pixels, width, height); // icons carry no profile: sRGB
         var bitmap = ToBitmap(ctrl, pixels, width, height);
 
-        return bytes != null
+        HqDisplayItem item = bytes != null
             ? new MultiPageHqDisplayItem(bitmap, Origin.Disk, bytes, order)
             : new StaticHqDisplayItem(bitmap, Origin.Disk);
+        return HqStepResult.Decoded(item);
     }
 
     /// <summary>

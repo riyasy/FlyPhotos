@@ -80,7 +80,7 @@ public sealed class ChromeParityTests
     private static async Task<double[]> FlyGrid(CanvasRenderTarget ctrl, string file, bool colorManaged, int w, int h)
     {
         AppConfig.Settings = new AppSettings { ColorManagement = colorManaged };
-        var (item, _) = await ImageReader.GetHqImage(ctrl, file);
+        var item = (await ImagePipeline.LoadHqAsync(ctrl, file)).Item;
         try
         {
             var size = item!.Bitmap.SizeInPixels;

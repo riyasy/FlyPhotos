@@ -1,6 +1,9 @@
 using System.Runtime.InteropServices;
+using FlyPhotos.Display.ImageReading;
+using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Infra.Interop;
 using FlyPhotos.Tests.Display.Harness;
+using Microsoft.Graphics.Canvas;
 
 namespace FlyPhotos.Tests;
 
@@ -171,13 +174,36 @@ public sealed class HeifDecoderTests
     }
 
     [TestMethod]
-    [DataRow("large_no_thumbnail.heic")]
-    [DataRow("quadrants.heic")]
-    [DataRow("quadrants.avif")]
-    public void Embedded_only_without_a_thumbnail_returns_null(string file)
+    [DataRow("large_no_thumbnail.heic", 1000, 500)]
+    [DataRow("quadrants.heic", 64, 64)]
+    [DataRow("quadrants.avif", 64, 64)]
+    public void Embedded_only_without_a_thumbnail_returns_null_but_reports_the_size(string file, int width, int height)
     {
-        Assert.IsNull(NativeHeifWrapper.DecodeThumbnail(Fixture(file), embeddedOnly: true));
-        Assert.AreEqual(HeifError.NoThumbnailFound, NativeHeifBridge.ExtractEmbeddedThumbnail(Fixture(file), out _));
+        Assert.IsNull(NativeHeifWrapper.DecodeThumbnail(Fixture(file), embeddedOnly: true, out int w, out int h));
+        Assert.AreEqual((width, height), (w, h));
+        Assert.AreEqual(HeifError.NoThumbnailFound, NativeHeifBridge.ExtractEmbeddedThumbnail(Fixture(file), out var buffer));
+        Assert.AreEqual(IntPtr.Zero, buffer.data); // nothing to free
+    }
+
+    [TestMethod]
+    [DataRow("large_no_thumbnail.heic", 800u, 400u)]
+    [DataRow("quadrants.avif", 64u, 64u)]
+    public async Task Preview_without_a_thumbnail_is_decoded_by_libheif_in_the_light_lane(string file, uint width, uint height)
+    {
+        AppConfig.Settings = new AppSettings();
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        ImagePipeline.Initialize(ctrl);
+
+        var steps = new List<string>();
+        using var image = new ImageFile(Fixture(file));
+        var (outcome, _) = await ImagePipeline.DecodePreviewWithTraceAsync(ctrl, image, PreviewCost.Light, onAttempt: steps.Add);
+        try
+        {
+            CollectionAssert.AreEqual(new[] { "HeifEmbeddedOnly", "HeifResized" }, steps, string.Join(" -> ", steps));
+            Assert.AreEqual(PreviewOutcomeKind.Loaded, outcome.Kind);
+            Assert.AreEqual((width, height), (outcome.Item!.Bitmap.SizeInPixels.Width, outcome.Item.Bitmap.SizeInPixels.Height));
+        }
+        finally { outcome.Item?.Release(); }
     }
 
     // ---- Animated AVIF ------------------------------------------------------------------------------------

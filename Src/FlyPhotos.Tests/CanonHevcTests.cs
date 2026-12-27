@@ -106,7 +106,7 @@ public sealed class CanonHevcTests
             }
             hdr++;
             var sw = Stopwatch.StartNew();
-            var preview = (PreviewDisplayItem?)await ImageReader.Run(DecodeStep.LibRawEmbedded, ctrl, new ImageFile(path));
+            var preview = (await Decoders.LibRawEmbedded.Execute(ctrl, new ImageFile(path), CancellationToken.None)).Item;
             long previewMs = sw.ElapsedMilliseconds;
             Assert.IsNotNull(preview, name);
             var p = preview.Bitmap.SizeInPixels;
@@ -114,28 +114,28 @@ public sealed class CanonHevcTests
             preview.Release();
 
             sw.Restart();
-            var hq = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.LibRawHq, ctrl, new ImageFile(path));
+            var hq = (StaticHqDisplayItem?)(await Decoders.LibRawHq.Execute(ctrl, new ImageFile(path), CancellationToken.None)).Item;
             long hqMs = sw.ElapsedMilliseconds;
             Assert.IsNotNull(hq, name);
             var h = hq.Bitmap.SizeInPixels;
             hq.Release();
 
             sw.Restart();
-            var rawler = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.Rawler, ctrl, new ImageFile(path));
+            var rawler = (StaticHqDisplayItem?)(await Decoders.Rawler.Execute(ctrl, new ImageFile(path), CancellationToken.None)).Item;
             long rawlerMs = sw.ElapsedMilliseconds;
             Assert.IsNotNull(rawler, name);
             var r = rawler.Bitmap.SizeInPixels;
             rawler.Release();
 
             sw.Restart();
-            var developed = (PreviewDisplayItem?)await ImageReader.Run(DecodeStep.LibRawDeveloped, ctrl, new ImageFile(path));
+            var developed = (await Decoders.LibRawDeveloped.Execute(ctrl, new ImageFile(path), CancellationToken.None)).Item;
             long developMs = sw.ElapsedMilliseconds;
             developed?.Release();
 
             // The full develop "Decode RAW data" on runs, for comparison.
             AppConfig.Settings.DecodeRawData = true;
             sw.Restart();
-            var full = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.LibRawHq, ctrl, new ImageFile(path));
+            var full = (StaticHqDisplayItem?)(await Decoders.LibRawHq.Execute(ctrl, new ImageFile(path), CancellationToken.None)).Item;
             long fullMs = sw.ElapsedMilliseconds;
             var f = full!.Bitmap.SizeInPixels;
             full.Release();
@@ -165,7 +165,7 @@ public sealed class CanonHevcTests
         {
             AppConfig.Settings = new AppSettings { DecodeRawData = true, ColorManagement = color };
             using var image = new ImageFile(path);
-            var hq = await WicReader.GetHq(ctrl, image, isRaw: true);
+            var hq = (await WicReader.GetHq(ctrl, image, isRaw: true)).Item!;
             var size = hq.Bitmap.SizeInPixels;
             hq.Release();
             Assert.IsTrue(size.Width > 5000, $"{Path.GetFileName(path)}, colour {color}: {size.Width}x{size.Height}");

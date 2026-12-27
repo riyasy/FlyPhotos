@@ -13,17 +13,16 @@ namespace FlyPhotos.Display.ImageReading;
 internal static class NativeJxlReader
 {
     /// <summary>
-    /// The full image, colour managed; null when it is over the GPU's maximum bitmap size, with its size recorded
-    /// on <paramref name="file"/> so the tiled reader takes over without another probe.
+    /// The full image, colour managed; reports <see cref="HqStepStatus.Oversized"/> when it exceeds the GPU's
+    /// maximum bitmap size so the tiled reader takes over without another probe.
     /// </summary>
-    public static HqDisplayItem? GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file, CancellationToken ct)
+    public static HqStepResult GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file, CancellationToken ct)
     {
         using var image = NativeJxlWrapper.Decode(file.ReleaseForPathReader(), previewMax: 0,
             fullLimit: ctrl.Device.MaximumBitmapSizeInPixels, out var size, ct);
-        file.RecordSize(size.Width, size.Height);
-        if (image == null) return null;
+        if (image == null) return HqStepResult.Oversized(new ImageSize(size.Width, size.Height));
         ColorManagement.Convert(image);
-        return new StaticHqDisplayItem(image.ToBitmap(ctrl), Origin.Disk);
+        return HqStepResult.Decoded(new StaticHqDisplayItem(image.ToBitmap(ctrl), Origin.Disk));
     }
 
     /// <summary>A preview no larger than the strip's, from the DC pass when that is enough.</summary>
@@ -31,7 +30,6 @@ internal static class NativeJxlReader
     {
         using var image = NativeJxlWrapper.Decode(file.ReleaseForPathReader(), (int)WicFrame.PreviewMaxSize,
             fullLimit: 0, out var size, ct)!;
-        file.RecordSize(size.Width, size.Height);
         return new PreviewDisplayItem(image.ToBitmap(ctrl), Origin.Disk, new ImageMetadata(size.Width, size.Height));
     }
 }

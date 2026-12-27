@@ -29,7 +29,7 @@ internal static class NativeHeifReader
     /// <summary>
     /// Gets the high-quality primary image using the high-performance native HeifDecoder.
     /// </summary>
-    public static async Task<HqDisplayItem> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file)
+    public static async Task<HqStepResult> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file)
     {
         // On a share, decode from the bytes as the AVIF reader does, so an animation reuses them (one read).
         if (await file.GetBytesIfNetworkAsync() != null) return await NativeAvifReader.GetHq(ctrl, file);
@@ -37,6 +37,10 @@ internal static class NativeHeifReader
         // 1. Locally libheif reads the path itself, with our handle closed.
         using var heifImage = NativeHeifWrapper.DecodePrimaryImage(file.ReleaseForPathReader(), out bool isAnimated)
                               ?? throw new InvalidDataException("No primary image could be decoded");
+
+        int maxSize = ctrl.Device.MaximumBitmapSizeInPixels;
+        if (heifImage.Width > maxSize || heifImage.Height > maxSize)
+            return HqStepResult.Oversized(new ImageSize(heifImage.Width, heifImage.Height));
 
         // 2. An image sequence (e.g. an animated AVIF saved as .heic): AvifAnimator plays it from the file's
         //    bytes. Read before the bitmap exists, so a failed read leaves no GPU bitmap behind.
@@ -47,8 +51,9 @@ internal static class NativeHeifReader
         var canvasBitmap = heifImage.ToBitmap(ctrl);
 
         // 4. Return the complete display item.
-        if (animationBytes != null)
-            return new AnimatedHqDisplayItem(canvasBitmap, Origin.Disk, animationBytes, ImageFormat.Avif, color);
-        return new StaticHqDisplayItem(canvasBitmap, Origin.Disk);
+        HqDisplayItem item = animationBytes != null
+            ? new AnimatedHqDisplayItem(canvasBitmap, Origin.Disk, animationBytes, ImageFormat.Avif, color)
+            : new StaticHqDisplayItem(canvasBitmap, Origin.Disk);
+        return HqStepResult.Decoded(item);
     }
 }

@@ -52,11 +52,11 @@ public sealed class RawSweepTests
         foreach (var path in files)
         {
             AppConfig.Settings = new AppSettings { DecodeRawData = false, ColorManagement = Environment.GetEnvironmentVariable("FLY_RAW_SWEEP_CM") == "1" };
-            var lOff = await Run(DecodeStep.LibRawHq, ctrl, path, LibRawOffKind(path, out var lSpace), lSpace);
-            var rOff = await Run(DecodeStep.Rawler, ctrl, path, RawlerOffKind(ctrl, path, out var rSpace), rSpace);
+            var lOff = await Run(Decoders.LibRawHq, ctrl, path, LibRawOffKind(path, out var lSpace), lSpace);
+            var rOff = await Run(Decoders.Rawler, ctrl, path, RawlerOffKind(ctrl, path, out var rSpace), rSpace);
             AppConfig.Settings = new AppSettings { DecodeRawData = true, ColorManagement = Environment.GetEnvironmentVariable("FLY_RAW_SWEEP_CM") == "1" };
-            var lOn = await Run(DecodeStep.LibRawHq, ctrl, path, "develop", "sRGB");
-            var rOn = await Run(DecodeStep.Rawler, ctrl, path, "render", "sRGB");
+            var lOn = await Run(Decoders.LibRawHq, ctrl, path, "develop", "sRGB");
+            var rOn = await Run(Decoders.Rawler, ctrl, path, "render", "sRGB");
 
             var flags = new List<string>();
             Compare("OFF", lOff, rOff, flags, colourLimit: 30);
@@ -100,13 +100,13 @@ public sealed class RawSweepTests
         }
     }
 
-    private static async Task<Result> Run(DecodeStep step, CanvasRenderTarget ctrl, string path, string kind, string space)
+    private static async Task<Result> Run(HqDecoder step, CanvasRenderTarget ctrl, string path, string kind, string space)
     {
         var sw = Stopwatch.StartNew();
         try
         {
             using var file = new ImageFile(path);
-            var hq = (StaticHqDisplayItem?)await ImageReader.Run(step, ctrl, file);
+            var hq = (StaticHqDisplayItem?)(await step.Execute(ctrl, file, CancellationToken.None)).Item;
             long ms = sw.ElapsedMilliseconds;
             if (hq == null) return new Result("null", 0, 0, 0, ms, null, "");
             try

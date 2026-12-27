@@ -88,27 +88,24 @@ internal static class PngReader
     ///     files the raw file bytes are read for the animator; this is cheaper than a second full pixel decode
     ///     pass.
     /// </remarks>
-    public static async Task<HqDisplayItem?> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file)
+    public static async Task<HqStepResult> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file)
     {
         var (isAnimated, width, height) = await ReadHeaderAsync(await file.GetPartialReadStreamAsync());
-        if (isAnimated == null) return null;
         int maxSize = ctrl.Device.MaximumBitmapSizeInPixels;
         if (width > maxSize || height > maxSize)
-        {
-            file.Oversized = true;
-            return null;
-        }
+            return HqStepResult.Oversized(new ImageSize((int)width, (int)height));
 
         var stream = await file.GetStreamAsync();
         // Read before the bitmap exists, so a failed read leaves no GPU bitmap behind.
-        var bytes = isAnimated.Value ? await file.GetBytesAsync() : null;
+        var bytes = isAnimated ? await file.GetBytesAsync() : null;
 
         stream.Seek(0);
         var color = ColorManagement.For(stream);
         var firstFrame = await WicFrame.LoadConvertedAsync(ctrl, stream, color);
-        return bytes != null
+        HqDisplayItem item = bytes != null
             ? new AnimatedHqDisplayItem(firstFrame, Origin.Disk, bytes, ImageFormat.Png, color)
             : new StaticHqDisplayItem(firstFrame, Origin.Disk);
+        return HqStepResult.Decoded(item);
     }
 
     /// <summary>
@@ -138,7 +135,7 @@ internal static class PngReader
     ///         standard static PNG and must be treated as such by decoders.
     ///     </para>
     /// </remarks>
-    private static async Task<(bool? Animated, uint Width, uint Height)> ReadHeaderAsync(IRandomAccessStream stream)
+    private static async Task<(bool Animated, uint Width, uint Height)> ReadHeaderAsync(IRandomAccessStream stream)
     {
         try
         {
@@ -153,9 +150,10 @@ internal static class PngReader
 
             var data = buffer.AsSpan(0, (int)read.Length);
 
-            // Not PNG: hand back data whose format has its own reader; anything else WIC decodes as a still.
+            // Recognized foreign formats were already routed by ImagePipeline (AcceptsAnyFormat);
+            // undetected WIC-readable data (e.g. TIFF in .png) decodes as a static frame here.
             if (!data[..8].SequenceEqual(PngSignature))
-                return (ImageFormats.Detect(data) is null ? false : null, 0, 0);
+                return (false, 0, 0);
 
             uint width = 0, height = 0;
             if (data.Length >= 24 && data.Slice(12, 4).SequenceEqual("IHDR"u8))

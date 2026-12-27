@@ -4,22 +4,23 @@ using System.Text.RegularExpressions;
 namespace FlyPhotos.Tests;
 
 /// <summary>
-/// A reader that opens the file by path must get it from ImageFile.ReleaseForPathReader, which closes our stream and
-/// drops the cached bytes first. The Run arms are checked in the source, so a new arm is caught without a decode.
+/// A reader that opens the file by path must go through ImageFile.ReleaseForPathReader (via FromPath), which closes
+/// our stream and drops cached bytes first. Checked against Decoders.cs source so a new decoder is caught without running it.
 /// </summary>
 [TestClass]
 public sealed class ReleaseForPathReaderTests
 {
-    /// <summary>The source of ImageReader.cs, found relative to this test file.</summary>
-    private static string ImageReaderSource([CallerFilePath] string here = "") =>
-        File.ReadAllText(Path.Combine(Path.GetDirectoryName(here)!, "..", "FlyPhotos", "Display", "ImageReading", "ImageReader.cs"));
+    private static string DecodersSource([CallerFilePath] string here = "") =>
+        File.ReadAllText(Path.Combine(Path.GetDirectoryName(here)!, "..", "FlyPhotos", "Display", "ImageReading", "Decoders.cs"));
 
     [TestMethod]
-    public void No_Run_arm_passes_the_path_without_releasing_the_file()
+    public void No_decoder_descriptor_passes_file_Path_directly()
     {
-        var arms = Regex.Matches(ImageReaderSource(), @"DecodeStep\.(\w+)\s*=>[^\r\n]*").Select(m => m.Value).ToList();
+        var source = DecodersSource();
+        var fromPathCount = Regex.Matches(source, @"(PreviewDecoder|HqDecoder)\.FromPath\(").Count;
+        Assert.IsTrue(fromPathCount >= 14, $"Expected >=14 FromPath decoders in Decoders.cs, found {fromPathCount}");
 
-        Assert.IsTrue(arms.Count(a => a.Contains("file.ReleaseForPathReader()")) > 5, "Run arms not found; the regex needs updating");
-        CollectionAssert.AreEqual(new List<string>(), arms.Where(a => Regex.IsMatch(a, @"\bfile\.Path\b")).ToList());
+        var directPathRefs = Regex.Matches(source, @"\bfile\.Path\b").Select(m => m.Value).ToList();
+        CollectionAssert.AreEqual(new List<string>(), directPathRefs);
     }
 }

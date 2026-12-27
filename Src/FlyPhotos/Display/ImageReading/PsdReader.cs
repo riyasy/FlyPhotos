@@ -5,20 +5,32 @@ using System.Threading.Tasks;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Infra.Interop;
 using Microsoft.Graphics.Canvas;
+using NLog;
 
 namespace FlyPhotos.Display.ImageReading;
 internal static class PsdReader
 {
-    // Get preview as a CanvasBitmap for WinUI
-    // Null when the file has no embedded thumbnail; throws on failure.
-    public static async Task<PreviewDisplayItem?> GetEmbedded(ICanvasResourceCreatorWithDpi ctrl, string inputPath)
-    {
-        if (!GetPsdInfo(inputPath, out int width, out var height, out var thumbnailData)) return null;
+    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
 
-        using var stream = ClosableStream.Open(thumbnailData!);
-        CanvasBitmap bitmap = await CanvasBitmap.LoadAsync(ctrl, stream.Stream);
-        var metaData = new ImageMetadata(width, height);
-        return new PreviewDisplayItem(bitmap, Origin.Disk, metaData);
+    // Get preview as a CanvasBitmap for WinUI.
+    // Without a usable thumbnail: NoThumbnail with the PSD's size, so an oversized file skips the full decode.
+    public static async Task<PreviewStepResult> GetEmbedded(ICanvasResourceCreatorWithDpi ctrl, string inputPath)
+    {
+        if (!GetPsdInfo(inputPath, out int width, out var height, out var thumbnailData))
+            return PreviewStepResult.NoThumbnail(width > 0 && height > 0 ? new ImageSize(width, height) : null);
+
+        try
+        {
+            using var stream = ClosableStream.Open(thumbnailData!);
+            CanvasBitmap bitmap = await CanvasBitmap.LoadAsync(ctrl, stream.Stream);
+            var metaData = new ImageMetadata(width, height);
+            return PreviewStepResult.Decoded(new PreviewDisplayItem(bitmap, Origin.Disk, metaData));
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn(ex, "Damaged embedded thumbnail in {0}", inputPath);
+            return PreviewStepResult.NoThumbnail(new ImageSize(width, height));
+        }
     }
 
     /// <summary>

@@ -47,6 +47,13 @@ public sealed class PsdThumbnailTests
         return new MemoryStream([.. b]);
     }
 
+    /// <summary>A PSD header without pixels, with <paramref name="thumbnail"/> as its embedded JPEG if given.</summary>
+    internal static byte[] MakePsd(int width, int height, byte[]? thumbnail = null)
+    {
+        using var s = Psd(width, height, [], thumbnail == null ? [] : [Block(1036, Thumb(thumbnail))], []);
+        return s.ToArray();
+    }
+
     private static byte[] BigEndian16(ushort v) { var a = new byte[2]; BinaryPrimitives.WriteUInt16BigEndian(a, v); return a; }
     private static byte[] BigEndian32(uint v) { var a = new byte[4]; BinaryPrimitives.WriteUInt32BigEndian(a, v); return a; }
 

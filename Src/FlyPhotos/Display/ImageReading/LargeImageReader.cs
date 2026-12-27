@@ -30,66 +30,6 @@ internal static class LargeImageReader
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
 
     /// <summary>
-    /// Header-only fallback size check (no pixel decode): cached size, libjxl for a JXL or WIC for the rest, then a
-    /// Magick ping.
-    /// </summary>
-    public static async Task<bool> IsOversizedAsync(ImageFile file, int maxSize)
-    {
-        if (file.Size is { IsValid: true } known) return known.IsOversized(maxSize);
-        // Never WIC for a JXL: which codec would open it depends on the PC.
-        if (file.Format == ImageFormat.Jxl)
-        {
-            if (TryProbeJxlSize(file) is { } jxlSize) return jxlSize.IsOversized(maxSize);
-        }
-        else if (await TryWicIsOversizedAsync(file, maxSize) is { } oversized) return oversized;
-
-        if (TryProbeMagickSize(file) is { IsValid: true } magickSize)
-            return magickSize.IsOversized(maxSize);
-        return false;
-    }
-
-    /// <summary>Header-only WIC size check; null when WIC cannot open the file.</summary>
-    public static async Task<bool?> TryWicIsOversizedAsync(ImageFile file, int maxSize)
-    {
-        try
-        {
-            var decoder = await file.GetWicDecoderAsync();
-            return decoder.PixelWidth > maxSize || decoder.PixelHeight > maxSize;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>Header-only libjxl size, recorded on <paramref name="file"/>; null when libjxl cannot read the header.</summary>
-    public static ImageSize? TryProbeJxlSize(ImageFile file)
-    {
-        if (NativeJxlWrapper.Size(file.ReleaseForPathReader()) is not var (w, h)) return null;
-        file.RecordSize(w, h);
-        return new ImageSize(w, h);
-    }
-
-    /// <summary>Header-only ImageMagick ping (no pixel allocation); null when Magick cannot read the header.</summary>
-    public static ImageSize? TryProbeMagickSize(ImageFile file)
-    {
-        try
-        {
-            // A header ping: too short to need ReleaseForPathReader, which would cost the next reader a reopen.
-            var info = new MagickImageInfo(file.Path);
-            if (info.Width == 0 || info.Height == 0 || info.Width > int.MaxValue || info.Height > int.MaxValue)
-                return null;
-            var size = new ImageSize((int)info.Width, (int)info.Height);
-            file.RecordSize(size);
-            return size;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>
     /// Decodes a HEIF/AVIF with native libheif. libheif returns the whole image as one RGBA buffer of at most
     /// 2 GB, so this fails (and the next decoder takes over) for a larger image.
     /// </summary>
@@ -123,8 +63,8 @@ internal static class LargeImageReader
         CancellationToken ct)
     {
         var path = file.ReleaseForPathReader();
-        var size = file.Size is { IsValid: true } known ? known
-            : TryProbeJxlSize(file) ?? throw new InvalidDataException("Not a readable JPEG XL file");
+        var size = ImageHeaderProbe.TryProbeJxlSize(file)
+            ?? throw new InvalidDataException("Not a readable JPEG XL file");
         TileLevel? level0 = new TileLevel(size.Width, size.Height);
         try
         {

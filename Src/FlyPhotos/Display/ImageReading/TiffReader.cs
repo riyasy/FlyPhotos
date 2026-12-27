@@ -22,16 +22,13 @@ internal static class TiffReader
         return new PreviewDisplayItem(canvasBitmap, Origin.Disk, metaData);
     }
 
-    public static async Task<HqDisplayItem?> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file)
+    public static async Task<HqStepResult> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file)
     {
         var headerStream = await file.GetPartialReadStreamAsync();
         var decoder = await BitmapDecoder.CreateAsync(BitmapDecoder.TiffDecoderId, headerStream);
         var maxSize = ctrl.Device.MaximumBitmapSizeInPixels;
         if (decoder.OrientedPixelWidth > maxSize || decoder.OrientedPixelHeight > maxSize)
-        {
-            file.Oversized = true;
-            return null;
-        }
+            return HqStepResult.Oversized(new ImageSize((int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight));
 
         var stream = await file.GetStreamAsync();
         var color = ColorManagement.For(stream);
@@ -44,10 +41,10 @@ internal static class TiffReader
         var bytes = decoder.FrameCount > 1 ? await file.GetBytesAsync() : null;
         var firstFrame = softwareBitmap.ToCanvasBitmap(ctrl);
 
-        if (bytes == null) return new StaticHqDisplayItem(firstFrame, Origin.Disk);
+        if (bytes == null) return HqStepResult.Decoded(new StaticHqDisplayItem(firstFrame, Origin.Disk));
 
         // Pages are the frames, in file order.
         var pageOrder = Enumerable.Range(0, (int)decoder.FrameCount).ToArray();
-        return new MultiPageHqDisplayItem(firstFrame, Origin.Disk, bytes, pageOrder);
+        return HqStepResult.Decoded(new MultiPageHqDisplayItem(firstFrame, Origin.Disk, bytes, pageOrder));
     }
 }

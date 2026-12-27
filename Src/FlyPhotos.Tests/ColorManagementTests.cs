@@ -502,7 +502,7 @@ public sealed class ColorManagementTests
         using var image = new ImageFile(path);
         HqDisplayItem item = reader switch
         {
-            "wic" => await WicReader.GetHq(ctrl, image, isRaw: true),
+            "wic" => (await WicReader.GetHq(ctrl, image, isRaw: true)).Item!,
             "libraw" => await NativeRawReader.GetHq(ctrl, path, CancellationToken.None),
             _ => RawlerWrapper.GetHq(ctrl, path)!
         };
@@ -756,12 +756,12 @@ public sealed class ColorManagementTests
         using var image = new ImageFile(Path.Combine(Dir, file));
         HqDisplayItem item = magick ? MagickNetWrap.GetHq(ctrl, image.ReleaseForPathReader()) : Path.GetExtension(file) switch
         {
-            ".png" => (await PngReader.GetHq(ctrl, image))!,
-            ".tif" => await TiffReader.GetHq(ctrl, image),
+            ".png" => (await PngReader.GetHq(ctrl, image)).Item!,
+            ".tif" => (await TiffReader.GetHq(ctrl, image)).Item!,
             ".webp" => await WebpReader.GetHq(ctrl, image),
-            ".avif" => await NativeHeifReader.GetHq(ctrl, image),
+            ".avif" => (await NativeHeifReader.GetHq(ctrl, image)).Item!,
             ".gif" => await GifReader.GetHq(ctrl, image),
-            _ => await WicReader.GetHq(ctrl, image)
+            _ => (await WicReader.GetHq(ctrl, image)).Item!
         };
         try
         {

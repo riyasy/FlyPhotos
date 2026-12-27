@@ -64,7 +64,7 @@ public sealed class ReaderProfilerTests
             string hqStatus = "", hqMs = "", hqFunc = "", hqFallback = "", fileLocked = "";
             if (runHq)
             {
-                var hq = await Probe(canvas, file, Purpose.Hq, checkLock);
+                var hq = await Probe(canvas, file, isPreview: false, checkLock);
                 hqStatus = hq.Success.ToString();
                 hqMs = hq.ElapsedMs.ToString();
                 hqFunc = hq.FunctionUsed;
@@ -75,7 +75,7 @@ public sealed class ReaderProfilerTests
             string pvStatus = "", pvMs = "", pvFunc = "", pvFallback = "";
             if (runPreview)
             {
-                var pv = await Probe(canvas, file, Purpose.Preview, checkLock: false);
+                var pv = await Probe(canvas, file, isPreview: true, checkLock: false);
                 pvStatus = pv.Success.ToString();
                 pvMs = pv.ElapsedMs.ToString();
                 pvFunc = pv.FunctionUsed;
@@ -160,8 +160,8 @@ public sealed class ReaderProfilerTests
                     return Task.FromResult(item != null);
                 },
             };
-            foreach (var step in Enum.GetValues<DecodeStep>())
-                functionMap[step.ToString()] = () => RunOne(canvas, imagePath, step);
+            foreach (var (name, run) in Decoders.ByName)
+                functionMap[name] = () => RunOne(canvas, imagePath, run);
 
             var outRow = new string[headers.Length];
             outRow[0] = imagePath;
@@ -188,16 +188,17 @@ public sealed class ReaderProfilerTests
         catch { return new CanvasDevice(forceSoftwareRenderer: true); }
     }
 
-    private static async Task<bool> RunOne(ICanvasResourceCreatorWithDpi d, string path, DecodeStep step)
+    private static async Task<bool> RunOne(ICanvasResourceCreatorWithDpi d, string path,
+        Func<ICanvasResourceCreatorWithDpi, ImageFile, CancellationToken, Task<DisplayItem?>> run)
     {
         using var file = new ImageFile(path);
-        var item = await ImageReader.Run(step, d, file);
+        var item = await run(d, file, CancellationToken.None);
         item?.Release();
         return item != null;
     }
 
     private static async Task<ProbeResult> Probe(
-        ICanvasResourceCreatorWithDpi d, string path, Purpose purpose, bool checkLock)
+        ICanvasResourceCreatorWithDpi d, string path, bool isPreview, bool checkLock)
     {
         if (!File.Exists(path)) return new ProbeResult(false, 0, "FileNotFound", false);
 
@@ -208,23 +209,24 @@ public sealed class ReaderProfilerTests
         try
         {
             using var file = new ImageFile(path);
-            if (purpose == Purpose.Preview)
+            if (isPreview)
             {
-                var outcome = await ImageReader.DecodePreview(d, file, PreviewCost.Heavy, onAttempt: step =>
+                var (outcome, _) = await ImagePipeline.DecodePreviewWithTraceAsync(d, file, PreviewCost.Heavy, onAttempt: step =>
                 {
                     attempts++;
-                    lastReader = step.ToString();
+                    lastReader = step;
                 });
                 item = outcome.Item;
                 if (outcome.Kind == PreviewOutcomeKind.DeferredToHq) lastReader = "DeferredToHq";
             }
             else
             {
-                item = await ImageReader.Decode(d, file, purpose, step =>
+                var (outcome, _) = await ImagePipeline.DecodeHqWithTraceAsync(d, file, onAttempt: step =>
                 {
                     attempts++;
-                    lastReader = step.ToString();
+                    lastReader = step;
                 });
+                item = outcome.Kind == HqOutcomeKind.Loaded ? outcome.Item : null;
             }
         }
         catch { /* Recorded as Success = false for timing output. */ }

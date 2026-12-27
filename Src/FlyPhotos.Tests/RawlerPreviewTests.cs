@@ -23,7 +23,7 @@ public sealed class RawlerPreviewTests
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
         foreach (var path in Directory.GetFiles(dir, "*.dng", SearchOption.AllDirectories).Where(ColorManagementTests.ModeNamed))
         {
-            var hq = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.Rawler, ctrl, new ImageFile(path));
+            var hq = (StaticHqDisplayItem?)(await Decoders.Rawler.Execute(ctrl, new ImageFile(path), CancellationToken.None)).Item;
             Assert.IsNotNull(hq, path);
             var size = hq.Bitmap.SizeInPixels;
             hq.Release();
@@ -46,9 +46,9 @@ public sealed class RawlerPreviewTests
         AppConfig.Settings = new AppSettings { DecodeRawData = true };
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
         using var rawlerFile = new ImageFile(path);
-        Assert.IsNull(await ImageReader.Run(DecodeStep.Rawler, ctrl, rawlerFile));
+        Assert.IsNull((await Decoders.Rawler.Execute(ctrl, rawlerFile, CancellationToken.None)).Item);
         using var wicFile = new ImageFile(path);
-        var wic = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.WicRawHq, ctrl, wicFile);
+        var wic = (StaticHqDisplayItem?)(await Decoders.WicRawHq.Execute(ctrl, wicFile, CancellationToken.None)).Item;
         Assert.IsNotNull(wic);
         wic.Release();
     }
@@ -66,7 +66,7 @@ public sealed class RawlerPreviewTests
         AppConfig.Settings = new AppSettings { DecodeRawData = false };
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
         using var image = new ImageFile(Path.Combine(dir, file));
-        var hq = (StaticHqDisplayItem?)await ImageReader.Run(DecodeStep.WicRawHq, ctrl, image);
+        var hq = (StaticHqDisplayItem?)(await Decoders.WicRawHq.Execute(ctrl, image, CancellationToken.None)).Item;
         Assert.IsNotNull(hq);
         var size = hq.Bitmap.SizeInPixels;
         int rotation = hq.Rotation;

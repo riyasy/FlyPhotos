@@ -41,7 +41,7 @@ extern "C" {
     /// @note The caller MUST call FreePixelBuffer() on the out_buffer to prevent a memory leak.
     __declspec(dllexport) HeifError ExtractThumbnail(const wchar_t* heic_path, PixelBuffer* out_buffer);
 
-    /// @brief Decodes only an embedded thumbnail; NoThumbnailFound when the file has none (nothing is generated).
+    /// @brief Decodes only an embedded thumbnail; NoThumbnailFound, with just the primary image's size, when the file has none.
     /// @note The caller MUST call FreePixelBuffer() on the out_buffer to prevent a memory leak.
     __declspec(dllexport) HeifError ExtractEmbeddedThumbnail(const wchar_t* heic_path, PixelBuffer* out_buffer);
 

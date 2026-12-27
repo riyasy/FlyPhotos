@@ -6,10 +6,39 @@ using System.Collections.Generic;
 namespace FlyPhotos.Display.ImageReading;
 
 /// <summary>
-/// The formats that get their own decoder chain. Everything else (JPEG, BMP, the WIC/Magick long tail)
-/// shares the generic chain, which is picked by extension.
+/// The formats with their own decoder plan in <see cref="FormatRegistry"/>. <see cref="Other"/> is the WIC/Magick
+/// long tail: it shares one generic plan, narrowed by which codecs read the extension. <see cref="Raw"/> is any
+/// camera RAW, and <see cref="Heif"/> covers HEIC and HIF.
 /// </summary>
-internal enum ImageFormat { Other, Jpeg, Png, Gif, Webp, Bmp, Tiff, Ico, Heif, Avif, Psd, Svg, Dds, Pdf, Raw, Jxl }
+internal enum ImageFormat { Other, Jpeg, JpegXr, Png, Gif, Webp, Bmp, Tiff, Ico, Heif, Avif, Psd, Svg, Dds, Pdf, Raw, Jxl }
+
+/// <summary>
+/// Immutable format identity for one decode plan run. <see cref="DiskExtension"/> is always the real filename
+/// extension (for camera-RAW codec quirks); <see cref="CodecExtension"/> switches to the canonical extension on mismatch.
+/// </summary>
+/// <param name="Format">The format to decode the file as.</param>
+/// <param name="DiskExtension">The extension in the file's name, with the dot.</param>
+/// <param name="CodecExtension">The extension used to look up which codecs can read it.</param>
+internal readonly record struct ImageIdentity(
+    ImageFormat Format,
+    string DiskExtension,
+    string CodecExtension)
+{
+    /// <summary>The identity a file's name gives; the header is not read.</summary>
+    public static ImageIdentity FromPath(string path, CodecSupport codecs)
+    {
+        var ext = System.IO.Path.GetExtension(path);
+        return new ImageIdentity(ImageFormats.FromExtension(ext, codecs), ext, ext);
+    }
+
+    /// <summary>The identity an extension gives.</summary>
+    public static ImageIdentity FromExtension(string extension, CodecSupport codecs) =>
+        new(ImageFormats.FromExtension(extension, codecs), extension, extension);
+
+    /// <summary>The same file as the format its header shows.</summary>
+    public ImageIdentity WithDetectedFormat(ImageFormat actual) =>
+        new(actual, DiskExtension, ImageFormats.ExtensionOf(actual));
+}
 
 /// <summary>Maps extensions and file headers to <see cref="ImageFormat"/>. Pure: no I/O.</summary>
 internal static class ImageFormats
@@ -18,6 +47,7 @@ internal static class ImageFormats
     private static readonly Dictionary<string, ImageFormat> ByExtension = new(StringComparer.OrdinalIgnoreCase)
     {
         [".jpg"] = ImageFormat.Jpeg, [".jpeg"] = ImageFormat.Jpeg, [".jpe"] = ImageFormat.Jpeg, [".jfif"] = ImageFormat.Jpeg,
+        [".jxr"] = ImageFormat.JpegXr, [".wdp"] = ImageFormat.JpegXr, [".hdp"] = ImageFormat.JpegXr,
         [".png"] = ImageFormat.Png,
         [".gif"] = ImageFormat.Gif,
         [".webp"] = ImageFormat.Webp,
@@ -41,16 +71,11 @@ internal static class ImageFormats
         : codecs?.Raw(extension) == true ? ImageFormat.Raw
         : ImageFormat.Other;
 
-    /// <summary>True for JPEG XR extensions, whose WIC codec supports sub-resolution decode.</summary>
-    public static bool IsJpegXr(string extension) =>
-        extension.Equals(".jxr", StringComparison.OrdinalIgnoreCase) ||
-        extension.Equals(".wdp", StringComparison.OrdinalIgnoreCase) ||
-        extension.Equals(".hdp", StringComparison.OrdinalIgnoreCase);
-
     /// <summary>The extension a file of <paramref name="format"/> normally has, for the extension-keyed codec lookups.</summary>
     public static string ExtensionOf(ImageFormat format) => format switch
     {
         ImageFormat.Jpeg => ".jpg",
+        ImageFormat.JpegXr => ".jxr",
         ImageFormat.Png => ".png",
         ImageFormat.Gif => ".gif",
         ImageFormat.Webp => ".webp",

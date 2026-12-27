@@ -95,6 +95,11 @@ static HeifError ExtractThumbnailImpl(const wchar_t* heic_path, PixelBuffer* out
     if (result == HeifError::Ok) {
         *out_buffer = cppBuffer;
     }
+    else if (result == HeifError::NoThumbnailFound) {
+        // The size alone: the caller picks its next decoder by it. No pixels, so nothing to free.
+        out_buffer->primaryImageWidth = cppBuffer.primaryImageWidth;
+        out_buffer->primaryImageHeight = cppBuffer.primaryImageHeight;
+    }
 
     return result;
 }

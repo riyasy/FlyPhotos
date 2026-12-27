@@ -8,15 +8,14 @@ using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 using FlyPhotos.Infra.Interop;
 using FlyPhotos.Services;
-using NLog;
 
 namespace FlyPhotos.Display.ImageReading;
 
 /// <summary>
-/// One file being decoded, shared by every reader in a decoder chain. All access to the file goes through it, so
-/// three rules live in one place:
+/// Pure I/O session for one file being decoded, shared by every reader in a pipeline run. All access to the file
+/// goes through it, so three rules live in one place:
 /// <list type="bullet">
-/// <item>Trying several readers opens the file once: they share one stream and one copy of the bytes.</item>
+/// <item>Trying several readers opens the file once: they share one stream, one cached WIC decoder, and one copy of the bytes.</item>
 /// <item>For a full read or the bytes, a network file is read whole in one go and its handle closed at once (#87):
 /// fewer round trips, and a decoder can't hold the file open and block deleting or renaming it.</item>
 /// <item>A native library that opens the file by path gets it with our handle closed and our bytes dropped.</item>
@@ -27,17 +26,12 @@ namespace FlyPhotos.Display.ImageReading;
 /// that takes either). Which to pick, and who disposes what: "Writing a reader" in
 /// docs/work/20261124-reader-file-access/stream-handling.md.
 /// <para>
-/// The format starts from the extension and is corrected from the header only once its own readers failed.
-/// Dispose when the decode is done. Not thread-safe: a chain runs its readers one at a time.
+/// Owns no format, dimension, or policy state. Dispose when the decode is done. Not thread-safe: a pipeline runs
+/// its readers one at a time.
 /// </para>
 /// </summary>
 internal sealed class ImageFile : IDisposable
 {
-    /// <summary>Bytes read by the header check; covers every signature <see cref="ImageFormats.Detect"/> knows.</summary>
-    private const int HeaderSize = 64;
-
-    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
-
     /// <summary>
     /// The shared stream, opened by the first reader that asks; null when closed. A local file's is shcore's
     /// stream on the file; a network file's reads <see cref="_bytes"/> once a full read was asked for.
@@ -62,34 +56,11 @@ internal sealed class ImageFile : IDisposable
     /// <summary>Whether the file is on a network share; asked once, on first use.</summary>
     private bool? _isNetwork;
 
-    /// <summary>The header check has run; it reads at most once.</summary>
-    private bool _headerChecked;
-
     /// <summary>Cached WIC decoder over <see cref="_stream"/>; cleared whenever the stream closes or changes.</summary>
     private BitmapDecoder? _wicDecoder;
 
-    /// <summary>Opens nothing: the file is opened by the first reader that asks for its stream or bytes.</summary>
-    public ImageFile(string path, PreviewHint hint = default)
-    {
-        Path = path;
-        if (hint.Format is { } format && !string.IsNullOrEmpty(hint.Extension))
-        {
-            Format = format;
-            Extension = hint.Extension;
-            _headerChecked = true;
-        }
-        else
-        {
-            Extension = System.IO.Path.GetExtension(path);
-            Format = ImageFormats.FromExtension(Extension, CodecDiscovery.Support);
-        }
-        if (hint.Size is { IsValid: true } size) Size = size;
-        if (hint.Dds is { } dds)
-        {
-            DdsHeader = dds;
-            Size ??= dds.Size;
-        }
-    }
+    /// <summary>Opens nothing: the file is opened lazily by the first reader that asks for its stream or bytes.</summary>
+    public ImageFile(string path) => Path = path;
 
     /// <summary>
     /// The file's full path, for log messages and extension checks. A native library that decodes from the path
@@ -98,69 +69,43 @@ internal sealed class ImageFile : IDisposable
     /// </summary>
     public string Path { get; }
 
-    /// <summary>The extension the codec lookups use: the file's own, or the real format's after a correction.</summary>
-    public string Extension { get; private set; }
+    /// <summary>
+    /// Whether the file is on a network share (UNC path or mapped drive). Parallel path readers use this to
+    /// avoid opening separate streams over the network.
+    /// </summary>
+    internal bool IsNetwork => _isNetwork ??= StorageOps.ShouldBufferFile(Path);
 
-    /// <summary>The format that picks the decoder chain: the extension's, or the header's after a correction.</summary>
-    public ImageFormat Format { get; private set; }
-
-    /// <summary>Whether the image is over the GPU's maximum bitmap size; null until ImageReader has checked.</summary>
-    public bool? Oversized { get; set; }
-
-    /// <summary>Full pixel dimensions read from the header by any reader; null until probed.</summary>
-    public ImageSize? Size { get; private set; }
-
-    /// <summary>Parsed 128-byte DDS header plus file length; null unless probed for DDS.</summary>
-    public DdsHeaderInfo? DdsHeader { get; private set; }
-
-    /// <summary>Records full image dimensions discovered by a reader (ignores zero/invalid sizes).</summary>
-    public void RecordSize(int width, int height)
-    {
-        if (width > 0 && height > 0) Size = new ImageSize(width, height);
-    }
-
-    /// <summary>Records full image dimensions discovered by a reader.</summary>
-    public void RecordSize(ImageSize? size)
-    {
-        if (size is { IsValid: true } s) Size = s;
-    }
-
-    /// <summary>Captures probed metadata and chain resume position to pass from the light pass to the heavy pass.</summary>
-    public PreviewHint ToPreviewHint(int startIndex = 0) =>
-        new(Size, _headerChecked ? Format : null, _headerChecked ? Extension : null, DdsHeader, startIndex);
+    /// <summary>Number of times this session opened a stream handle on the file (for open-count verification tests).</summary>
+    internal int StreamOpenCount { get; private set; }
 
     /// <summary>
-    /// Cached WIC decoder over the partial-read stream, recording <see cref="Size"/> once.
-    /// Reused across header probe, thumbnail extraction, and resized decode so WIC opens the file only once.
+    /// Cached WIC decoder over the partial-read stream, reused across header probe, thumbnail extraction,
+    /// and resized decode so WIC opens the file only once.
     /// </summary>
     public async Task<BitmapDecoder> GetWicDecoderAsync()
     {
         if (_wicDecoder != null) return _wicDecoder;
-        var decoder = await BitmapDecoder.CreateAsync(await GetPartialReadStreamAsync());
-        _wicDecoder = decoder;
-        RecordSize((int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight);
-        return decoder;
+        return _wicDecoder = await BitmapDecoder.CreateAsync(await GetPartialReadStreamAsync());
     }
 
-    /// <summary>Reads the 128-byte DDS header and file length without loading pixel data; null if not DDS.</summary>
-    public async Task<DdsHeaderInfo?> TryProbeDdsHeaderAsync()
+    /// <summary>Drops any cached codec decoder (e.g. after a format switch) without closing the shared stream.</summary>
+    public void ResetCachedDecoders() => _wicDecoder = null;
+
+    /// <summary>Reads up to <paramref name="maxBytes"/> from the start of the file over the shared partial stream.</summary>
+    public async Task<byte[]> ReadHeaderBytesAsync(int maxBytes)
     {
-        if (DdsHeader is { } cached) return cached;
-        try
-        {
-            var stream = await GetPartialReadStreamAsync();
-            var buf = new byte[ImageReading.DdsHeader.HeaderSize];
-            var read = await stream.ReadAsync(buf.AsBuffer(), (uint)buf.Length, InputStreamOptions.None);
-            if (!ImageReading.DdsHeader.TryParse(buf.AsSpan(0, (int)read.Length), (long)stream.Size, out var info))
-                return null;
-            DdsHeader = info;
-            RecordSize(info.Size);
-            return info;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
+        var (bytes, _) = await ReadHeaderWithLengthAsync(maxBytes);
+        return bytes;
+    }
+
+    /// <summary>Reads up to <paramref name="maxBytes"/> from offset 0 alongside total stream byte length.</summary>
+    public async Task<(byte[] Bytes, long StreamLength)> ReadHeaderWithLengthAsync(int maxBytes)
+    {
+        var stream = await GetPartialReadStreamAsync();
+        var buf = new byte[maxBytes];
+        var read = await stream.ReadAsync(buf.AsBuffer(), (uint)maxBytes, InputStreamOptions.None);
+        var len = (int)read.Length;
+        return (len == maxBytes ? buf : buf[..len], (long)stream.Size);
     }
 
     /// <summary>
@@ -205,7 +150,7 @@ internal sealed class ImageFile : IDisposable
     /// <summary>
     /// The bytes on a network share, else null; for a library that reads either a path or bytes (MagicScaler,
     /// libheif). On a share each open by path is a round trip (~10 ms), so the library gets the bytes, read once
-    /// and shared with the chain. Locally the path is as fast and needs no whole-file array.
+    /// and shared with the pipeline. Locally the path is as fast and needs no whole-file array.
     /// On null, open the path: through <see cref="ReleaseForPathReader"/>, unless the reader still needs the shared
     /// stream (MagicScaler's small-image branch).
     /// </summary>
@@ -224,49 +169,13 @@ internal sealed class ImageFile : IDisposable
         return Path;
     }
 
-    /// <summary>
-    /// Reads the header and, when it shows a different format than <see cref="Format"/>, switches to it
-    /// (#252: e.g. an AVIF saved as .webp). Returns whether it switched; only the first call reads.
-    /// </summary>
-    public async Task<bool> CorrectFormatFromHeaderAsync()
-    {
-        if (_headerChecked) return false;
-        _headerChecked = true;
-        try
-        {
-            var stream = await GetPartialReadStreamAsync();
-            var header = (await stream.ReadAsync(new byte[HeaderSize].AsBuffer(), HeaderSize, InputStreamOptions.None)).ToArray();
-            if (ImageFormats.Detect(header) is not { } actual || actual == Format) return false;
-
-            Logger.Info("{0} holds {1} data; decoding it as {1}", Path, actual);
-            Format = actual;
-            Extension = ImageFormats.ExtensionOf(actual);
-            _wicDecoder = null;
-            Size = null;
-            DdsHeader = null;
-            Oversized = null;
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Logger.Warn(ex, "Could not read the header of {0}", Path);
-            return false;
-        }
-    }
-
     /// <summary>Closes the stream and drops the cached bytes; decoded items never hold our stream.</summary>
     public void Dispose() => CloseStream();
-
-    /// <summary>
-    /// Whether the file is on a network share (UNC path or mapped drive). Parallel path readers use this to
-    /// avoid opening separate streams over the network.
-    /// </summary>
-    internal bool IsNetwork => _isNetwork ??= StorageOps.ShouldBufferFile(Path);
 
     /// <summary>Opens the shared stream on first use, or replaces a network partial-read one for a full read.</summary>
     private async Task<IRandomAccessStream> OpenStreamAsync(bool fullRead)
     {
-        // A local stream opened for a partial read serves a full read as it is; a network one is replaced.
+        // A local stream opened for a partial read serves a full read as it is; a network one is promoted to bytes.
         if (_stream != null && fullRead && !_streamReadyForFullRead)
         {
             if (IsNetwork)
@@ -278,6 +187,7 @@ internal sealed class ImageFile : IDisposable
 
         if (_stream == null)
         {
+            StreamOpenCount++;
             if (IsNetwork)
             {
                 if (fullRead)
@@ -304,6 +214,7 @@ internal sealed class ImageFile : IDisposable
         return _stream;
     }
 
+    /// <summary>Reads the whole network file over the open partial-read handle, then closes it; null when no such handle is open.</summary>
     private async Task<byte[]?> PromotePartialHandleToBytesAsync()
     {
         if (_partialHandle is not { } handle) return null;
@@ -311,6 +222,7 @@ internal sealed class ImageFile : IDisposable
         finally { CloseStreamOnly(); }
     }
 
+    /// <summary>Reads the file behind <paramref name="handle"/> from the start; throws when it does not fit in one array.</summary>
     private static async Task<byte[]> ReadAllBytesAsync(SafeFileHandle handle)
     {
         long length = RandomAccess.GetLength(handle);

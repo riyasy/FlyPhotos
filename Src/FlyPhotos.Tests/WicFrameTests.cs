@@ -273,7 +273,7 @@ public sealed class WicFrameTests
         {
             await File.WriteAllTextAsync(path, "not an image");
             using var file = new ImageFile(path);
-            Assert.IsNull(await LargeImageReader.TryWicIsOversizedAsync(file, 16384));
+            Assert.IsNull(await ImageHeaderProbe.TryWicIsOversizedAsync(file, 16384));
         }
         finally
         {
@@ -299,17 +299,17 @@ public sealed class WicFrameTests
             FlyPhotos.Infra.Configuration.AppConfig.Settings = new FlyPhotos.Infra.Configuration.AppSettings();
             using var gpu = new Microsoft.Graphics.Canvas.CanvasDevice();
             using var target = new Microsoft.Graphics.Canvas.CanvasRenderTarget(gpu, 1, 1, 96);
-            ImageReader.Initialize(target);
+            ImagePipeline.Initialize(target);
 
-            var (item, oversized) = await ImageReader.GetHqImage(target, path);
+            var outcome = await ImagePipeline.LoadHqAsync(target, path);
             try
             {
-                Assert.IsNotNull(item);
-                Assert.IsFalse(oversized);
+                Assert.IsNotNull(outcome.Item);
+                Assert.IsFalse(outcome.IsOversized);
             }
             finally
             {
-                item?.Release();
+                outcome.Item?.Release();
             }
 
             // ImageFile is disposed: opening the temp copy exclusively must succeed with no phantom WinRT handle.

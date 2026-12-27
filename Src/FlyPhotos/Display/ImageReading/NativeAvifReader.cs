@@ -22,18 +22,23 @@ internal static class NativeAvifReader
     /// <param name="canvas">The ICanvasResourceCreatorWithDpi surface context used for creating Win2D bitmaps.</param>
     /// <param name="file">The image file.</param>
     /// <returns>The HQ item. Throws on failure.</returns>
-    public static async Task<HqDisplayItem> GetHq(ICanvasResourceCreatorWithDpi canvas, ImageFile file)
+    public static async Task<HqStepResult> GetHq(ICanvasResourceCreatorWithDpi canvas, ImageFile file)
     {
         byte[] fileData = await file.GetBytesAsync();
 
         using var heifImage = NativeHeifWrapper.DecodePrimaryImageFromMemory(fileData, out bool isAnimated)
                               ?? throw new InvalidDataException("No primary image could be decoded");
 
+        int maxSize = canvas.Device.MaximumBitmapSizeInPixels;
+        if (heifImage.Width > maxSize || heifImage.Height > maxSize)
+            return HqStepResult.Oversized(new ImageSize(heifImage.Width, heifImage.Height));
+
         var color = ColorManagement.Convert(heifImage);
         var firstFrameBitmap = heifImage.ToBitmap(canvas);
 
-        if (isAnimated)
-            return new AnimatedHqDisplayItem(firstFrameBitmap, Origin.Disk, fileData, ImageFormat.Avif, color);
-        return new StaticHqDisplayItem(firstFrameBitmap, Origin.Disk);
+        HqDisplayItem item = isAnimated
+            ? new AnimatedHqDisplayItem(firstFrameBitmap, Origin.Disk, fileData, ImageFormat.Avif, color)
+            : new StaticHqDisplayItem(firstFrameBitmap, Origin.Disk);
+        return HqStepResult.Decoded(item);
     }
 }

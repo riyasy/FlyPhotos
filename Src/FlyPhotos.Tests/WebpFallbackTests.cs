@@ -5,7 +5,6 @@ using FlyPhotos.Services;
 using FlyPhotos.Tests.Display.Harness;
 using ImageMagick;
 using Microsoft.Graphics.Canvas;
-using D = FlyPhotos.Display.ImageReading.DecodeStep;
 
 namespace FlyPhotos.Tests;
 
@@ -33,13 +32,13 @@ public sealed class WebpFallbackTests
             wic.Release();
 
             using var hqFile = new ImageFile(path);
-            var hq = await ImageReader.Run(D.MagickHq, ctrl, hqFile);
+            var hq = (await Decoders.MagickHq.Execute(ctrl, hqFile, CancellationToken.None)).Item;
             Assert.IsInstanceOfType<StaticHqDisplayItem>(hq, name);
             Assert.AreEqual(expected, hq.Bitmap.SizeInPixels, name);
             hq.Release();
 
             using var previewFile = new ImageFile(path);
-            var preview = await ImageReader.Run(D.MagickResized, ctrl, previewFile);
+            var preview = (await Decoders.MagickResized.Execute(ctrl, previewFile, CancellationToken.None)).Item;
             Assert.IsInstanceOfType<PreviewDisplayItem>(preview, name);
             preview.Release();
         }
@@ -49,28 +48,29 @@ public sealed class WebpFallbackTests
     public async Task Misnamed_animated_gif_switches_chains_before_magick_and_keeps_animating()
     {
         AppConfig.Settings = new AppSettings();
-        var real = DecoderChains.For(ImageFormat.Webp, ".webp", Purpose.Hq,
-            new ReadOptions(false, []), CodecDiscovery.Support);
-        CollectionAssert.Contains(real, D.MagickHq, "ImageMagick reads .webp on this machine");
+        var real = FormatRegistry.For(ImageIdentity.FromExtension(".webp", CodecDiscovery.Support),
+            new ReadOptions(false, []), CodecDiscovery.Support).Hq;
+        CollectionAssert.Contains(real, Decoders.MagickHq, "ImageMagick reads .webp on this machine");
 
         var misnamed = Path.Combine(Path.GetTempPath(), "fly_webp_fallback_gif.webp");
         File.Copy(Path.Combine(Dir, "p3-v4-anim.gif"), misnamed, overwrite: true);
 
         using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        ImagePipeline.Initialize(ctrl);
         using var file = new ImageFile(misnamed);
-        var steps = new List<D>();
-        var item = await ImageReader.Decode(ctrl, file, Purpose.Hq, steps.Add);
+        var steps = new List<string>();
+        var (outcome, _) = await ImagePipeline.DecodeHqWithTraceAsync(ctrl, file, onAttempt: steps.Add);
 
-        CollectionAssert.AreEqual(new[] { D.Webp, D.Gif }, steps);
-        Assert.IsInstanceOfType<AnimatedHqDisplayItem>(item);
-        item.Release();
+        CollectionAssert.AreEqual(new[] { "Webp", "Gif" }, steps);
+        Assert.IsInstanceOfType<AnimatedHqDisplayItem>(outcome.Item);
+        outcome.Item.Release();
     }
 
     /// <summary>
     /// The GIF's frames as an animated WebP. This ImageMagick build writes only still WebP, so each frame is
     /// written as one and its image chunks are wrapped in VP8X + ANIM + ANMF (the WebP container spec).
     /// </summary>
-    private static byte[] AnimatedWebp(string gif)
+    internal static byte[] AnimatedWebp(string gif)
     {
         using var frames = new MagickImageCollection(gif);
         frames.Coalesce();

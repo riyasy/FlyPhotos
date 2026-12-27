@@ -63,18 +63,23 @@ internal static class WicReader
     /// <param name="file">The image file.</param>
     /// <param name="isRaw">Is a camera RAW file</param>
     /// <returns>The HQ item. Throws on failure.</returns>
-    public static async Task<HqDisplayItem> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file, bool isRaw = false)
+    public static async Task<HqStepResult> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file, bool isRaw = false)
     {
-        var stream = await file.GetStreamAsync();
-
         // If the extension is not present in MICROSOFT RAW DECODER OR NIKON NEF DECODER
         if (!isRaw)
         {
-            var canvasBitmap = await WicFrame.LoadAsync(ctrl, stream);
-            return new StaticHqDisplayItem(canvasBitmap, Origin.Disk, 0);
+            var header = await file.GetWicDecoderAsync();
+            int maxSize = ctrl.Device.MaximumBitmapSizeInPixels;
+            if (header.PixelWidth > maxSize || header.PixelHeight > maxSize)
+                return HqStepResult.Oversized(new ImageSize((int)header.OrientedPixelWidth, (int)header.OrientedPixelHeight));
+
+            var canvasBitmap = await WicFrame.LoadAsync(ctrl, await file.GetStreamAsync());
+            return HqStepResult.Decoded(new StaticHqDisplayItem(canvasBitmap, Origin.Disk, 0));
         }
 
-        // The real extension, not file.Extension: it picks a camera codec quirk, and RAW files are never re-typed.
+        var stream = await file.GetStreamAsync();
+
+        // The file name's extension: it picks a camera codec quirk.
         var isNefExt = Path.GetExtension(file.Path).Equals(".nef", StringComparison.OrdinalIgnoreCase);
         BitmapDecoder? decoder = null;
 
@@ -97,7 +102,7 @@ internal static class WicReader
                 if (rotation is 90 or 270 && size.Width != size.Height && decoder.OrientedPixelWidth != decoder.OrientedPixelHeight &&
                     size.Width < size.Height == decoder.OrientedPixelWidth < decoder.OrientedPixelHeight)
                     rotation = 0;
-                return new StaticHqDisplayItem(canvasBitmap, Origin.Disk, rotation);
+                return HqStepResult.Decoded(new StaticHqDisplayItem(canvasBitmap, Origin.Disk, rotation));
             }
             catch (Exception)
             {
@@ -116,7 +121,7 @@ internal static class WicReader
 
         // RAW codecs render to sRGB.
         using var raw = await WicFrame.DecodeAsync(await decoder.GetFrameAsync(0), ColorManagement.FromSrgb);
-        return new StaticHqDisplayItem(raw.ToCanvasBitmap(ctrl), Origin.Disk, rawRotation);
+        return HqStepResult.Decoded(new StaticHqDisplayItem(raw.ToCanvasBitmap(ctrl), Origin.Disk, rawRotation));
     }
 
     /// <summary>
@@ -174,7 +179,6 @@ internal static class WicReader
         {
             var rotation = 0;
             // Nikon NEF decoder doesn't apply exif orientation for Thumbnail. We need to read manually and apply it in rendering.
-            // The real extension, not file.Extension: RAW files are never re-typed by the header check.
             if (Path.GetExtension(file.Path).Equals(".nef", StringComparison.OrdinalIgnoreCase) && IsNikonNefCodec(decoder))
                 rotation = await GetRotationFromMetaDataNikonNefCodec(decoder.BitmapProperties);
 
