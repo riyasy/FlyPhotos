@@ -152,9 +152,8 @@ internal static class ImagePipeline
         DecodeAttempt attempt, Func<DecodeAttempt, Task<TOutcome>> decode)
     {
         // Step 1: decode the file as the format its name says, or the one the light preview pass found.
-        var namedFormat = attempt.Identity.Format;
         var outcome = await decode(attempt);
-        if (!attempt.MustRetry) return (outcome, namedFormat);
+        if (!attempt.MustRetry) return (outcome, attempt.Identity.Format);
 
         // Step 2: the header showed a format that needs other decoders: decode it once more, as that.
         var retry = attempt.RetryAsDetectedFormat();
@@ -203,7 +202,7 @@ internal static class ImagePipeline
             {
                 bool headerRead = await attempt.ProbeHeaderForAsync(step);
                 if (attempt.IsKnownOversized) return null;
-                if (!headerRead && !step.AllowWithoutSizeProbe) continue;
+                if (!headerRead) continue;
             }
 
             // Step 3: run the decoder.
@@ -268,10 +267,10 @@ internal static class ImagePipeline
             // Step 3: read the size and decide: run this decoder now, leave it to the heavy lane, or skip it as too costly.
             if (!step.Cost.IsInstant)
             {
-                if (!await attempt.ProbeHeaderForAsync(step))
+                if (step.HeaderProbe != null && !await attempt.ProbeHeaderForAsync(step))
                 {
                     if (await attempt.MustRetryAfterFailureAsync(SamePreview)) return default;
-                    if (!step.AllowWithoutSizeProbe) continue;
+                    continue;
                 }
 
                 var cost = attempt.Probe.HasValidSize ? step.Cost.Evaluate(attempt.Probe) : PreviewCost.Heavy;

@@ -69,14 +69,14 @@ internal sealed class PreviewDecoder
     /// <summary>How expensive a run is for a given image size.</summary>
     public required PreviewCostRule Cost { get; init; }
 
-    /// <summary>Which header probe reads the size <see cref="Cost"/> needs; null when there is none.</summary>
+    /// <summary>
+    /// Which header probe reads the size <see cref="Cost"/> needs; the decoder is passed over when that fails.
+    /// Null when there is none: it then runs without a known size, in the heavy lane.
+    /// </summary>
     public ProbeKind? HeaderProbe { get; init; }
 
     /// <summary>Can also read other formats, which would hide a wrong extension: the header is checked first.</summary>
     public bool AcceptsAnyFormat { get; init; }
-
-    /// <summary>Runs even when the size can't be read; other decoders that need the size are passed over.</summary>
-    public bool AllowWithoutSizeProbe { get; init; }
 
     /// <summary>Quick enough to preview an oversized first photo before its tiles are decoded.</summary>
     public bool AllowOversizedFirstOpen { get; init; }
@@ -297,7 +297,6 @@ internal static class Decoders
     {
         Name = "LibRawDeveloped",
         Cost = PreviewCostRule.LibRawDevelop,
-        AllowWithoutSizeProbe = true,
         Execute = PreviewDecoder.FromPath((ctrl, path, ct) =>
             Task.FromResult(PreviewStepResult.Decoded(NativeRawReader.GetDeveloped(ctrl, path, ct))))
     };

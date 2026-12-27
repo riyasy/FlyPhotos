@@ -760,6 +760,42 @@ public sealed class PreviewPolicyTests
     }
 
     [TestMethod]
+    public async Task Format_corrected_without_a_second_pass_is_the_one_reported()
+    {
+        AppConfig.Settings = new AppSettings();
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        var path = Path.Combine(Path.GetTempPath(), "FlyBmpAsPng_" + Guid.NewGuid().ToString("N") + ".png");
+        try
+        {
+            using (var img = new MagickImage(MagickColors.Red, 20, 10))
+            {
+                img.Format = MagickFormat.Bmp;
+                img.Write(path);
+            }
+
+            // PNG and BMP have the same preview decoders, so the pass goes on as BMP.
+            using var file = new ImageFile(path);
+            var (outcome, format) = await ImagePipeline.DecodePreviewWithTraceAsync(ctrl, file, PreviewCost.Light);
+            outcome.Item?.Release();
+            Assert.AreEqual(PreviewOutcomeKind.Loaded, outcome.Kind);
+            Assert.AreEqual(ImageFormat.Bmp, format);
+        }
+        finally
+        {
+            try { File.Delete(path); } catch (IOException) { }
+        }
+    }
+
+    [TestMethod]
+    public void Only_a_raw_develop_runs_without_reading_the_size_first()
+    {
+        // A decoder without a header probe runs at any size, so a forgotten one must not go unnoticed.
+        var unprobed = typeof(Decoders).GetFields().Select(f => f.GetValue(null)).OfType<PreviewDecoder>()
+            .Where(d => !d.Cost.IsInstant && d.HeaderProbe == null).ToArray();
+        CollectionAssert.AreEqual(new[] { Decoders.LibRawDeveloped }, unprobed);
+    }
+
+    [TestMethod]
     public void Strict_path_decoders_never_sniff_before_running()
     {
         foreach (var d in new[] { Decoders.HeifEmbeddedOnly, Decoders.HeifResized, Decoders.DdsResized,
