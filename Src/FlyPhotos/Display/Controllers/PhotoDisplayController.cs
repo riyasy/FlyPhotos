@@ -256,7 +256,7 @@ internal partial class PhotoDisplayController
         int position;
         try
         {
-            position = FileDiscovery.FindSelectedFileIndex(selectedFilePath, files);
+            (files, position) = FileDiscovery.PlaceSelectedFile(selectedFilePath, files);
             keys = _photoList.PrepareListing(files, position, _nav.Key);
         }
         catch (Exception ex)

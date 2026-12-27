@@ -136,6 +136,8 @@ internal sealed class FolderWatcher : IDisposable
             StringComparison.OrdinalIgnoreCase);
         lock (_lock)
         {
+            // Windows reports a change of case only as a delete, then the rename: the file never went away.
+            if (e.OldFullPath.Equals(e.FullPath, StringComparison.OrdinalIgnoreCase)) _pendingRemoves.Remove(e.FullPath);
             if (!newSupported)
                 RemoveLocked(e.OldFullPath);
             else if (!oldSupported || _pendingAdds.Remove(e.OldFullPath))

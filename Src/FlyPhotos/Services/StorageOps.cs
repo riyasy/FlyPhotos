@@ -274,7 +274,8 @@ internal class StorageOps
     {
         try
         {
-            if (File.Exists(newPath))
+            // A change of case only finds the file itself.
+            if (File.Exists(newPath) && !newPath.Equals(oldPath, StringComparison.OrdinalIgnoreCase))
                 return new RenameResult(false, L.Get("RenameFailed/FileAlreadyExists"));
 
             File.Move(oldPath, newPath);

@@ -28,18 +28,22 @@ internal static class FileDiscovery
         return !string.IsNullOrEmpty(extension) && CodecDiscovery.SupportedExtensions.Contains(extension);
     }
 
-    public static int FindSelectedFileIndex(string selectedFilePath, IReadOnlyList<string> files)
+    /// <summary>
+    /// Where the opened photo is in the listing: by path, else by name (Explorer may write the path another way).
+    /// A photo that isn't listed is added in front.
+    /// </summary>
+    public static (IReadOnlyList<string> Files, int Position) PlaceSelectedFile(string selectedFilePath,
+        IReadOnlyList<string> files)
     {
         var targetName = Path.GetFileName(selectedFilePath.AsSpan());
+        int sameName = -1;
         for (var i = 0; i < files.Count; i++)
         {
-            var currentName = Path.GetFileName(files[i].AsSpan());
-            if (targetName.Equals(currentName, StringComparison.OrdinalIgnoreCase))
-            {
-                return i;
-            }
+            if (selectedFilePath.Equals(files[i], StringComparison.OrdinalIgnoreCase)) return (files, i);
+            if (sameName < 0 && targetName.Equals(Path.GetFileName(files[i].AsSpan()), StringComparison.OrdinalIgnoreCase))
+                sameName = i;
         }
-        return 0;
+        return sameName >= 0 ? (files, sameName) : ([selectedFilePath, .. files], 0);
     }
 
     private static IReadOnlyList<string> ListFiles(string selectedFilePath, bool flyLaunchedExternally)

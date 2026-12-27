@@ -190,6 +190,29 @@ public sealed class DeleteAndRenameTests
     }
 
     [TestMethod]
+    [DataRow(ListSource.Explorer)]
+    [DataRow(ListSource.Folder)]
+    public void A_rename_can_change_only_the_case_of_the_name(ListSource source)
+    {
+        using var h = new DisplayHarness(photos: 5, openAt: 1, source: source);
+        h.Open();
+        var photo = h.Current;
+
+        RenameResult? result = null;
+        h.Run(async () => result = await h.Controller.RenameCurrentPhoto("IMG_00001.jpg"));
+        Assert.IsTrue(result!.Success, result.FailMessage);
+        Thread.Sleep(300); // Folder mode: the watcher reports the same rename
+        h.Settle();
+
+        Assert.AreSame(photo, h.Current);
+        Assert.AreEqual("IMG_00001.jpg", h.CurrentName);
+        Assert.AreEqual(1, h.Nav.Position);
+        Assert.AreEqual(5, h.Nav.Keys.Count);
+        CollectionAssert.Contains(Directory.GetFiles(h.PhotoFolder).Select(Path.GetFileName).ToArray(), "IMG_00001.jpg", "renamed on disk");
+        h.CheckInvariants();
+    }
+
+    [TestMethod]
     public void A_rename_onto_an_existing_file_fails_and_changes_nothing()
     {
         using var h = new DisplayHarness(photos: 5, openAt: 1);

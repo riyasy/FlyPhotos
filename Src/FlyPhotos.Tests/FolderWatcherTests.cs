@@ -142,6 +142,19 @@ public sealed class FolderWatcherTests
     }
 
     [TestMethod]
+    public void A_change_of_case_is_a_rename_and_not_a_removal()
+    {
+        WaitForAdded("photo.png");
+
+        File.Move(P("photo.png"), P("Photo.png"));
+
+        WaitUntil(() => Renamed.Count > 0, "rename seen");
+        Settle();
+        CollectionAssert.AreEqual(new[] { ("photo.png", "Photo.png") }, Renamed);
+        Assert.AreEqual(0, Removed.Count);
+    }
+
+    [TestMethod]
     public void Rename_chain_within_one_batch_reports_first_to_last()
     {
         WaitForAdded("a.png");
