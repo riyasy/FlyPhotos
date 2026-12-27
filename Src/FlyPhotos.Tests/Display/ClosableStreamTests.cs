@@ -81,6 +81,20 @@ public sealed class ClosableStreamTests
     }
 
     [TestMethod]
+    public async Task An_avif_that_fails_to_open_closes_its_decoder_once()
+    {
+        var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "TestData", "Heif", "animated_rgb_once.avif"));
+        var closed = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        closed.Dispose(); // the animator gets as far as its first texture
+        for (int i = 0; i < 20; i++)
+            await Assert.ThrowsAsync<Exception>(() => AvifAnimator.CreateAsync(bytes, closed, null));
+
+        // A second close, by a finalizer, would end the process here.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+    }
+
+    [TestMethod]
     public async Task A_gif_animates_over_its_bytes()
     {
         var gif = await Encode(BitmapEncoder.GifEncoderId, 3);

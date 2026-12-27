@@ -61,7 +61,7 @@ public partial class AvifAnimator : IAnimator
     /// <summary>
     ///     Pins the display item's file bytes, which the native decoder reads in place on every
     ///     <c>DecodeNextAvifFrame</c> call: no second copy. Pinning costs nothing for an array on the
-    ///     large-object heap, which isn't compacted by default. Freed in <see cref="Dispose(bool)" />.
+    ///     large-object heap, which isn't compacted by default. Freed in <see cref="Dispose" />.
     /// </summary>
     private GCHandle _fileDataPin;
 
@@ -140,9 +140,6 @@ public partial class AvifAnimator : IAnimator
     ///     <see cref="_currentFrameDurationMs" /> before the delta accumulator begins.
     /// </summary>
     private bool _isFirstFrame = true;
-
-    /// <summary>Guards against double-disposal.</summary>
-    private bool _isDisposed;
 
     // -------------------------------------------------------------------------
     // IAnimator public surface
@@ -383,60 +380,21 @@ public partial class AvifAnimator : IAnimator
     }
 
     // -------------------------------------------------------------------------
-    // IDisposable / finalizer
+    // IDisposable
     // -------------------------------------------------------------------------
 
-    /// <inheritdoc />
+    /// <summary>
+    ///     Closes the decoder and frees its bytes and textures. There is no finalizer: when the constructor
+    ///     throws, <see cref="CreateAsync" /> has already closed the decoder, and a second close corrupts the heap.
+    /// </summary>
     public void Dispose()
     {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
+        if (_nativeHandle == IntPtr.Zero) return;
 
-    /// <summary>
-    ///     Internal disposal logic following the standard IDisposable/finalizer pattern.
-    /// </summary>
-    /// <param name="disposing">
-    ///     <c>true</c> when called from <see cref="Dispose()" /> � safe to release managed resources.<br />
-    ///     <c>false</c> when called from the finalizer � managed objects may already be collected;
-    ///     only unmanaged resources are released.
-    /// </param>
-    protected virtual void Dispose(bool disposing)
-    {
-        if (_isDisposed) return;
-
-        // Unmanaged resources � always safe to release, including from the finalizer thread.
-        if (_nativeHandle != IntPtr.Zero)
-        {
-            NativeAvifBridge.CloseAvifAnimation(_nativeHandle);
-            _nativeHandle = IntPtr.Zero;
-        }
-
-        // After the native close: the decoder no longer reads the bytes.
-        if (_fileDataPin.IsAllocated) _fileDataPin.Free();
-
-        // _pixelBuffer lives on the Pinned Object Heap: there is no GCHandle to release,
-        // and it is reclaimed by the GC once this instance becomes unreachable. The native
-        // handle was zeroed above, so the decoder can no longer write into it.
-
-        // Managed Win2D GPU resources � only safe to release when explicitly disposed.
-        // Releasing Win2D objects from a finalizer thread races against the device dispatcher.
-        if (disposing)
-        {
-            _frameBitmap?.Dispose();
-            _compositedSurface?.Dispose();
-        }
-
-        _isDisposed = true;
-    }
-
-    /// <summary>
-    ///     Finalizer backstop ensuring native memory and handles are released even if
-    ///     <see cref="Dispose()" /> is never called. Win2D GPU resources are NOT released
-    ///     from here � see <see cref="Dispose(bool)" />.
-    /// </summary>
-    ~AvifAnimator()
-    {
-        Dispose(false);
+        NativeAvifBridge.CloseAvifAnimation(_nativeHandle);
+        _nativeHandle = IntPtr.Zero;
+        _fileDataPin.Free(); // after the close: the decoder reads these bytes
+        _frameBitmap.Dispose();
+        _compositedSurface.Dispose();
     }
 }
