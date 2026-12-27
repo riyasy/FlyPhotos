@@ -52,8 +52,7 @@ public sealed class NativeImageMemoryBenchTests
         using var file = new ImageFile(path);
         DisplayItem? item = kind switch
         {
-            "heif" => (await NativeHeifReader.GetHq(ctrl, file)).Item,
-            "avif" => (await NativeAvifReader.GetHq(ctrl, file)).Item,
+            "heif" or "avif" => (await NativeHeifReader.GetHq(ctrl, file)).Item,
             "png" => (await PngReader.GetHq(ctrl, file)).Item,
             "tiff" => (await TiffReader.GetHq(ctrl, file)).Item,
             "dds" => NativeDdsReader.GetHq(ctrl, path),

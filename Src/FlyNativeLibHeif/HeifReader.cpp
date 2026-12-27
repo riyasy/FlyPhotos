@@ -4,7 +4,10 @@
 #include <algorithm>
 #include <memory>
 #include <cassert>
+#include <climits>
 #include <utility>
+#include <DirectXMath.h>
+#include <DirectXPackedVector.h>
 #include "PixelBufferEncoder.h"
 #include <libheif/heif_sequences.h>
 
@@ -32,12 +35,125 @@ static std::vector<heif_item_id> ThumbnailIdsLargestFirst(const heif_image_handl
     return ids;
 }
 
+// PixelBuffer.dataSize is an int.
+static bool FitsPixelBuffer(int width, int height) {
+    return static_cast<int64_t>(width) * height * 4 <= INT_MAX;
+}
+
+// Where each target pixel ends along one side: `cut` parts of 1/dst into source pixel `end`.
+struct Edges {
+    std::vector<int> end, cut;
+    Edges(int src, int dst) : end(dst), cut(dst) {
+        for (int i = 0; i < dst; ++i) {
+            const int64_t edge = (int64_t{ i } + 1) * src;
+            end[i] = static_cast<int>(edge / dst);
+            cut[i] = static_cast<int>(edge % dst);
+        }
+    }
+};
+
+// Shrinks an RGBA image by averaging the source area under each target pixel; straight alpha weighs the colours.
+// Rows go first, in loops the compiler can vectorize: docs/work/20261227-heif-embedded-previews/history.md.
+static void ShrinkByAveraging(const heif_image* image, bool straight_alpha, uint8_t* dst, int dst_w, int dst_h) {
+    using namespace DirectX;
+
+    int stride = 0;
+    const uint8_t* src = heif_image_get_plane_readonly(image, heif_channel_interleaved, &stride);
+    const int src_w = heif_image_get_width(image, heif_channel_interleaved);
+    const int src_h = heif_image_get_height(image, heif_channel_interleaved);
+    const Edges across(src_w, dst_w), down(src_h, dst_h);
+    const float to_byte = 1.f / (static_cast<float>(src_w) * src_h);
+
+    const size_t row_len = static_cast<size_t>(src_w) * 4;
+    std::vector<uint32_t> whole_rows(row_len);
+    std::vector<float> columns(row_len), carried_row(row_len); // carried_row: a cut row's part for the next target row
+    uint32_t* const whole = whole_rows.data();
+    float* const column = columns.data();
+    float* const carried = carried_row.data();
+
+    for (int dst_y = 0, y = 0; dst_y < dst_h; ++dst_y) {
+        // 1. Add up the source rows under this target row.
+        std::fill(whole_rows.begin(), whole_rows.end(), 0u);
+        for (; y < down.end[dst_y]; ++y) {
+            const uint8_t* s = src + static_cast<size_t>(y) * stride;
+            if (straight_alpha) {
+                for (size_t i = 0; i < row_len; i += 4) {
+                    const uint32_t alpha = s[i + 3];
+                    whole[i] += s[i] * alpha;
+                    whole[i + 1] += s[i + 1] * alpha;
+                    whole[i + 2] += s[i + 2] * alpha;
+                    whole[i + 3] += alpha;
+                }
+            }
+            else {
+                for (size_t i = 0; i < row_len; ++i) whole[i] += s[i];
+            }
+        }
+        const float row_weight = static_cast<float>(dst_h);
+        for (size_t i = 0; i < row_len; ++i) column[i] = carried[i] + static_cast<float>(static_cast<int>(whole[i])) * row_weight;
+
+        // 2. A source row cut by the edge counts for both target rows.
+        const int cut = down.cut[dst_y];
+        if (cut > 0) {
+            const uint8_t* s = src + static_cast<size_t>(y++) * stride;
+            const float here = static_cast<float>(cut), next = static_cast<float>(dst_h - cut);
+            for (size_t i = 0; i < row_len; ++i) {
+                const float value = static_cast<float>(straight_alpha && i % 4 != 3 ? s[i] * s[i | 3] : s[i]);
+                column[i] += value * here;
+                carried[i] = value * next;
+            }
+        }
+        else {
+            std::fill(carried_row.begin(), carried_row.end(), 0.f);
+        }
+
+        // 3. The same across, four channels at once.
+        const XMFLOAT4* pixel = reinterpret_cast<const XMFLOAT4*>(column);
+        const XMFLOAT4* const first = pixel;
+        uint8_t* out = dst + static_cast<size_t>(dst_y) * dst_w * 4;
+        XMVECTOR carry = XMVectorZero();
+        for (int i = 0; i < dst_w; ++i, out += 4) {
+            XMVECTOR sum = XMVectorZero();
+            for (const XMFLOAT4* const end = first + across.end[i]; pixel < end; ++pixel) sum = XMVectorAdd(sum, XMLoadFloat4(pixel));
+            sum = XMVectorMultiplyAdd(sum, XMVectorReplicate(static_cast<float>(dst_w)), carry);
+            carry = XMVectorZero();
+            if (across.cut[i] > 0) {
+                const XMVECTOR value = XMLoadFloat4(pixel++);
+                sum = XMVectorMultiplyAdd(value, XMVectorReplicate(static_cast<float>(across.cut[i])), sum);
+                carry = XMVectorScale(value, static_cast<float>(dst_w - across.cut[i]));
+            }
+
+            XMVECTOR colour = XMVectorScale(sum, to_byte);
+            if (straight_alpha) {
+                const float alpha = XMVectorGetW(sum);
+                colour = XMVectorSetW(XMVectorScale(sum, alpha > 0 ? 1.f / alpha : 0.f), alpha * to_byte);
+            }
+            PackedVector::XMStoreUByte4(reinterpret_cast<PackedVector::XMUBYTE4*>(out), XMVectorRound(colour)); // the store truncates
+        }
+    }
+}
+
 HeifReader::HeifReader() {
     // The heif_initializer_ member handles initialization automatically.
 }
 
 HeifReader::~HeifReader() {
     // The heif_initializer_ member handles deinitialization automatically.
+}
+
+HeifError HeifReader::GetPrimaryImageSize(const std::string& input_filename, int& width, int& height) {
+    std::shared_ptr<heif_context> context(heif_context_alloc(), heif_context_free);
+    if (heif_context_read_from_file(context.get(), input_filename.c_str(), nullptr).code) {
+        return HeifError::FileReadError;
+    }
+    heif_image_handle* handle = nullptr;
+    if (heif_context_get_primary_image_handle(context.get(), &handle).code) {
+        return HeifError::NoPrimaryImage;
+    }
+    width = heif_image_handle_get_width(handle);
+    height = heif_image_handle_get_height(handle);
+    heif_image_handle_release(handle);
+    return HeifError::Ok;
 }
 
 /**
@@ -94,37 +210,22 @@ HeifError HeifReader::ExtractThumbnail(const std::string& input_filename, PixelB
     std::shared_ptr<heif_image> primary_image_guard(primary_image, heif_image_release);
 
     // 6. Check if the primary image needs to be scaled.
-    const int primary_w = out_buffer.primaryImageWidth;
-    const int primary_h = out_buffer.primaryImageHeight;
+    const int primary_w = heif_image_get_width(primary_image, heif_channel_interleaved);
+    const int primary_h = heif_image_get_height(primary_image, heif_channel_interleaved);
     const int longest_side = std::max(primary_w, primary_h);
 
     if (longest_side <= 800) {
         // The primary image is small enough, use it directly as the thumbnail.
-        FillPixelBufferFromImage(primary_image, out_buffer);
-        return HeifError::Ok;
+        return FillPixelBufferFromImage(primary_image, out_buffer);
     }
     else {
-        // The primary image is large, so we scale it down.
-        int thumb_w, thumb_h;
-        if (primary_w > primary_h) {
-            thumb_w = 800;
-            thumb_h = static_cast<int>(primary_h * (800.0 / primary_w));
-        }
-        else {
-            thumb_h = 800;
-            thumb_w = static_cast<int>(primary_w * (800.0 / primary_h));
-        }
-
-        heif_image* scaled_image = nullptr;
-        err = heif_image_scale_image(primary_image, &scaled_image, thumb_w, thumb_h, nullptr);
-        if (err.code) {
-            return HeifError::ImageDecodeError; // Scaling failed
-        }
-        // Ensure the newly created scaled image is released.
-        std::shared_ptr<heif_image> scaled_image_guard(scaled_image, heif_image_release);
-
-        // Fill the output buffer using the scaled image data.
-        FillPixelBufferFromImage(scaled_image, out_buffer);
+        // Scale down, but keep at least one pixel of a very thin image.
+        out_buffer.width = std::max(1, static_cast<int>(int64_t{ primary_w } * 800 / longest_side));
+        out_buffer.height = std::max(1, static_cast<int>(int64_t{ primary_h } * 800 / longest_side));
+        out_buffer.dataSize = out_buffer.width * out_buffer.height * 4;
+        std::unique_ptr<uint8_t[]> pixels(new uint8_t[out_buffer.dataSize]);
+        ShrinkByAveraging(primary_image, out_buffer.straightAlpha != 0, pixels.get(), out_buffer.width, out_buffer.height);
+        out_buffer.data = pixels.release();
         return HeifError::Ok;
     }
 }
@@ -191,7 +292,8 @@ HeifError HeifReader::ExtractFirstFrame(const heif_context* context, PixelBuffer
     }
     std::shared_ptr<heif_image> image_guard(image, heif_image_release);
 
-    FillPixelBufferFromImage(image, out_buffer);
+    const HeifError filled = FillPixelBufferFromImage(image, out_buffer);
+    if (filled != HeifError::Ok) return filled;
     out_buffer.primaryImageWidth = out_buffer.width;
     out_buffer.primaryImageHeight = out_buffer.height;
     out_buffer.straightAlpha = heif_track_has_alpha_channel(track.get()) != 0;
@@ -206,6 +308,11 @@ HeifError HeifReader::ExtractImageToBuffer(heif_image_handle* image_handle, Pixe
     // Take ownership of the incoming handle and ensure it's released upon exit.
     std::shared_ptr<heif_image_handle> handle_guard(image_handle, heif_image_handle_release);
 
+    // Too large for the buffer: fail before a decode that can take seconds and gigabytes.
+    if (!FitsPixelBuffer(heif_image_handle_get_width(image_handle), heif_image_handle_get_height(image_handle))) {
+        return HeifError::ImageDecodeError;
+    }
+
     // Decode the image handle into a raw heif_image object.
     heif_image* image = nullptr;
     heif_error err = heif_decode_image(image_handle, &image, heif_colorspace_RGB, heif_chroma_interleaved_RGBA, nullptr);
@@ -219,7 +326,8 @@ HeifError HeifReader::ExtractImageToBuffer(heif_image_handle* image_handle, Pixe
     // The colour profile (#86) rides in the pixels' allocation, so FreePixelBuffer frees it too.
     size_t icc_size = heif_image_handle_get_raw_color_profile_size(image_handle);
     if (icc_size > (4u << 20)) icc_size = 0; // larger is malformed; the managed side caps it the same way
-    FillPixelBufferFromImage(image, out_buffer, icc_size);
+    const HeifError filled = FillPixelBufferFromImage(image, out_buffer, icc_size);
+    if (filled != HeifError::Ok) return filled;
     out_buffer.straightAlpha = HasStraightAlpha(image_handle);
     if (out_buffer.data && icc_size > 0 &&
         heif_image_handle_get_raw_color_profile(image_handle, out_buffer.data + out_buffer.dataSize).code == heif_error_Ok)
@@ -240,10 +348,11 @@ HeifError HeifReader::ExtractImageToBuffer(heif_image_handle* image_handle, Pixe
  * This function contains the common logic for allocating the buffer and
  * using PixelBufferEncoder to fill it with pixel data.
  */
-void HeifReader::FillPixelBufferFromImage(const heif_image* image, PixelBuffer& out_buffer, size_t extra_bytes) {
+HeifError HeifReader::FillPixelBufferFromImage(const heif_image* image, PixelBuffer& out_buffer, size_t extra_bytes) {
     // The decoded size: the size the file declares needn't match it.
     const int width = heif_image_get_width(image, heif_channel_interleaved);
     const int height = heif_image_get_height(image, heif_channel_interleaved);
+    if (!FitsPixelBuffer(width, height)) return HeifError::ImageDecodeError;
     out_buffer.width = width;
     out_buffer.height = height;
 
@@ -251,10 +360,11 @@ void HeifReader::FillPixelBufferFromImage(const heif_image* image, PixelBuffer& 
     out_buffer.dataSize = width * height * 4;
     if (out_buffer.dataSize == 0) {
         out_buffer.data = nullptr; // Ensure data is null for zero-pixel images
-        return;
+        return HeifError::Ok;
     }
     out_buffer.data = new uint8_t[static_cast<size_t>(out_buffer.dataSize) + extra_bytes];
 
     // Use the PixelBufferEncoder to fill the allocated buffer.
     PixelBufferEncoder::Encode(image, width, height, out_buffer.data);
+    return HeifError::Ok;
 }

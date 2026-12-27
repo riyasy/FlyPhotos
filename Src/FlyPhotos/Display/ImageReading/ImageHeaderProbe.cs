@@ -160,20 +160,12 @@ internal static class ImageHeaderProbe
         return size.IsValid ? size : null;
     }
 
-    /// <summary>The primary image's size from libheif, which decodes the stored thumbnail at most; null when unreadable.</summary>
+    /// <summary>The primary image's size from libheif, read from the header; null when unreadable.</summary>
     public static ImageSize? TryProbeHeifSize(ImageFile file)
     {
-        try
-        {
-            using var ignored = NativeHeifWrapper.DecodeThumbnail(file.ReleaseForPathReader(),
-                embeddedOnly: true, out int pw, out int ph);
-            var size = new ImageSize(pw, ph);
-            return size.IsValid ? size : null;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
+        if (NativeHeifWrapper.PrimaryImageSize(file.ReleaseForPathReader()) is not var (w, h)) return null;
+        var size = new ImageSize(w, h);
+        return size.IsValid ? size : null;
     }
 
     /// <summary>Header-only ImageMagick ping (no pixel allocation); null when Magick cannot read the header.</summary>

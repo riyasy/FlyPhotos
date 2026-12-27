@@ -165,12 +165,78 @@ public sealed class HeifDecoderTests
         AssertPixel(img.Pixels, 800, 400, 200, Red);
     }
 
+    /// <summary>Fine detail averages out, and the colour stored under transparent pixels doesn't show.</summary>
+    [TestMethod]
+    public void Scaled_down_preview_averages_the_pixels()
+    {
+        using var img = NativeHeifWrapper.DecodeThumbnail(Fixture("fine_columns.avif"));
+        Assert.AreEqual((800, 8), (img.Width, img.Height));
+        for (int x = 0; x < 400; x++)
+        {
+            CollectionAssert.AreEqual(new byte[] { 128, 128, 128, 255 }, img.Pixels.Slice(x * 4, 4).ToArray());
+            AssertPixel(img.Pixels, 800, 400 + x, 0, Red, alpha: 128);
+            Assert.AreEqual(128, img.Pixels[(400 + x) * 4 + 3]);
+        }
+    }
+
+    [TestMethod]
+    public void Scaled_down_preview_of_an_opaque_image_stays_opaque()
+    {
+        using var img = NativeHeifWrapper.DecodeThumbnail(Fixture("opaque_white.avif"));
+        Assert.AreEqual((800, 531), (img.Width, img.Height));
+        for (int i = 3; i < img.Pixels.Length; i += 4) Assert.AreEqual(255, img.Pixels[i], $"pixel {i / 4}");
+    }
+
+    [TestMethod]
+    public void Very_thin_image_keeps_one_pixel_when_scaled_down()
+    {
+        using var img = NativeHeifWrapper.DecodeThumbnail(Fixture("thin.avif"));
+        Assert.AreEqual((800, 1), (img.Width, img.Height));
+        AssertPixel(img.Pixels, 800, 799, 0, Red);
+    }
+
+    [TestMethod]
+    public void Size_is_read_without_decoding()
+    {
+        Assert.AreEqual((1000, 500), NativeHeifWrapper.PrimaryImageSize(Fixture("large_no_thumbnail.heic")));
+        Assert.AreEqual((256, 128), NativeHeifWrapper.PrimaryImageSize(Fixture("with_thumbnail.heic")));
+        Assert.IsNull(NativeHeifWrapper.PrimaryImageSize(Save("not heif"u8.ToArray(), "size.heic")));
+    }
+
     [TestMethod]
     public void Embedded_only_returns_the_stored_thumbnail()
     {
         using var img = NativeHeifWrapper.DecodeThumbnail(Fixture("with_thumbnail.heic"), embeddedOnly: true);
         Assert.AreEqual((64, 32), (img.Width, img.Height));
         Assert.AreEqual((256, 128), (img.PrimaryImageWidth, img.PrimaryImageHeight));
+    }
+
+    [TestMethod]
+    public void Largest_stored_thumbnail_wins()
+    {
+        using var img = NativeHeifWrapper.DecodeThumbnail(Fixture("two_thumbnails.avif"), embeddedOnly: true);
+        Assert.AreEqual((32, 32), (img.Width, img.Height));
+        AssertPixel(img.Pixels, 32, 16, 16, Red);
+    }
+
+    [TestMethod]
+    public void Next_thumbnail_is_used_when_the_largest_does_not_decode()
+    {
+        byte[] altered = Altered("two_thumbnails.avif", "ispe", 8, 0, 0, 0, 48); // wider than its picture: rejected
+        using var img = NativeHeifWrapper.DecodeThumbnail(Save(altered, "broken_thumbnail.avif"), embeddedOnly: true);
+        Assert.AreEqual((16, 16), (img.Width, img.Height));
+        AssertPixel(img.Pixels, 16, 8, 8, Green);
+    }
+
+    [TestMethod]
+    public void Large_stored_thumbnail_is_shrunk_to_800()
+    {
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        var item = NativeHeifReader.GetEmbedded(ctrl, Fixture("large_thumbnail.avif"), out var primary, embeddedOnly: true);
+        Assert.IsNotNull(item);
+        Assert.AreEqual(new ImageSize(2400, 1200), primary);
+        Assert.AreEqual((800u, 400u), (item.Bitmap.SizeInPixels.Width, item.Bitmap.SizeInPixels.Height));
+        item.Release();
     }
 
     [TestMethod]
@@ -436,6 +502,14 @@ public sealed class HeifDecoderTests
         AssertPixel(img.Pixels, 48, 16, 16, Red);
         AssertPixel(img.Pixels, 48, 44, 16, Green);
         AssertPixel(img.Pixels, 48, 16, 38, Blue);
+    }
+
+    /// <summary>Its pixels need just over 2 GB. A C++ exception here would end the AOT app.</summary>
+    [TestMethod]
+    public void Image_over_2gb_fails_with_an_error()
+    {
+        var error = Assert.ThrowsExactly<Exception>(() => NativeHeifWrapper.DecodePrimaryImage(Fixture("over_2gb.avif")));
+        StringAssert.Contains(error.Message, nameof(HeifError.ImageDecodeError));
     }
 
     [TestMethod]

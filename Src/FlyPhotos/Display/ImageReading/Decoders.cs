@@ -315,7 +315,7 @@ internal static class Decoders
     public static readonly HqDecoder AvifHq = new()
     {
         Name = "AvifHq",
-        Execute = (ctrl, file, _) => NativeAvifReader.GetHq(ctrl, file)
+        Execute = (ctrl, file, _) => NativeHeifReader.GetHq(ctrl, file)
     };
 
     /// <summary>DDS through DirectXTex, scaled down to the GPU's maximum bitmap size when it is larger.</summary>

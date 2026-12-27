@@ -187,9 +187,9 @@ public sealed class DecoderChainsTests
     }
 
     [TestMethod]
-    public void Oversized_images_try_libheif_only_for_heif_then_wic_then_magick()
+    public void Oversized_images_try_libheif_then_wic_for_heif_and_wic_then_magick_for_others()
     {
-        CollectionAssert.AreEqual(new[] { LargeHeif, LargeWic, LargeMagick }, Plan(".heic").Tiled);
+        CollectionAssert.AreEqual(new[] { LargeHeif, LargeWic }, Plan(".heic").Tiled);
         CollectionAssert.AreEqual(new[] { LargeWic, LargeMagick }, Plan(".jpg").Tiled);
         CollectionAssert.AreEqual(new[] { LargeMagick }, Plan(".psd").Tiled);
     }

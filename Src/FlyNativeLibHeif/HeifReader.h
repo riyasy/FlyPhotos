@@ -48,6 +48,9 @@ public:
 	///        unless embedded_only, which returns NoThumbnailFound instead (the caller decodes the full image anyway).
     HeifError ExtractThumbnail(const std::string& input_filename, PixelBuffer& out_buffer, bool embedded_only = false);
 
+    /// @brief Reads the primary image's size from the header; decodes nothing.
+    HeifError GetPrimaryImageSize(const std::string& input_filename, int& width, int& height);
+
     /// @brief Extracts the primary image into a raw RGBA pixel buffer, and outputs whether the file contains sequence tracks.
     HeifError ExtractPrimaryImage(const std::string& input_filename, PixelBuffer& out_buffer, bool& out_is_animated);
 
@@ -64,8 +67,8 @@ private:
     ///@brief Internal helper to decode any image handle into a packed RGBA buffer.
     HeifError ExtractImageToBuffer(heif_image_handle* image_handle, PixelBuffer& out_buffer);
 
-    ///@brief Fills a PixelBuffer from a decoded heif_image, at that image's own size.
-    void FillPixelBufferFromImage(const heif_image* image, PixelBuffer& out_buffer, size_t extra_bytes = 0);
+    ///@brief Fills a PixelBuffer at the decoded image's own size; fails above 2 GB.
+    HeifError FillPixelBufferFromImage(const heif_image* image, PixelBuffer& out_buffer, size_t extra_bytes = 0);
 };
 
 #endif // HEIF_READER_H

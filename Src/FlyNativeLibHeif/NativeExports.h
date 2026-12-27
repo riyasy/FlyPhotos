@@ -45,6 +45,9 @@ extern "C" {
     /// @note The caller MUST call FreePixelBuffer() on the out_buffer to prevent a memory leak.
     __declspec(dllexport) HeifError ExtractEmbeddedThumbnail(const wchar_t* heic_path, PixelBuffer* out_buffer);
 
+    /// @brief Reads the primary image's size from the header; decodes nothing.
+    __declspec(dllexport) HeifError GetPrimaryImageSize(const wchar_t* heic_path, int* out_width, int* out_height);
+
     /// @brief Frees the native memory allocated within a PixelBuffer struct.
     /// @param buffer Pointer to the PixelBuffer whose internal data buffer needs to be freed.
     __declspec(dllexport) void FreePixelBuffer(PixelBuffer* buffer);

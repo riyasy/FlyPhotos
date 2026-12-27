@@ -175,7 +175,8 @@ internal static class FormatRegistry
                 Preview: Pick(true, Decoders.HeifEmbeddedOnly, true, Decoders.HeifResized, hasWic, Decoders.WicResized, hasMagick, Decoders.MagickResized),
                 Hq: Pick(true, identity.Format == ImageFormat.Heif ? Decoders.HeifHq : Decoders.AvifHq,
                     hasWic, Decoders.WicHq, hasMagick, Decoders.MagickHq),
-                Tiled: Pick(true, Decoders.LargeHeif, hasWic, Decoders.LargeWic, hasMagick, Decoders.LargeMagick)),
+                // No LargeMagick: on an image libheif finds too large it takes 10 s and gigabytes, then fails too.
+                Tiled: Pick(true, Decoders.LargeHeif, hasWic, Decoders.LargeWic)),
 
             // libjxl first so every PC decodes JXL alike whatever Windows codec it has (#276);
             // no LargeMagick because its float pixels would need ~16 B/px on a gigapixel image.

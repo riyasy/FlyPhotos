@@ -8,6 +8,7 @@ using Microsoft.Graphics.Canvas;
 
 namespace FlyPhotos.Display.ImageReading;
 
+/// <summary>HEIC and AVIF through libheif, still or animated.</summary>
 internal static class NativeHeifReader
 {
     /// <summary>
@@ -38,18 +39,19 @@ internal static class NativeHeifReader
     /// </summary>
     public static async Task<HqStepResult> GetHq(ICanvasResourceCreatorWithDpi ctrl, ImageFile file)
     {
-        // On a share, decode from the bytes as the AVIF reader does, so an animation reuses them (one read).
-        if (await file.GetBytesIfNetworkAsync() != null) return await NativeAvifReader.GetHq(ctrl, file);
-
-        // 1. Locally libheif reads the path itself, with our handle closed.
-        using var heifImage = NativeHeifWrapper.DecodePrimaryImage(file.ReleaseForPathReader(), out bool isAnimated)
+        // 1. On a share, decode from the bytes, so an animation reuses them (one read). Locally libheif reads the path
+        //    itself, with our handle closed and no copy of the file in memory.
+        bool isAnimated;
+        using var heifImage = (await file.GetBytesIfNetworkAsync() is { } bytes
+                                  ? NativeHeifWrapper.DecodePrimaryImageFromMemory(bytes, out isAnimated)
+                                  : NativeHeifWrapper.DecodePrimaryImage(file.ReleaseForPathReader(), out isAnimated))
                               ?? throw new InvalidDataException("No primary image could be decoded");
 
         int maxSize = ctrl.Device.MaximumBitmapSizeInPixels;
         if (heifImage.Width > maxSize || heifImage.Height > maxSize)
             return HqStepResult.Oversized(new ImageSize(heifImage.Width, heifImage.Height));
 
-        // 2. An image sequence (e.g. an animated AVIF saved as .heic): AvifAnimator plays it from the file's
+        // 2. An image sequence (an animated AVIF, .heics): AvifAnimator plays it from the file's
         //    bytes. Read before the bitmap exists, so a failed read leaves no GPU bitmap behind.
         var animationBytes = isAnimated ? await file.GetBytesAsync() : null;
 

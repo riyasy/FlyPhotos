@@ -245,6 +245,19 @@ git init; git apply --check -v <path-to>.patch
 - **When to remove:** when a libheif release opens `_testdata\avif\samples\star-8bpc-with-alpha.avifs`
   without it. `HeifDecoderTests.Alpha_that_points_at_item_zero_belongs_to_the_primary_image` checks it.
 
+### `crop-padding-to-signaled-size.patch` (added for libheif 1.23.7)
+
+- **Symptom:** the previews stored in Canon and Sony `.HIF` photos don't decode (`Decoded image does not have
+  the size signaled in the file`), so Fly had to decode the full image for every preview.
+- **Cause:** the cameras pad the picture for the HEVC encoder and don't declare the padding in the bitstream, so
+  it decodes larger than its `ispe` size (1616x1080 comes out as 1664x1088). libheif wants an exact match.
+  Upstream: strukturag/libheif#1974 covers a similar case.
+- **Fix:** in `libheif/image-items/image_item.cc`, crop a larger image to the stated size, keeping the top left,
+  before the size check and any rotation. The check still runs, so callers always get the stated size, and a
+  smaller image is still rejected.
+- **When to remove:** when a libheif release decodes the previews in `_testdata\heif\canon_sony_hif` without it.
+  `HeifDecoderTests.Image_larger_than_its_declared_size_is_cropped_to_the_top_left` checks it.
+
 ---
 
 ## 6. Verifying a build

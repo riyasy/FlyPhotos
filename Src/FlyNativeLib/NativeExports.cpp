@@ -27,6 +27,7 @@
  * and then invokes the provided callback for each file found.
  */
 HRESULT GetFileListFromExplorer(FileListCallback callback, HWND hwndExplorer)
+try
 {
     // Validate the callback pointer to prevent crashes.
     if (!callback) return E_POINTER;
@@ -48,6 +49,7 @@ HRESULT GetFileListFromExplorer(FileListCallback callback, HWND hwndExplorer)
     }
     return hr;
 }
+catch (...) { return E_FAIL; }
 
 /**
  * @brief Implementation of the ShowExplorerContextMenu exported function.
@@ -105,6 +107,7 @@ int ShowExplorerContextMenu(HWND ownerHwnd, const wchar_t* filePath, int x, int 
  * image decoders and invokes the provided callback for each one.
  */
 HRESULT GetWicDecoders(CodecInfoCallback callback)
+try
 {
     // Validate the callback pointer.
     if (!callback) return E_POINTER;
@@ -128,11 +131,13 @@ HRESULT GetWicDecoders(CodecInfoCallback callback)
     }
     return hr;
 }
+catch (...) { return E_FAIL; }
 
 /// @brief Enumerates all installed apps (Win32 and UWP) from FOLDERID_AppsFolder.
 /// @param callback A pointer to a callback function.
 /// @return S_OK on success.
 HRESULT EnumerateStartMenuShortcuts(ShortcutCallback callback)
+try
 {
     if (!callback)
         return E_POINTER;
@@ -154,9 +159,11 @@ HRESULT EnumerateStartMenuShortcuts(ShortcutCallback callback)
     }
     return S_OK;
 }
+catch (...) { return E_FAIL; }
 
 /// @brief Extracts the icon for a single UWP app using its AUMID.
 HRESULT GetUwpAppIcon(const wchar_t* aumid, SingleIconCallback callback)
+try
 {
     if (!aumid || !callback)
         return E_POINTER;
@@ -172,3 +179,4 @@ HRESULT GetUwpAppIcon(const wchar_t* aumid, SingleIconCallback callback)
 
     return E_FAIL;
 }
+catch (...) { return E_FAIL; }

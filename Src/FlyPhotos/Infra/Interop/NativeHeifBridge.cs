@@ -134,6 +134,11 @@ internal static partial class NativeHeifBridge
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial HeifError ExtractEmbeddedThumbnail(string heicPath, out PixelBuffer outBuffer);
 
+    /// <summary>Reads the primary image's size from the header; decodes nothing.</summary>
+    [LibraryImport(DllName, EntryPoint = "GetPrimaryImageSize", StringMarshalling = StringMarshalling.Utf16)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial HeifError GetPrimaryImageSize(string heicPath, out int width, out int height);
+
     /// <summary>
     /// Imports the native `FreePixelBuffer` function from `FlyNativeLibHeif.dll`.
     /// This critical function is responsible for freeing the unmanaged memory allocated by
@@ -200,6 +205,10 @@ public static class NativeHeifWrapper
             throw new Exception($"Native HEIF decoder failed to decode primary image. Error: {result}");
         return Own(ref buffer);
     }
+
+    /// <summary>The primary image's size from the header, without decoding; null when unreadable.</summary>
+    public static (int Width, int Height)? PrimaryImageSize(string filePath) =>
+        NativeHeifBridge.GetPrimaryImageSize(filePath, out int width, out int height) == HeifError.Ok ? (width, height) : null;
 
     /// <summary>
     /// Decodes the thumbnail image from a HEIC/HEIF file.
