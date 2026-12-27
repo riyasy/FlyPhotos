@@ -268,15 +268,9 @@ public partial class PngAnimator : IAnimator
         _previousFrameBackup = new CanvasRenderTarget(_canvas, PixelWidth, PixelHeight, 96);
         if (color != null) _patch = new CanvasRenderTarget(_canvas, PixelWidth, PixelHeight, 96);
 
-        // When the default image is NOT the first animation frame, the compositor surface
-        // starts empty and frame 0 will be rendered on the first UpdateAsync call.
-        // When it IS the first frame, CreateAsync renders frame 0 immediately after
-        // construction so there is no transparent flicker before UpdateAsync is called.
-        if (!apngData.IsDefaultImageFirstFrame)
-        {
-            using var ds = _compositedSurface.CreateDrawingSession();
-            ds.Clear(Colors.Transparent);
-        }
+        // A new render target's pixels are undefined, and a transparent frame 0 would show them.
+        using var ds = _compositedSurface.CreateDrawingSession();
+        ds.Clear(Colors.Transparent);
     }
 
     /// <summary>

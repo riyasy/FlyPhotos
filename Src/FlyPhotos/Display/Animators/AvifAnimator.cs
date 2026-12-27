@@ -299,7 +299,7 @@ public partial class AvifAnimator : IAnimator
         const int maxCatchUpFrames = 10;
         if (_currentFrameDurationMs > 0)
         {
-            double maxAccumulated = _currentFrameDurationMs * maxCatchUpFrames;
+            double maxAccumulated = (double)_currentFrameDurationMs * maxCatchUpFrames;
             if (_accumulatedTimeMs > maxAccumulated)
                 _accumulatedTimeMs = maxAccumulated;
         }
