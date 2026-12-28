@@ -238,6 +238,18 @@ public sealed class PhotoDecoderTests
     }
 
     [TestMethod]
+    public async Task Backfill_leases_the_hq_before_it_returns_so_the_cache_can_unload_it_at_once()
+    {
+        var hq = new StaticHqDisplayItem(new CanvasRenderTarget(Ctrl, 64, 32, 96), Origin.Disk);
+        var backfill = _decoder.CreatePreviewFromHqAsync(hq);
+        hq.Release(); // the cache unloads it
+        var preview = await backfill;
+        Assert.IsNotNull(preview);
+        Assert.IsTrue(hq.IsFreed, "the backfill's own lease has ended");
+        preview.Release();
+    }
+
+    [TestMethod]
     public void Backfill_from_a_static_hq_keeps_transparency_and_downscales_a_huge_one()
     {
         // Left half opaque red, right half transparent: the transparent half must stay alpha 0.

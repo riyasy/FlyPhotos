@@ -167,6 +167,10 @@ internal sealed class DisplayHarness : IDisposable
     public void Add(params string[] paths) =>
         ChangeList(new ListChangeBatch(_ => false, null, paths, StringComparer.OrdinalIgnoreCase));
 
+    /// <summary>An editor saved over the file: the watcher reports it gone and added again in one batch.</summary>
+    public void Replace(string path) =>
+        ChangeList(ListChangeBatch.Remove(path) with { Added = new[] { path }, Order = StringComparer.OrdinalIgnoreCase });
+
     // --- Checking ---
 
     /// <summary>

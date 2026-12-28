@@ -232,6 +232,32 @@ public sealed class PipelineViewTests
         r.ExpectReturnView("back on the renamed photo");
     }
 
+    /// <summary>Remember finds the view after a rename, also one that only changes case or that the watcher reports too.</summary>
+    [TestMethod]
+    [DataRow(ListSource.Explorer, "renamed.jpg")]
+    [DataRow(ListSource.Folder, "renamed.jpg")]
+    [DataRow(ListSource.Explorer, "IMG_00001.jpg")]
+    [DataRow(ListSource.Folder, "IMG_00001.jpg")]
+    public void Rename_KeepsRememberedView(ListSource source, string newName)
+    {
+        using var r = new Rig(PanZoomBehaviourOnNavigation.RememberPerPhoto, hqHalf: 2, source, halfHq: false, photos: 5, openAt: 1).Open();
+        r.ZoomAndPan();
+
+        RenameResult? result = null;
+        r.H.Run(async () => result = await r.H.Controller.RenameCurrentPhoto(newName));
+        Assert.IsTrue(result!.Success, result.FailMessage);
+        if (source == ListSource.Folder) Thread.Sleep(300); // the watcher reports the same rename
+        r.Settle();
+
+        int step = r.H.Nav.Position + 1 < r.H.Nav.Keys.Count ? 1 : -1;
+        r.H.Run(() => r.H.Controller.FlyBy(step));
+        r.Settle();
+        r.H.Run(() => r.H.Controller.FlyBy(-step));
+        r.Settle();
+        Assert.AreEqual(newName, r.H.CurrentName);
+        r.ExpectReturnView("back on the renamed photo");
+    }
+
     /// <summary>A file that fails to decode, passed through: its error screen doesn't disturb the photos either side.</summary>
     [TestMethod]
     [DynamicData(nameof(Rows))]
@@ -334,13 +360,9 @@ public sealed class PipelineViewTests
     {
         using var r = new Rig(mode, hqHalf: 2, ListSource.Folder, halfHq: false, photos: 5, openAt: 2).Open();
         r.ZoomAndPan();
-        var replacedPath = r.H.Current.FilePath;
         int oldKey = r.H.Nav.Key;
 
-        // Remove and re-add the same path (as an editor atomic save-over does in FolderWatcher).
-        r.H.ChangeList(new ListChangeBatch(
-            p => string.Equals(p, replacedPath, StringComparison.OrdinalIgnoreCase),
-            null, new[] { replacedPath }, StringComparer.OrdinalIgnoreCase));
+        r.H.Replace(r.H.Current.FilePath);
         r.Settle();
 
         Assert.AreNotEqual(oldKey, r.H.Nav.Key, "replacement gets a fresh key");

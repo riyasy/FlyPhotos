@@ -61,8 +61,8 @@ internal readonly record struct JobLimits(int Previews, int Heavy, int Hq, int D
 /// <summary>
 /// The planner's decisions for one round. Reused across rounds (the planner runs after every batch of cache
 /// messages, hundreds of times a second while a window fills): <see cref="PrefetchPlanner.Make"/> clears it.
-/// The prefetch cache carries the lists out in this order: <see cref="Cancel"/>, <see cref="EvictAll"/>,
-/// <see cref="EvictHq"/>, <see cref="Start"/>.
+/// The prefetch cache carries the lists out in this order: <see cref="Cancel"/>, the <see cref="LoadKind.PreviewFromHq"/>
+/// jobs (they lease an HQ about to go), <see cref="EvictAll"/>, <see cref="EvictHq"/>, the rest of <see cref="Start"/>.
 /// </summary>
 internal sealed class PrefetchPlan
 {

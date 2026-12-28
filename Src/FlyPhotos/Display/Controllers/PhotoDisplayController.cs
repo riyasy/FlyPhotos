@@ -20,7 +20,7 @@ namespace FlyPhotos.Display.Controllers;
 /// <para>
 /// <b>Flow.</b> A key press moves <c>_nav</c> and shows the best image the photo already has (HQ, else preview, else
 /// the placeholder) at once, then re-centres the cache. When the cache stores a better image for the photo on screen
-/// (<see cref="PrefetchCache.Loaded"/>), <see cref="UpgradeCurrent"/> shows it. A key press never waits for a decode:
+/// (<see cref="PrefetchCache.Loaded"/>), <see cref="SyncDisplayAsync"/> shows it. A key press never waits for a decode:
 /// "every key press shows something at once".
 /// </para>
 /// <para>
@@ -102,6 +102,10 @@ internal partial class PhotoDisplayController
 
     // UI thread: the page the slideshow's last page step started from, so a page that failed to load isn't retried.
     private MultiPagePosition? _pageStepFrom;
+
+    // UI thread: the page on screen, or null while the canvas still shows another photo's.
+    private MultiPagePosition? CurrentPage =>
+        _canvasController.CurrentPage is { } page && page.PhotoKey == _nav.Key ? page : null;
 
     // --- Initialization ---
 
@@ -190,7 +194,7 @@ internal partial class PhotoDisplayController
         HqDisplayItem? loadedHq = null;
         if (continueLoadingHq)
         {
-            await SyncDisplayAsync(maxLevel: DisplayLevel.Preview);
+            await SyncDisplayAsync();
             if (await _decoder.LoadHq(firstPhoto, allowLarge: true, _cts.Token) is { } hq)
             {
                 firstPhoto.Slots.TryAttachHq(hq);
@@ -308,12 +312,6 @@ internal partial class PhotoDisplayController
             });
     }
 
-    // The highest level the photo has stored right now. Only a hint: the cache may unload it a moment later, which
-    // SyncDisplayAsync handles after leasing.
-    private static DisplayLevel BestLevel(Photo photo) =>
-        photo.Slots.Hq != null ? DisplayLevel.Hq :
-        photo.Slots.Preview != null ? DisplayLevel.Preview : DisplayLevel.PlaceHolder;
-
     // UI thread. Shows the photo on screen at the best level it has, and re-centres the cache on it — posted first,
     // so prefetching never waits for a slow install (an animation's first frames).
     private Task DisplayCurrent()
@@ -324,22 +322,17 @@ internal partial class PhotoDisplayController
         return SyncDisplayAsync();
     }
 
-    // UI thread. Installs the best available image (capped at maxLevel) for the current photo.
-    // On the same photo, upgrades only and checks again after leasing so eviction never steps down.
-    private async Task SyncDisplayAsync(DisplayLevel? maxLevel = null)
+    // UI thread. Shows the best image the current photo has. For the photo already up, only a better or reloaded one;
+    // compared after leasing, because the cache may unload an image at any moment.
+    private async Task SyncDisplayAsync()
     {
         if (_cts.IsCancellationRequested) return; // shutting down: the canvas may be gone
         int key = _nav.Key;
         if (_photoList.GetPhoto(key) is not { } photo) return;
 
-        bool isNewPhoto = key != _displayed.Key;
-        var best = BestLevel(photo);
-        var desired = maxLevel is { } cap && cap < best ? cap : best;
-        if (!isNewPhoto && IsSameOrLower(desired, photo.Slots.Get(desired))) return;
-
-        var level = desired;
+        var level = DisplayLevel.Hq;
         var item = LeaseAtOrBelow(photo, ref level);
-        if (!isNewPhoto && IsSameOrLower(level, item))
+        if (key == _displayed.Key && IsSameOrLower(level, item))
         {
             item.Release();
             return;
@@ -455,8 +448,7 @@ internal partial class PhotoDisplayController
     {
         var (keys, position) = _nav;
         if (keys.Count <= 1 || position < 0) return false;
-        if (AppConfig.Settings.SlideshowAllPages && _canvasController.CurrentPage is { } page
-            && page.PhotoKey == _nav.Key && page.Index < page.Count - 1
+        if (AppConfig.Settings.SlideshowAllPages && CurrentPage is { } page && page.Index < page.Count - 1
             && page != _pageStepFrom) // still on the page the last step left: it failed to load, move on
         {
             _pageStepFrom = page;
@@ -522,7 +514,7 @@ internal partial class PhotoDisplayController
             {
                 // A multi-page photo reports the page on screen, not the whole file - ICO frames each
                 // have their own size, so the file's "actual size" would be wrong on every page but the first.
-                if (_canvasController.CurrentPage is { } page && page.PhotoKey == currentKey)
+                if (CurrentPage is { } page)
                 {
                     dimensionText = $"({page.Width} x {page.Height} - {page.Index + 1}/{page.Count})";
                 }
@@ -633,7 +625,7 @@ internal partial class PhotoDisplayController
         int currentKey = _nav.Key;
         var currentPath = _photoList.GetPhoto(currentKey)?.FilePath;
 
-        // Renamed photos keep their key; the canvas knows them by path, so it has to follow.
+        // Renamed photos keep their key; only the canvas's remembered views are kept by path.
         var removed = _photoList.ApplyChanges(batch, currentKey,
             onRenamed: _canvasController.OnPhotoRenamed);
         var keys = _photoList.Keys;
@@ -723,12 +715,10 @@ internal partial class PhotoDisplayController
     /// <summary>Copies the photo on screen (the file, and the image at the level shown) to the clipboard.</summary>
     public Task CopyFileToClipboardAsync()
     {
-        int currentKey = _nav.Key;
-        if (_photoList.GetPhoto(currentKey) is not { } photo)
+        if (_photoList.GetPhoto(_nav.Key) is not { } photo)
             return Task.CompletedTask;
         // The page on screen, if this photo is a multi-page one (a PDF copies that page).
-        var page = _canvasController.CurrentPage is { } p && p.PhotoKey == currentKey ? p.Index : 0;
-        return PhotoClipboard.CopyToClipboardAsync(photo, _displayed.Level, page);
+        return PhotoClipboard.CopyToClipboardAsync(photo, _displayed.Level, CurrentPage?.Index ?? 0);
     }
 
     // --- Queries ---

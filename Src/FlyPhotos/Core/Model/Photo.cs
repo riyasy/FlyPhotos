@@ -8,8 +8,7 @@ namespace FlyPhotos.Core.Model;
 
 /// <summary>
 /// One photo in the list: its file and what its format implies, plus its decoded <see cref="Slots"/>.
-/// Decoding lives in <c>PhotoDecoder</c>. The list knows a photo by an int key (see <c>PhotoList</c>); the canvas
-/// knows it by <see cref="FilePath"/>.
+/// Decoding lives in <c>PhotoDecoder</c>. The list and the canvas know a photo by an int key (see <c>PhotoList</c>).
 /// </summary>
 internal sealed class Photo
 {

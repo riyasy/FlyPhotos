@@ -19,12 +19,8 @@ internal sealed record NavState(IReadOnlyList<int> Keys, int Position)
     public int FindKeyPosition(int key)
     {
         if (key < 0) return -1;
-        int start = Math.Max(Position, 0);
-        for (int d = 0; d < Keys.Count; d++)
-        {
-            if (start - d >= 0 && Keys[start - d] == key) return start - d;
-            if (d > 0 && start + d < Keys.Count && Keys[start + d] == key) return start + d;
-        }
+        foreach (int pos in KeyWindow.NearestFirst(Keys.Count, Math.Max(Position, 0), Keys.Count))
+            if (Keys[pos] == key) return pos;
         return -1;
     }
 }

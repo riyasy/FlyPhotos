@@ -113,22 +113,15 @@ internal sealed class PrefetchCache : IDisposable
     }
 
     /// <summary>All per-photo bookkeeping owned by the prefetch thread, in one value type.</summary>
-    private readonly record struct PhotoTrack(
-        PreviewStatus Preview = PreviewStatus.None,
-        bool NeedsDiskWrite = false,
-        bool HqParked = false,
-        bool BackfillFailed = false,
-        PreviewHint Hint = default)
-    {
-        public bool IsDefault => Preview == PreviewStatus.None && !NeedsDiskWrite && !HqParked && !BackfillFailed;
-    }
+    private readonly record struct PhotoTrack(PreviewStatus Preview, bool NeedsDiskWrite, bool HqParked,
+        bool BackfillFailed, PreviewHint Hint);
 
     /// <summary>
     /// One load in flight: what it is, for which photo, and what it brought back. Created by <see cref="StartJob"/>
     /// on the prefetch thread; its decode fills in the result on a thread-pool thread; <see cref="Complete"/> reads it
     /// back on the prefetch thread.
     /// </summary>
-    private sealed class Job(RunningJob spec, Photo photo, PreviewHint hint = default, HqDisplayItem? sourceHq = null)
+    private sealed class Job(RunningJob spec, Photo photo, PreviewHint hint)
     {
         // The key and kind of load, as the planner asked for it. Also what the planner sees of this job next round.
         public readonly RunningJob Spec = spec;
@@ -137,8 +130,6 @@ internal sealed class PrefetchCache : IDisposable
         public readonly Photo Photo = photo;
         // Probed metadata carried from PreviewLight to PreviewHeavy so the heavy pass skips redundant header probes.
         public readonly PreviewHint Hint = hint;
-        // Leased HQ item for LoadKind.PreviewFromHq (acquired synchronously in StartJob, released in RunJob's finally).
-        public readonly HqDisplayItem? SourceHq = sourceHq;
         // Cancelled when the job is abandoned or the cache is disposed. Large-image decodes and RAW develops observe it.
         public readonly CancellationTokenSource Cts = new();
         // Cancelled, or made stale by a RAW setting change: its result is released, not stored. Prefetch thread only,
@@ -259,8 +250,8 @@ internal sealed class PrefetchCache : IDisposable
         Post(() =>
         {
             _loaded.Add(nav.Key); // the photo on screen was loaded by the controller (the first photo)
-            if (_getPhoto(nav.Key) is { Slots.Preview.Origin: Origin.Disk } first)
-                SetTrack(nav.Key, first, GetTrack(nav.Key) with { NeedsDiskWrite = true });
+            if (_getPhoto(nav.Key) is { Slots.Preview.Origin: Origin.Disk })
+                SetTrack(nav.Key, GetTrack(nav.Key) with { NeedsDiskWrite = true });
         });
         if (!_options.OwnThread) return;
         _thread = new Thread(Run) { IsBackground = true, Name = "PrefetchCache" };
@@ -273,7 +264,7 @@ internal sealed class PrefetchCache : IDisposable
         // The photo now on screen gets another try. Only it: a file that keeps failing is not decoded again on
         // every key press while it stays in the window. DeferredToHq stays parked until HQ loads.
         if (_tracks.TryGetValue(nav.Key, out var track))
-            SetTrack(nav.Key, _getPhoto(nav.Key), track with
+            SetTrack(nav.Key, track with
             {
                 Preview = track.Preview == PreviewStatus.Parked ? PreviewStatus.None : track.Preview,
                 HqParked = false,
@@ -327,7 +318,7 @@ internal sealed class PrefetchCache : IDisposable
             if (track.HqParked || track.BackfillFailed)
                 _staleKeys.Add(key);
         foreach (int key in _staleKeys)
-            SetTrack(key, photo: null, _tracks[key] with { HqParked = false, BackfillFailed = false });
+            SetTrack(key, _tracks[key] with { HqParked = false, BackfillFailed = false });
     });
 
     /// <summary>A planning setting (a window size) changed, or the clock moved: plan again now.</summary>
@@ -367,7 +358,8 @@ internal sealed class PrefetchCache : IDisposable
     /// body; with <see cref="PrefetchOptions.OwnThread"/> false the caller runs it, never two at once.
     /// <para>
     /// The order matters: cancel first, so a job abandoned this round frees its place in the limits for the next
-    /// (it still counts until it returns); then unload; then start new jobs.
+    /// (it still counts until it returns); then start the HQ-to-preview jobs, which lease their HQ; then unload; then
+    /// start the rest.
     /// </para>
     /// </summary>
     internal void Step()
@@ -398,16 +390,16 @@ internal sealed class PrefetchCache : IDisposable
             if (spec.Kind == LoadKind.PreviewFromHq) StartJob(spec);
         foreach (int key in _plan.EvictAll)
         {
-            var photo = _getPhoto(key);
-            if (photo != null)
+            if (_getPhoto(key) is { } photo)
             {
                 photo.Slots.DetachHq()?.Release(); // the canvas leases what is on screen
                 photo.Slots.DetachPreview()?.Release();
             }
             _loaded.Remove(key);
-            EvictTrack(key, photo);
+            // Deferred and parked notes survive; a NeedsHeavy one goes in the prune below.
+            SetTrack(key, GetTrack(key) with { NeedsDiskWrite = false, BackfillFailed = false });
         }
-        // Uncompleted NeedsHeavy keys are not in _loaded (so EvictAll won't see them): prune any that left the window.
+        // Covers keys that never entered _loaded too, which EvictAll doesn't list.
         if (_needsHeavyCount > 0) PruneStaleNeedsHeavy();
         foreach (int key in _plan.EvictHq)
             _getPhoto(key)?.Slots.DetachHq()?.Release();
@@ -421,17 +413,17 @@ internal sealed class PrefetchCache : IDisposable
     private PhotoTrack GetTrack(int key) => _tracks.GetValueOrDefault(key);
 
     // Prefetch thread. Sole writer of _tracks, _needsHeavyCount, and DisplaySlots.PreviewDeferred.
-    private void SetTrack(int key, Photo? photo, PhotoTrack next)
+    private void SetTrack(int key, PhotoTrack next)
     {
         if (next.Preview != PreviewStatus.NeedsHeavy) next = next with { Hint = default };
         bool hadHeavy = _tracks.TryGetValue(key, out var prev) && prev.Preview == PreviewStatus.NeedsHeavy;
         bool hasHeavy = next.Preview == PreviewStatus.NeedsHeavy;
         if (hadHeavy != hasHeavy) _needsHeavyCount += hasHeavy ? 1 : -1;
 
-        if (next.IsDefault) _tracks.Remove(key);
+        if (next == default) _tracks.Remove(key);
         else _tracks[key] = next;
 
-        if (photo != null) photo.Slots.PreviewDeferred = next.Preview == PreviewStatus.DeferredToHq;
+        if (_getPhoto(key) is { } photo) photo.Slots.PreviewDeferred = next.Preview == PreviewStatus.DeferredToHq;
     }
 
     // Prefetch thread. Removes all notes for a forgotten key without touching its slots (Retire owns them).
@@ -441,19 +433,7 @@ internal sealed class PrefetchCache : IDisposable
             _needsHeavyCount--;
     }
 
-    // Prefetch thread. Clears window-scoped notes on eviction; DeferredToHq, Parked, and HqParked survive.
-    private void EvictTrack(int key, Photo? photo)
-    {
-        if (!_tracks.TryGetValue(key, out var track)) return;
-        SetTrack(key, photo, track with
-        {
-            Preview = track.Preview == PreviewStatus.NeedsHeavy ? PreviewStatus.None : track.Preview,
-            NeedsDiskWrite = false,
-            BackfillFailed = false
-        });
-    }
-
-    // Prefetch thread. Clears NeedsHeavy hints that scrolled outside the window without entering _loaded.
+    // Prefetch thread. Clears the NeedsHeavy notes of photos that left the window.
     private void PruneStaleNeedsHeavy()
     {
         _staleKeys.Clear();
@@ -461,14 +441,14 @@ internal sealed class PrefetchCache : IDisposable
             if (track.Preview == PreviewStatus.NeedsHeavy && !_plan.Positions.ContainsKey(key))
                 _staleKeys.Add(key);
         foreach (int key in _staleKeys)
-            SetTrack(key, photo: null, _tracks[key] with { Preview = PreviewStatus.None });
+            SetTrack(key, _tracks[key] with { Preview = PreviewStatus.None });
     }
 
     // Prefetch thread. The planner's view of one key: what its slots hold, plus this cache's own notes about it.
     private SlotState SlotOf(int key)
     {
         var slots = _getPhoto(key)?.Slots;
-        _tracks.TryGetValue(key, out var track);
+        var track = GetTrack(key);
         bool hasBitmapHq = slots?.Hq is { Bitmap: not null } hq && !hq.IsErrorOrUndefined();
         bool canBackfill = hasBitmapHq
             && slots!.IsErrorScreen(DisplayLevel.Preview)
@@ -503,15 +483,8 @@ internal sealed class PrefetchCache : IDisposable
     private void StartJob(RunningJob spec)
     {
         if (_getPhoto(spec.Key) is not { } photo) return;
-        HqDisplayItem? sourceHq = null;
-        if (spec.Kind == LoadKind.PreviewFromHq)
-        {
-            // Lease synchronously on the prefetch thread before EvictHq can detach a TiledHqDisplayItem.
-            sourceHq = photo.Slots.Hq;
-            if (sourceHq == null || sourceHq.IsErrorOrUndefined() || !sourceHq.TryAcquire()) return;
-        }
         var hint = spec.Kind == LoadKind.PreviewHeavy ? GetTrack(spec.Key).Hint : default;
-        var job = new Job(spec, photo, hint, sourceHq);
+        var job = new Job(spec, photo, hint);
         _running.Add(job);
         _ = RunJob(job); // never awaited: RunJob catches everything and reports back through the inbox
     }
@@ -529,19 +502,13 @@ internal sealed class PrefetchCache : IDisposable
                 case LoadKind.PreviewLight:
                 case LoadKind.PreviewHeavy:
                     var cost = spec.Kind == LoadKind.PreviewLight ? PreviewCost.Light : PreviewCost.Heavy;
-                    var hint = spec.Kind == LoadKind.PreviewHeavy ? job.Hint : default;
-                    job.PreviewOutcome = await _decoder.LoadPreview(photo, cost, hint, job.Cts.Token).ConfigureAwait(false);
+                    job.PreviewOutcome = await _decoder.LoadPreview(photo, cost, job.Hint, job.Cts.Token).ConfigureAwait(false);
                     break;
                 case LoadKind.PreviewFromHq:
-                    try
-                    {
-                        var item = await _decoder.CreatePreviewFromHqAsync(job.SourceHq!).ConfigureAwait(false);
-                        if (item != null) job.PreviewOutcome = PreviewOutcome.Loaded(item);
-                    }
-                    finally
-                    {
-                        job.SourceHq!.Release();
-                    }
+                    // Runs on the prefetch thread up to the decoder's lease, so Step can evict the HQ right after.
+                    if (photo.Slots.Hq is { } hq
+                        && await _decoder.CreatePreviewFromHqAsync(hq).ConfigureAwait(false) is { } item)
+                        job.PreviewOutcome = PreviewOutcome.Loaded(item);
                     break;
                 case LoadKind.Hq:
                     job.Hq = await _decoder.LoadHq(photo, spec.AllowLarge, job.Cts.Token).ConfigureAwait(false);
@@ -585,13 +552,7 @@ internal sealed class PrefetchCache : IDisposable
             }
             switch (job.Spec.Kind)
             {
-                case LoadKind.DiskWrite:
-                    SetTrack(key, job.Photo, GetTrack(key) with { NeedsDiskWrite = false });
-                    return; // not retried
-                case LoadKind.PreviewFromHq:
-                    // Keep the HQ intact and stop retrying backfill instead of showing a preview error screen.
-                    SetTrack(key, job.Photo, GetTrack(key) with { BackfillFailed = true });
-                    return;
+                case LoadKind.DiskWrite or LoadKind.PreviewFromHq: break; // brought nothing: noted below, not retried
                 case LoadKind.Hq: job.Hq = _decoder.HqFailed(); break;
                 default: job.PreviewOutcome = PreviewOutcome.Loaded(_decoder.PreviewFailed()); break;
             }
@@ -600,7 +561,7 @@ internal sealed class PrefetchCache : IDisposable
         switch (job.Spec.Kind)
         {
             case LoadKind.DiskWrite:
-                SetTrack(key, job.Photo, GetTrack(key) with { NeedsDiskWrite = false });
+                SetTrack(key, GetTrack(key) with { NeedsDiskWrite = false });
                 break;
             case LoadKind.Hq:
                 CompleteHq(job, keep);
@@ -618,17 +579,9 @@ internal sealed class PrefetchCache : IDisposable
     private void CompletePreviewFromHq(Job job, bool keep)
     {
         int key = job.Spec.Key;
-        if (job.PreviewOutcome.Item is not { } preview)
-        {
-            if (keep) SetTrack(key, job.Photo, GetTrack(key) with { BackfillFailed = true });
-            return;
-        }
-        if (!keep)
-        {
-            preview.Release();
-            return;
-        }
-        AttachPreviewItem(job.Photo, key, preview);
+        if (!keep) job.ReleaseResult();
+        else if (job.PreviewOutcome.Item is { } preview) AttachPreviewItem(job.Photo, key, preview);
+        else SetTrack(key, GetTrack(key) with { BackfillFailed = true });
     }
 
     // Prefetch thread. Stores a preview over nothing or an error item, and notes what to do next for the key: the heavy
@@ -645,10 +598,10 @@ internal sealed class PrefetchCache : IDisposable
             {
                 case PreviewOutcomeKind.NeedsHeavy:
                     if (!job.Photo.Slots.IsErrorScreen(DisplayLevel.Preview)) break;
-                    SetTrack(key, job.Photo, GetTrack(key) with
+                    SetTrack(key, GetTrack(key) with
                     {
                         Preview = job.Spec.Kind == LoadKind.PreviewLight ? PreviewStatus.NeedsHeavy : PreviewStatus.Parked,
-                        Hint = job.Spec.Kind == LoadKind.PreviewLight ? outcome.Hint : default
+                        Hint = outcome.Hint
                     });
                     break;
                 case PreviewOutcomeKind.DeferredToHq:
@@ -656,7 +609,7 @@ internal sealed class PrefetchCache : IDisposable
                         job.Photo.Slots.KnownOversized = true;
                     // A real preview is already stored (e.g. backfilled from HQ): nothing to wait for.
                     if (!job.Photo.Slots.IsErrorScreen(DisplayLevel.Preview)) break;
-                    SetTrack(key, job.Photo, GetTrack(key) with { Preview = PreviewStatus.DeferredToHq });
+                    SetTrack(key, GetTrack(key) with { Preview = PreviewStatus.DeferredToHq });
                     Loaded?.Invoke(key);
                     break;
                 default:
@@ -670,7 +623,7 @@ internal sealed class PrefetchCache : IDisposable
         {
             var prev = GetTrack(key);
             if (prev.Preview is PreviewStatus.NeedsHeavy or PreviewStatus.DeferredToHq)
-                SetTrack(key, job.Photo, prev with { Preview = PreviewStatus.None });
+                SetTrack(key, prev with { Preview = PreviewStatus.None });
             preview.Release();
             return;
         }
@@ -689,7 +642,7 @@ internal sealed class PrefetchCache : IDisposable
         }
         if (!slots.TryAttachPreview(preview)) return; // retired: released by TryAttachPreview
         _loaded.Add(key);
-        SetTrack(key, photo, GetTrack(key) with
+        SetTrack(key, GetTrack(key) with
         {
             Preview = afterAttach,
             NeedsDiskWrite = preview.Origin == Origin.Disk,
@@ -708,7 +661,7 @@ internal sealed class PrefetchCache : IDisposable
         {
             // An oversized neighbour deferred, or a large decode cancelled. Retried when it is the centre.
             if (keep && key != _nav.Key)
-                SetTrack(key, job.Photo, GetTrack(key) with { HqParked = true });
+                SetTrack(key, GetTrack(key) with { HqParked = true });
             return;
         }
         var slots = job.Photo.Slots;
@@ -719,7 +672,7 @@ internal sealed class PrefetchCache : IDisposable
         }
         if (!slots.TryAttachHq(hq)) return; // retired: released by TryAttachHq
         _loaded.Add(key);
-        SetTrack(key, job.Photo, GetTrack(key) with { HqParked = false, BackfillFailed = false });
+        SetTrack(key, GetTrack(key) with { HqParked = false, BackfillFailed = false });
         Loaded?.Invoke(key);
     }
 

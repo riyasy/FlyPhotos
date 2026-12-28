@@ -505,9 +505,7 @@ public sealed class PhotoDisplayControllerTests
         var oldHq = old.Slots.Hq!;
         var path = old.FilePath;
 
-        // An editor saved over the file: the watcher reports it gone and added again in one batch.
-        h.ChangeList(new ListChangeBatch(p => p.Equals(path, StringComparison.OrdinalIgnoreCase), null, [path],
-            StringComparer.OrdinalIgnoreCase));
+        h.Replace(path);
 
         Assert.AreNotSame(old, h.Current, "a new photo (new key) for the new file");
         Assert.AreEqual(path, h.Current.FilePath, "the viewer stays on the file");
@@ -600,8 +598,7 @@ public sealed class PhotoDisplayControllerTests
         Assert.AreEqual(DisplayLevel.Hq, h.ShownLevel);
         int installs = h.Canvas.History.Count;
 
-        // Place a different HQ item in the slot and release its lease so BestLevel sees Hq (and a new ref),
-        // but TryAcquire fails and LeaseAtOrBelow falls back to Preview.
+        // A freed HQ in the slot: the lease fails and LeaseAtOrBelow falls back to the preview.
         var staleHq = new StaticHqDisplayItem(TestGpu.Bitmap(), Origin.Disk);
         h.Current.Slots.TryAttachHq(staleHq);
         staleHq.Release();

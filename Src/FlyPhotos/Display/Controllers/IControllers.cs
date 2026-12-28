@@ -28,7 +28,7 @@ internal interface ICanvasController : IDisposable
     /// <summary>The page on screen of a multi-page photo, or null. Read on any thread.</summary>
     MultiPagePosition? CurrentPage { get; }
 
-    /// <summary>A photo was renamed: the canvas knows photos by path, so it follows the new one.</summary>
+    /// <summary>A photo was renamed: the remembered views, kept by path, follow it.</summary>
     void OnPhotoRenamed(string oldPath, string newPath);
 }
 

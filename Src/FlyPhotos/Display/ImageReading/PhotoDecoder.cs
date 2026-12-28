@@ -44,7 +44,8 @@ internal interface IPhotoDecoder
 
     /// <summary>
     /// Creates an independent &lt;= 800 px preview bitmap from a loaded HQ item under its own lease (used to backfill
-    /// photos whose preview resize was deferred to HQ). Returns null when the HQ has no bitmap, was freed, or fails.
+    /// photos whose preview resize was deferred to HQ). The lease is taken before this returns, so the caller may unload
+    /// the HQ at once. Null when the HQ has no bitmap, was freed, or fails.
     /// </summary>
     Task<PreviewDisplayItem?> CreatePreviewFromHqAsync(HqDisplayItem hq);
 
@@ -129,8 +130,12 @@ internal sealed class PhotoDecoder : IPhotoDecoder
 
     public bool IsOversized(ImageSize size) => size.IsOversized(_device.Device.MaximumBitmapSizeInPixels);
 
-    public Task<PreviewDisplayItem?> CreatePreviewFromHqAsync(HqDisplayItem hq) =>
-        Task.Run(() => TryCreatePreviewFromHq(hq));
+    public async Task<PreviewDisplayItem?> CreatePreviewFromHqAsync(HqDisplayItem hq)
+    {
+        if (!hq.TryAcquire()) return null;
+        try { return await Task.Run(() => TryCreatePreviewFromHq(hq)).ConfigureAwait(false); }
+        finally { hq.Release(); }
+    }
 
     public PreviewDisplayItem? TryCreatePreviewFromHq(HqDisplayItem hq)
     {

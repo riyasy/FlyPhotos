@@ -54,8 +54,8 @@ internal sealed class DisplaySlots
     private volatile bool _previewDeferred;
 
     /// <summary>
-    /// Preview resize was skipped because the image is too large to scale for a thumbnail; read by a concurrent HQ
-    /// load on the thread pool so it knows to backfill the preview once HQ arrives.
+    /// Too large to scale for a thumbnail: the preview waits for the HQ. Written by the prefetch thread, read by the
+    /// strip for its icon.
     /// </summary>
     public bool PreviewDeferred { get => _previewDeferred; set => _previewDeferred = value; }
 
