@@ -816,6 +816,20 @@ public sealed class PrefetchCacheTests
     }
 
     [TestMethod]
+    public void Raw_over_the_preview_limit_gets_its_preview_from_its_hq()
+    {
+        if (!new Photo(@"c:\x\a.cr2").IsRaw) Assert.Inconclusive("no RAW codec registers .cr2 on this machine");
+        using var rig = new Rig(photos: 11, previewHalf: 2, hqHalf: 1, extension: ".cr2");
+        rig.Decoder.DeferredSize = new ImageSize(16_000, 16_000);
+        rig.Start(5);
+
+        rig.Only(DecodeKind.PreviewLight, 5).Complete(Reply.Deferred);
+        rig.Only(DecodeKind.Hq, 5).Complete(Reply.Item);
+        rig.Settle();
+        Assert.IsNotNull(rig.At(5).Slots.Preview, "no other lane will ever make it");
+    }
+
+    [TestMethod]
     public void In_flight_backfill_abandoned_by_invalidate_hq_releases_its_preview()
     {
         using var rig = new Rig(photos: 11, previewHalf: 2, hqHalf: 1);
@@ -831,10 +845,36 @@ public sealed class PrefetchCacheTests
 
         rig.Cache.InvalidateHq(_ => true);
         rig.Settle();
+        rig.Only(DecodeKind.Hq, 5).Complete(Reply.Item); // reloaded before the old backfill returns
+        rig.Settle();
         rig.Decoder.CompleteBackfills();
         rig.Settle();
 
         Assert.IsNull(rig.At(5).Slots.Preview, "abandoned backfill result is released, not stored");
+
+        rig.Decoder.CompleteBackfills();
+        rig.Settle();
+        Assert.IsNotNull(rig.At(5).Slots.Preview, "the reloaded HQ gives the preview instead");
+    }
+
+    [TestMethod]
+    public void A_failed_backfill_is_tried_again_once_the_hq_is_reloaded()
+    {
+        using var rig = new Rig(photos: 11, previewHalf: 2, hqHalf: 1);
+        rig.Decoder.EnableHqBackfill = false;
+        rig.Decoder.DeferredSize = new ImageSize(45_000, 30_000);
+        rig.Start(5);
+        rig.Only(DecodeKind.PreviewLight, 5).Complete(Reply.Deferred);
+        rig.Only(DecodeKind.Hq, 5).Complete(Reply.Tiled);
+        rig.Settle();
+        Assert.IsNull(rig.At(5).Slots.Preview);
+
+        rig.Decoder.EnableHqBackfill = true;
+        rig.Cache.InvalidateHq(_ => true);
+        rig.Settle();
+        rig.Only(DecodeKind.Hq, 5).Complete(Reply.Tiled);
+        rig.Settle();
+        Assert.IsNotNull(rig.At(5).Slots.Preview);
     }
 
     [TestMethod]

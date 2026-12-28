@@ -366,6 +366,33 @@ public sealed class InstallPathTests
         Assert.IsTrue(app.OneToOne, "A: 1:1");
     }
 
+    /// <summary>
+    /// The photo just left is renamed while the next one's install still waits for the canvas: the view it was left at
+    /// comes back, not an older one.
+    /// </summary>
+    [TestMethod]
+    public void Remember_RenamedWhileTheNextInstallIsQueued_KeepsItsLastView()
+    {
+        AppConfig.Settings.PanZoomBehaviourOnNavigation = PanZoomBehaviourOnNavigation.RememberPerPhoto;
+        var k = KindNamed("jpeg");
+        var app = new App();
+        var (a, b) = (app.Photo(k), app.Photo(k));
+        app.ShowHq(a, k);
+        app.V.ZoomBy(2f, new Windows.Foundation.Point(400, 300));
+        app.ShowHq(b, k);
+        app.ShowHq(a, k); // an older view of A is stored now
+        app.V.ZoomBy(2f, new Windows.Foundation.Point(400, 300));
+        var last = app.V.View.Scale;
+
+        var oldPath = a.FilePath;
+        a.Rename(@"c:\fly\renamed.jpg"); // at once; the canvas hears of it after B's install
+        app.ShowHq(b, k);
+        app.V.Rename(oldPath, a.FilePath);
+
+        app.ShowHq(a, k);
+        Near(last, app.V.View.Scale, last * 1e-4, "A's last zoom back");
+    }
+
     /// <summary>Leaving a photo while only its placeholder is up keeps the view remembered for it.</summary>
     [TestMethod]
     [DynamicData(nameof(KindNames))]

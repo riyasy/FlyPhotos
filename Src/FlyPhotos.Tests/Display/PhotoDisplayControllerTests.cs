@@ -382,6 +382,23 @@ public sealed class PhotoDisplayControllerTests
         Assert.IsTrue(h.Controller.CanRenameCurrentPhoto());
     }
 
+    [TestMethod]
+    public void Letting_go_of_a_key_before_the_first_photo_is_up_installs_nothing()
+    {
+        using var h = new DisplayHarness(photos: 10, openAt: 3,
+            script: d => d.Kind == DecodeKind.FirstPreview ? Reply.Pending : Reply.Item);
+        var first = h.Controller.LoadFirstPhoto();
+        h.RunUntil(() => h.Decoder.Pending.Count > 0, "the first decode");
+        h.Brake(); // also what a window losing focus does
+        Assert.AreEqual(0, h.Canvas.History.Count, "no placeholder ahead of the first photo");
+
+        h.Decoder.CompleteAll();
+        h.RunUntil(() => first.IsCompleted && h.Controller.ListingPublished, "the first photo and the listing");
+        h.Settle();
+        Assert.AreEqual(DisplayLevel.Preview, h.Canvas.History[0].Level);
+        h.CheckInvariants();
+    }
+
     // --- Edges and jumps ---
 
     [TestMethod]
@@ -395,6 +412,7 @@ public sealed class PhotoDisplayControllerTests
         Assert.AreEqual(installs, h.Canvas.History.Count);
         h.Run(h.Controller.FlyToFirst);
         Assert.AreEqual(2, h.Strip.Bounces.Count, "Home on the first photo bounces too");
+        Assert.AreEqual(installs, h.Canvas.History.Count, "and does not install the photo again");
         h.Run(h.Controller.FlyToLast);
         Assert.AreEqual(4, h.Nav.Position);
         h.Next();
