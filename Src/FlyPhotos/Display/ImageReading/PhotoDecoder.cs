@@ -43,9 +43,8 @@ internal interface IPhotoDecoder
     bool IsOversized(ImageSize size);
 
     /// <summary>
-    /// Creates an independent &lt;= 800 px preview bitmap from a loaded HQ item under its own lease (used to backfill
-    /// photos whose preview resize was deferred to HQ). The lease is taken before this returns, so the caller may unload
-    /// the HQ at once. Null when the HQ has no bitmap, was freed, or fails.
+    /// Creates an independent &lt;= 800 px preview bitmap from a loaded HQ item under its own lease.
+    /// The lease is taken before this returns, so the caller may unload the HQ at once; null on failure.
     /// </summary>
     Task<PreviewDisplayItem?> CreatePreviewFromHqAsync(HqDisplayItem hq);
 
@@ -132,14 +131,13 @@ internal sealed class PhotoDecoder : IPhotoDecoder
 
     public async Task<PreviewDisplayItem?> CreatePreviewFromHqAsync(HqDisplayItem hq)
     {
-        if (!hq.TryAcquire()) return null;
-        try { return await Task.Run(() => TryCreatePreviewFromHq(hq)).ConfigureAwait(false); }
+        if (hq.Bitmap is not { } src || hq.IsErrorOrUndefined() || !hq.TryAcquire()) return null;
+        try { return await Task.Run(() => ShrinkHqToPreview(hq, src)).ConfigureAwait(false); }
         finally { hq.Release(); }
     }
 
-    public PreviewDisplayItem? TryCreatePreviewFromHq(HqDisplayItem hq)
+    private PreviewDisplayItem? ShrinkHqToPreview(HqDisplayItem hq, CanvasBitmap src)
     {
-        if (hq.Bitmap is not { } src || hq.IsErrorOrUndefined() || !hq.TryAcquire()) return null;
         try
         {
             int fullW, fullH;
@@ -163,10 +161,6 @@ internal sealed class PhotoDecoder : IPhotoDecoder
         {
             Logger.Warn(ex, "No preview could be made from the full image");
             return null;
-        }
-        finally
-        {
-            hq.Release();
         }
     }
 

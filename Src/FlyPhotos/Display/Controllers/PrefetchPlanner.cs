@@ -219,7 +219,9 @@ internal static class PrefetchPlanner
             }
             if (slot.CanBackfillFromHq)
             {
-                if (!plan.Busy.Contains((key, LoadKind.PreviewFromHq)) && backfills < limits.Backfills)
+                // An HQ in EvictHq leaves this round: let its backfill exceed Backfills so the preview isn't lost.
+                if (!plan.Busy.Contains((key, LoadKind.PreviewFromHq))
+                    && (backfills < limits.Backfills || plan.EvictHq.Contains(key)))
                 {
                     plan.Start.Add(new RunningJob(key, LoadKind.PreviewFromHq));
                     backfills++;

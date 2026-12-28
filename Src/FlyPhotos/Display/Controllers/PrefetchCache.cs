@@ -262,7 +262,7 @@ internal sealed class PrefetchCache : IDisposable
     public void MoveWindow(NavState nav) => Post(() =>
     {
         // The photo now on screen gets another try. Only it: a file that keeps failing is not decoded again on
-        // every key press while it stays in the window. DeferredToHq stays parked until HQ loads.
+        // every key press while it stays in the window.
         if (_tracks.TryGetValue(nav.Key, out var track))
             SetTrack(nav.Key, track with
             {
@@ -358,8 +358,7 @@ internal sealed class PrefetchCache : IDisposable
     /// body; with <see cref="PrefetchOptions.OwnThread"/> false the caller runs it, never two at once.
     /// <para>
     /// The order matters: cancel first, so a job abandoned this round frees its place in the limits for the next
-    /// (it still counts until it returns); then start the HQ-to-preview jobs, which lease their HQ; then unload; then
-    /// start the rest.
+    /// (it still counts until it returns); then unload; then start new jobs.
     /// </para>
     /// </summary>
     internal void Step()
@@ -409,10 +408,10 @@ internal sealed class PrefetchCache : IDisposable
         ReportStatus();
     }
 
-    // Prefetch thread. Reads the current track (default when absent).
+    // Prefetch thread.
     private PhotoTrack GetTrack(int key) => _tracks.GetValueOrDefault(key);
 
-    // Prefetch thread. Sole writer of _tracks, _needsHeavyCount, and DisplaySlots.PreviewDeferred.
+    // Prefetch thread. Only this and ClearTrack write _tracks and _needsHeavyCount.
     private void SetTrack(int key, PhotoTrack next)
     {
         if (next.Preview != PreviewStatus.NeedsHeavy) next = next with { Hint = default };
@@ -433,7 +432,7 @@ internal sealed class PrefetchCache : IDisposable
             _needsHeavyCount--;
     }
 
-    // Prefetch thread. Clears the NeedsHeavy notes of photos that left the window.
+    // Prefetch thread.
     private void PruneStaleNeedsHeavy()
     {
         _staleKeys.Clear();
@@ -447,13 +446,15 @@ internal sealed class PrefetchCache : IDisposable
     // Prefetch thread. The planner's view of one key: what its slots hold, plus this cache's own notes about it.
     private SlotState SlotOf(int key)
     {
-        var slots = _getPhoto(key)?.Slots;
+        var photo = _getPhoto(key);
+        var slots = photo?.Slots;
         var track = GetTrack(key);
         bool hasBitmapHq = slots?.Hq is { Bitmap: not null } hq && !hq.IsErrorOrUndefined();
         bool canBackfill = hasBitmapHq
             && slots!.IsErrorScreen(DisplayLevel.Preview)
             && !track.BackfillFailed
-            && (track.Preview is PreviewStatus.NeedsHeavy or PreviewStatus.DeferredToHq
+            && (track.Preview == PreviewStatus.DeferredToHq
+                || (track.Preview == PreviewStatus.NeedsHeavy && !photo!.IsRaw) // a RAW's HQ may be half size
                 || slots.Hq is TiledHqDisplayItem);
         return new SlotState(
             HasPreview: slots?.Preview != null,

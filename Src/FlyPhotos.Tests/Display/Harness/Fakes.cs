@@ -147,12 +147,15 @@ internal sealed class FakeDecoder : IPhotoDecoder
     public ImageSize DeferredSize { get; set; } = new(45_000, 30_000);
     /// <summary>GPU bitmap size limit reported by <see cref="IsOversized"/>.</summary>
     public int MaxBitmapSize { get; set; } = 16_384;
-    /// <summary>When true, <see cref="TryCreatePreviewFromHq"/> returns a tracked preview item.</summary>
+    /// <summary>When true, <see cref="CreatePreviewFromHqAsync"/> returns a tracked preview item.</summary>
     public bool EnableHqBackfill { get; set; } = true;
+    /// <summary>When true, <see cref="CreatePreviewFromHqAsync"/> holds backfills pending until <see cref="CompleteBackfills"/>.</summary>
+    public bool HoldBackfills { get; set; }
 
     public readonly ConcurrentQueue<DisplayItem> Created = new();
     public readonly ConcurrentQueue<Decode> All = new();
     private readonly List<Decode> _pending = [];
+    private readonly List<TaskCompletionSource> _pendingBackfills = [];
     private readonly Lock _lock = new();
     private readonly Random _asyncDelay = new(7);
 
@@ -181,11 +184,21 @@ internal sealed class FakeDecoder : IPhotoDecoder
 
     public IReadOnlyList<Decode> Pending { get { lock (_lock) return [.. _pending]; } }
     public IReadOnlyList<Decode> PendingOf(DecodeKind kind) => [.. Pending.Where(d => d.Kind == kind)];
+    public int PendingBackfills { get { lock (_lock) return _pendingBackfills.Count; } }
+
+    /// <summary>Completes every held backfill task.</summary>
+    public void CompleteBackfills()
+    {
+        List<TaskCompletionSource> batch;
+        lock (_lock) { batch = [.. _pendingBackfills]; _pendingBackfills.Clear(); }
+        foreach (var tcs in batch) tcs.TrySetResult();
+    }
 
     /// <summary>Completes every pending decode with <paramref name="reply"/>.</summary>
     public void CompleteAll(Reply reply = Reply.Item)
     {
         foreach (var d in Pending) d.Complete(reply);
+        CompleteBackfills();
     }
 
     public async Task<bool> LoadFirstPreview(Photo photo)
@@ -212,14 +225,17 @@ internal sealed class FakeDecoder : IPhotoDecoder
 
     public bool IsOversized(ImageSize size) => size.IsOversized(MaxBitmapSize);
 
-    public Task<PreviewDisplayItem?> CreatePreviewFromHqAsync(HqDisplayItem hq) =>
-        Task.FromResult(TryCreatePreviewFromHq(hq));
-
-    public PreviewDisplayItem? TryCreatePreviewFromHq(HqDisplayItem hq)
+    public async Task<PreviewDisplayItem?> CreatePreviewFromHqAsync(HqDisplayItem hq)
     {
         if (!EnableHqBackfill || hq.IsErrorOrUndefined() || !hq.TryAcquire()) return null;
         try
         {
+            if (HoldBackfills)
+            {
+                var tcs = new TaskCompletionSource();
+                lock (_lock) _pendingBackfills.Add(tcs);
+                await tcs.Task.ConfigureAwait(false);
+            }
             var meta = hq is TiledHqDisplayItem tiled
                 ? new ImageMetadata(tiled.Pyramid.FullWidth, tiled.Pyramid.FullHeight)
                 : new ImageMetadata(DeferredSize.Width, DeferredSize.Height);

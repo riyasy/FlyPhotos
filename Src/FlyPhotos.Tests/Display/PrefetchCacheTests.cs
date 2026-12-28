@@ -777,4 +777,106 @@ public sealed class PrefetchCacheTests
         Assert.IsNotNull(rig.At(5).Slots.Preview);
         Assert.IsFalse(rig.At(5).Slots.Preview!.IsErrorOrUndefined(), "tiled HQ replaces error preview with real preview");
     }
+
+    [TestMethod]
+    public void Hqs_leaving_the_window_all_give_their_preview_even_over_the_backfill_budget()
+    {
+        using var rig = new Rig(photos: 31, previewHalf: 8, hqHalf: 2, limits: new JobLimits(20, 4, 8, 4, Backfills: 2));
+        rig.Decoder.DeferredSize = new ImageSize(16_000, 16_000);
+        rig.Start(10);
+        int[] neighbours = [8, 9, 11, 12];
+        foreach (int p in neighbours) rig.Only(DecodeKind.PreviewLight, p).Complete(Reply.Deferred);
+        rig.Only(DecodeKind.Hq, 10).Complete(Reply.Item);
+        rig.Settle();
+
+        foreach (int p in neighbours) rig.Only(DecodeKind.Hq, p).Complete(Reply.Item);
+        rig.Move(15); // same batch: out of the HQ window, still in the preview window
+
+        foreach (int p in neighbours)
+        {
+            Assert.IsNull(rig.At(p).Slots.Hq, $"HQ of {p} unloaded");
+            Assert.IsNotNull(rig.At(p).Slots.Preview, $"preview of {p} made before HQ unloaded");
+        }
+    }
+
+    [TestMethod]
+    public void Raw_needs_heavy_photo_uses_heavy_lane_instead_of_backfilling_from_hq()
+    {
+        if (!new Photo(@"c:\x\a.cr2").IsRaw) Assert.Inconclusive("no RAW codec registers .cr2 on this machine");
+        using var rig = new Rig(photos: 11, previewHalf: 2, hqHalf: 1, extension: ".cr2");
+        rig.Start(5);
+
+        rig.Only(DecodeKind.PreviewLight, 5).Complete(Reply.Nothing); // NeedsHeavy
+        rig.Settle();
+        rig.Only(DecodeKind.Hq, 5).Complete(Reply.Item);
+        rig.Settle();
+
+        Assert.IsNull(rig.At(5).Slots.Preview, "RAW NeedsHeavy waits for PreviewHeavy instead of shrinking a possibly half-size HQ");
+        Assert.AreEqual(1, rig.Pending(DecodeKind.PreviewHeavy, 5).Count);
+    }
+
+    [TestMethod]
+    public void In_flight_backfill_abandoned_by_invalidate_hq_releases_its_preview()
+    {
+        using var rig = new Rig(photos: 11, previewHalf: 2, hqHalf: 1);
+        rig.Decoder.HoldBackfills = true;
+        rig.Decoder.DeferredSize = new ImageSize(45_000, 30_000);
+        rig.Start(5);
+
+        rig.Only(DecodeKind.PreviewLight, 5).Complete(Reply.Deferred);
+        rig.Settle();
+        rig.Only(DecodeKind.Hq, 5).Complete(Reply.Item);
+        rig.Settle();
+        Assert.AreEqual(1, rig.Decoder.PendingBackfills, "backfill is in flight");
+
+        rig.Cache.InvalidateHq(_ => true);
+        rig.Settle();
+        rig.Decoder.CompleteBackfills();
+        rig.Settle();
+
+        Assert.IsNull(rig.At(5).Slots.Preview, "abandoned backfill result is released, not stored");
+    }
+
+    [TestMethod]
+    public void In_flight_backfill_for_removed_photo_releases_its_preview()
+    {
+        using var rig = new Rig(photos: 11, previewHalf: 2, hqHalf: 1);
+        rig.Decoder.HoldBackfills = true;
+        rig.Decoder.DeferredSize = new ImageSize(45_000, 30_000);
+        rig.Start(5);
+
+        rig.Only(DecodeKind.PreviewLight, 5).Complete(Reply.Deferred);
+        rig.Settle();
+        rig.Only(DecodeKind.Hq, 5).Complete(Reply.Item);
+        rig.Settle();
+        Assert.AreEqual(1, rig.Decoder.PendingBackfills);
+
+        var removed = rig.At(5);
+        rig.Remove(5);
+        rig.Decoder.CompleteBackfills();
+        rig.Settle();
+
+        Assert.IsNull(removed.Slots.Preview, "removed photo receives nothing");
+    }
+
+    [TestMethod]
+    public void In_flight_backfill_cancelled_when_photo_leaves_preview_window_releases_its_preview()
+    {
+        using var rig = new Rig(photos: 31, previewHalf: 2, hqHalf: 1);
+        rig.Decoder.HoldBackfills = true;
+        rig.Decoder.DeferredSize = new ImageSize(45_000, 30_000);
+        rig.Start(5);
+
+        rig.Only(DecodeKind.PreviewLight, 5).Complete(Reply.Deferred);
+        rig.Settle();
+        rig.Only(DecodeKind.Hq, 5).Complete(Reply.Item);
+        rig.Settle();
+        Assert.AreEqual(1, rig.Decoder.PendingBackfills);
+
+        rig.Move(20); // photo 5 leaves preview window: backfill is cancelled
+        rig.Decoder.CompleteBackfills();
+        rig.Settle();
+
+        Assert.IsNull(rig.At(5).Slots.Preview, "cancelled backfill result is released, not stored");
+    }
 }

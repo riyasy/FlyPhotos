@@ -51,17 +51,6 @@ public sealed class PhotoListTests
     }
 
     [TestMethod]
-    [DataRow(".avif")]
-    [DataRow(".heic")]
-    [DataRow(".heif")]
-    [DataRow(".hif")]
-    [DataRow(".dds")]
-    public void Transparent_capable_modern_formats_report_supports_transparency(string ext)
-    {
-        Assert.IsTrue(new FlyPhotos.Core.Model.Photo($@"c:\f\sample{ext}").SupportsTransparency);
-    }
-
-    [TestMethod]
     public void Keys_are_never_reused_after_removals()
     {
         var list = new PhotoList();

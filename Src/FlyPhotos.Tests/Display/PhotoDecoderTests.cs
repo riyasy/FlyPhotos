@@ -223,7 +223,7 @@ public sealed class PhotoDecoderTests
         var hq = await _decoder.LoadHq(photo, allowLarge: true, CancellationToken.None);
         Assert.IsInstanceOfType<TiledHqDisplayItem>(hq);
 
-        var preview = _decoder.TryCreatePreviewFromHq(hq);
+        var preview = await _decoder.CreatePreviewFromHqAsync(hq);
         Assert.IsNotNull(preview);
         Assert.AreEqual(new ImageMetadata(max + 16, 16), preview.Metadata);
         Assert.IsTrue(preview.Bitmap.SizeInPixels.Width <= WicFrame.PreviewMaxSize);
@@ -250,14 +250,14 @@ public sealed class PhotoDecoderTests
     }
 
     [TestMethod]
-    public void Backfill_from_a_static_hq_keeps_transparency_and_downscales_a_huge_one()
+    public async Task Backfill_from_a_static_hq_keeps_transparency_and_downscales_a_huge_one()
     {
         // Left half opaque red, right half transparent: the transparent half must stay alpha 0.
         var colors = new Windows.UI.Color[64 * 32];
         for (int i = 0; i < colors.Length; i++)
             colors[i] = i % 64 < 32 ? Windows.UI.Color.FromArgb(255, 255, 0, 0) : default;
         var small = new StaticHqDisplayItem(CanvasBitmap.CreateFromColors(Ctrl, colors, 64, 32), Origin.Disk);
-        var preview = _decoder.TryCreatePreviewFromHq(small)!;
+        var preview = (await _decoder.CreatePreviewFromHqAsync(small))!;
         try
         {
             Assert.AreEqual(new ImageMetadata(64, 32), preview.Metadata);
@@ -272,7 +272,7 @@ public sealed class PhotoDecoderTests
         var bigBitmap = new CanvasRenderTarget(Ctrl, 4400, 4200, 96);
         using (var ds = bigBitmap.CreateDrawingSession()) ds.Clear(Windows.UI.Color.FromArgb(255, 0, 0, 255));
         var big = new StaticHqDisplayItem(bigBitmap, Origin.Disk, rotation: 90);
-        var bigPreview = _decoder.TryCreatePreviewFromHq(big)!;
+        var bigPreview = (await _decoder.CreatePreviewFromHqAsync(big))!;
         try
         {
             Assert.AreEqual(new ImageMetadata(4200, 4400), bigPreview.Metadata);

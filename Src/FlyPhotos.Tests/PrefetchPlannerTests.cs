@@ -209,4 +209,16 @@ public sealed class PrefetchPlannerTests
         var plan = Plan(centre: 5);
         CollectionAssert.AreEqual(new[] { 105 }, Started(plan, LoadKind.PreviewFromHq));
     }
+
+    [TestMethod]
+    public void PreviewFromHqExceedsBudgetWhenItsHqIsBeingEvictedThisRound()
+    {
+        _running.Add(new RunningJob(104, LoadKind.PreviewFromHq, false));
+        _running.Add(new RunningJob(106, LoadKind.PreviewFromHq, false));
+        // Photo 107 is inside previewHalf (3) and outside hqHalf (1), so its HQ enters EvictHq this round.
+        Have(107, new SlotState(HasPreview: false, HasHq: true, PreviewParked: true, CanBackfillFromHq: true));
+        var plan = Plan(centre: 5, previewHalf: 3, hqHalf: 1, limits: Wide with { Backfills = 2 });
+        CollectionAssert.Contains(plan.EvictHq, 107);
+        CollectionAssert.AreEqual(new[] { 107 }, Started(plan, LoadKind.PreviewFromHq));
+    }
 }

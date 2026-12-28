@@ -1,7 +1,7 @@
 #nullable enable
 using System;
-using System.Collections.Generic;
 using System.IO;
+using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Services;
 
 namespace FlyPhotos.Core.Model;
@@ -32,7 +32,9 @@ internal sealed class Photo
     {
         FilePath = selectedFilePath;
         string extension = Path.GetExtension(FilePath);
-        SupportsTransparency = !string.IsNullOrEmpty(extension) && FormatsSupportingTransparency.Contains(extension);
+        SupportsTransparency = ImageFormats.FromExtension(extension) is ImageFormat.Png or ImageFormat.Gif
+            or ImageFormat.Webp or ImageFormat.Tiff or ImageFormat.Ico or ImageFormat.Heif or ImageFormat.Avif
+            or ImageFormat.Psd or ImageFormat.Svg or ImageFormat.Dds or ImageFormat.Jxl;
         IsVector = extension.Contains(".svg", StringComparison.OrdinalIgnoreCase);
         IsRaw = !string.IsNullOrEmpty(extension) && CodecDiscovery.Support.Raw(extension);
     }
@@ -45,27 +47,4 @@ internal sealed class Photo
     /// extension change as remove + add), so the format-derived flags above stay valid.
     /// </remarks>
     public void Rename(string newFilePath) => FilePath = newFilePath;
-
-    /// <summary>The extensions behind <see cref="SupportsTransparency"/>.</summary>
-    private static readonly HashSet<string> FormatsSupportingTransparency =
-        new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".png",
-        ".gif",
-        ".webp",
-        ".tiff",
-        ".tif",
-        ".svg",
-        ".svgz",
-        ".apng",
-        ".ico",
-        ".jxl",
-        ".psd",
-        ".psb",
-        ".avif",
-        ".heic",
-        ".heif",
-        ".hif",
-        ".dds"
-    };
 }

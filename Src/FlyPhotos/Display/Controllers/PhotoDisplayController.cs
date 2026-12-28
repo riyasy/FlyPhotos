@@ -291,11 +291,11 @@ internal partial class PhotoDisplayController
         _listingReady.TrySetResult(); // Folder mode's watcher batches may now apply
     }
 
-    // --- Cache events & display upgrade ---
+    // --- Cache events & display sync ---
 
     // 1 while a SyncDisplayAsync is queued on the UI thread, so a run of loads queues one check, not one per load.
     // Set on the prefetch thread (OnLoaded), cleared on the UI thread just before syncing.
-    private int _upgradeQueued;
+    private int _syncQueued;
 
     // Prefetch thread: an image was stored for a key. The strip redraws that slot; whether the screen changes is
     // decided on the UI thread, which alone knows what is on screen. Never compared with the cache's own centre:
@@ -303,11 +303,11 @@ internal partial class PhotoDisplayController
     private void OnLoaded(int key)
     {
         _thumbNailController.RedrawThumbNailsIfNeeded(key);
-        if (Interlocked.Exchange(ref _upgradeQueued, 1) == 0)
+        if (Interlocked.Exchange(ref _syncQueued, 1) == 0)
             PostToUi(() =>
             {
                 // A full fence: with a plain write, the read after it could still run first and miss an update.
-                Interlocked.Exchange(ref _upgradeQueued, 0);
+                Interlocked.Exchange(ref _syncQueued, 0);
                 _ = SyncDisplayAsync();
             });
     }
@@ -332,7 +332,7 @@ internal partial class PhotoDisplayController
 
         var level = DisplayLevel.Hq;
         var item = LeaseAtOrBelow(photo, ref level);
-        if (key == _displayed.Key && IsSameOrLower(level, item))
+        if (key == _displayed.Key && IsNoUpgrade(level, item))
         {
             item.Release();
             return;
@@ -354,7 +354,7 @@ internal partial class PhotoDisplayController
         if (level == DisplayLevel.Hq) HqShown?.Invoke();
     }
 
-    private bool IsSameOrLower(DisplayLevel level, DisplayItem? item) =>
+    private bool IsNoUpgrade(DisplayLevel level, DisplayItem? item) =>
         level < _displayed.Level || level == DisplayLevel.PlaceHolder
         || (level == _displayed.Level && ReferenceEquals(item, _displayed.Item));
 
