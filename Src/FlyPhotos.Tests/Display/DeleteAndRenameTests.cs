@@ -236,4 +236,38 @@ public sealed class DeleteAndRenameTests
         h.Log.Errors.Clear();
         h.CheckInvariants();
     }
+
+    [TestMethod]
+    [DataRow(ListSource.Explorer, "renamed.jpg")]
+    [DataRow(ListSource.Folder, "renamed.jpg")]
+    [DataRow(ListSource.Explorer, "IMG_00001.jpg")]
+    [DataRow(ListSource.Folder, "IMG_00001.jpg")]
+    public void Remember_per_photo_survives_regular_and_case_only_rename(ListSource source, string newName)
+    {
+        using var h = new DisplayHarness(photos: 5, openAt: 1, source: source);
+        FlyPhotos.Infra.Configuration.AppConfig.Settings.PanZoomBehaviourOnNavigation = PanZoomBehaviourOnNavigation.RememberPerPhoto;
+        h.Decoder.Sizes = new ImageSizes(1200, 800, 240, 160, 1200, 800);
+        var view = new FlyPhotos.Display.Canvas.ViewController(() => 0) { CanvasSize = new Size(1000, 800) };
+        h.Canvas.View = view;
+        h.Open();
+
+        view.ZoomBy(2f, new Windows.Foundation.Point(500, 400));
+        float zoomedScale = view.View.Scale;
+
+        RenameResult? result = null;
+        h.Run(async () => result = await h.Controller.RenameCurrentPhoto(newName));
+        Assert.IsTrue(result!.Success, result.FailMessage);
+        if (source == ListSource.Folder) Thread.Sleep(300);
+        h.Settle();
+
+        // Navigate away and back to the renamed photo: RememberPerPhoto restores its zoom.
+        int renamedPos = h.Nav.Position;
+        if (renamedPos + 1 < h.Nav.Keys.Count) { h.Next(); h.Settle(); h.Prev(); }
+        else { h.Prev(); h.Settle(); h.Next(); }
+        h.Settle();
+
+        Assert.AreEqual(newName, h.CurrentName);
+        Assert.AreEqual(zoomedScale, view.View.Scale, zoomedScale * 1e-4, "remembered zoom survives rename");
+        h.CheckInvariants();
+    }
 }

@@ -28,7 +28,15 @@ public sealed class ViewControllerTests
         public double Now;
         public bool Fitted, OneToOne;
         public int ZoomChanges, Completions;
-        private string _shown = "";
+        private readonly Dictionary<string, int> _keys = new(StringComparer.OrdinalIgnoreCase);
+        private int _nextKey = 1;
+        private int _shownKey = ViewController.NoPhotoKey;
+
+        private int KeyFor(string path)
+        {
+            if (!_keys.TryGetValue(path, out int key)) _keys[path] = key = _nextKey++;
+            return key;
+        }
 
         public Rig()
         {
@@ -51,8 +59,9 @@ public sealed class ViewControllerTests
         public void Arrive(string path, double w, double h, ViewArrival a, int rotation = 0, Size? photoSize = null,
             DisplayLevel level = DisplayLevel.Hq)
         {
-            M.Show(path, new Size(w, h), rotation, a, photoSize, level);
-            _shown = path;
+            int key = KeyFor(path);
+            M.Show(key, path, new Size(w, h), rotation, a, photoSize, level);
+            _shownKey = key;
         }
 
         /// <summary>
@@ -60,7 +69,7 @@ public sealed class ViewControllerTests
         /// image of the one on screen. <paramref name="photoSize"/>: the photo's size on screen by its metadata.
         /// </summary>
         public void Show(string path, double w, double h, int rotation = 0, Size? photoSize = null) =>
-            Arrive(path, w, h, ViewController.ClassifyArrival(_shown, true, path, DisplayLevel.Hq), rotation, photoSize);
+            Arrive(path, w, h, ViewController.ClassifyArrival(_shownKey, true, KeyFor(path), DisplayLevel.Hq), rotation, photoSize);
 
         public void Tick(int frames = 1)
         {
@@ -448,6 +457,12 @@ public sealed class ViewControllerTests
         r.M.Rename("A2", "A3"); // renamed after it was saved: the stored view follows
         r.Arrive("A3", 4000, 3000, ViewArrival.NewPhoto);
         Near(0.5, r.Scale, 1e-6, "the stored view moved with the rename");
+
+        // Case-only rename keeps the stored view (Windows paths are case-insensitive).
+        r.M.Rename("A3", "a3");
+        r.Arrive("B", 4000, 3000, ViewArrival.NewPhoto);
+        r.Arrive("a3", 4000, 3000, ViewArrival.NewPhoto);
+        Near(0.5, r.Scale, 1e-6, "case-only rename keeps remembered view");
     }
 
     // ---------------------------------------------------------------- navigation: RetainFromLastPhoto
@@ -1767,10 +1782,10 @@ public sealed class ViewControllerTests
         var r = new Rig();
         var photo = new Photo("A");
 
-        r.M.Install(photo, "A", new Size(256, 256), 0, DisplayLevel.PlaceHolder);
+        r.M.Install(1, photo, "A", new Size(256, 256), 0, DisplayLevel.PlaceHolder);
         Assert.IsFalse(r.M.IsAnimating, "placeholder must not play open-zoom");
 
-        r.M.Install(photo, "A", new Size(20000, 10000), 0, DisplayLevel.Hq);
+        r.M.Install(1, photo, "A", new Size(20000, 10000), 0, DisplayLevel.Hq);
         Assert.IsTrue(r.M.IsAnimating, "first real image after placeholder plays open-zoom");
     }
 

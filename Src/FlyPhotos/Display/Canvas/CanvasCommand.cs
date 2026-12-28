@@ -22,8 +22,9 @@ internal abstract record CanvasCommand
     /// <summary>
     /// Shows <paramref name="Renderer"/> for a photo and sets the view for it in the same tick.
     /// </summary>
+    /// <param name="PhotoKey">The photo's stable list key; distinguishes a replacement at the same path from an upgrade.</param>
     /// <param name="Photo">The photo, so the view can read its preview's metadata size (#195).</param>
-    /// <param name="PhotoPath">The photo's path when the install was asked for; the view knows photos by path.</param>
+    /// <param name="PhotoPath">The photo's path captured at install time, for <see cref="PerPhotoViewStore"/>.</param>
     /// <param name="Item">
     /// The leased item the renderer draws. The engine owns the lease from here and ends it when the next install
     /// replaces this one. Null for an animator, which keeps its own frames.
@@ -37,7 +38,7 @@ internal abstract record CanvasCommand
     /// The same image in a new renderer (an animator after its first frame): only the renderer changes; the view,
     /// the page and the strip stay.
     /// </param>
-    public sealed record Install(Photo Photo, string PhotoPath, DisplayItem Item, DisplayLevel Level,
+    public sealed record Install(int PhotoKey, Photo Photo, string PhotoPath, DisplayItem Item, DisplayLevel Level,
         IRenderer Renderer, Size LayoutSize, int Rotation, bool Checkered, bool FollowUp = false) : CanvasCommand;
 
     /// <summary>Next or previous page of a multi-page photo (TIFF, ICO, PDF).</summary>

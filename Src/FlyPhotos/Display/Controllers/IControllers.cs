@@ -14,7 +14,7 @@ internal interface ICanvasController : IDisposable
     /// item; the canvas owns that lease from here and releases it when the next item replaces it, or when this
     /// throws (nothing was installed).
     /// </summary>
-    Task SetSource(Photo photo, DisplayItem? item, DisplayLevel displayLevel);
+    Task SetSource(int photoKey, Photo photo, DisplayItem? item, DisplayLevel displayLevel);
 
     /// <summary>Next or previous page of a multi-page photo; nothing at either end.</summary>
     void ChangePage(NavDirection direction);

@@ -190,4 +190,23 @@ public sealed class PrefetchPlannerTests
         Assert.AreEqual(new JobLimits(8, 6, 4, 2), JobLimits.ForCores(12));
         Assert.AreEqual(new JobLimits(8, 6, 4, 2), JobLimits.ForCores(32));
     }
+
+    [TestMethod]
+    public void PreviewFromHqUsesItsOwnBudgetEvenWhenPreviewSlotsAreFull()
+    {
+        _running.Add(new RunningJob(104, LoadKind.PreviewLight, false));
+        _running.Add(new RunningJob(106, LoadKind.PreviewLight, false));
+        Have(105, new SlotState(HasPreview: false, HasHq: true, PreviewParked: true, CanBackfillFromHq: true));
+        var plan = Plan(centre: 5, limits: Wide with { Previews = 2, Backfills = 2 });
+        CollectionAssert.AreEqual(new[] { 105 }, Started(plan, LoadKind.PreviewFromHq));
+        Assert.AreEqual(0, Started(plan, LoadKind.PreviewLight).Count);
+    }
+
+    [TestMethod]
+    public void PreviewFromHqRunsEvenWhenAnErrorPreviewIsAlreadyStored()
+    {
+        Have(105, new SlotState(HasPreview: true, HasHq: true, TiledHq: true, CanBackfillFromHq: true));
+        var plan = Plan(centre: 5);
+        CollectionAssert.AreEqual(new[] { 105 }, Started(plan, LoadKind.PreviewFromHq));
+    }
 }

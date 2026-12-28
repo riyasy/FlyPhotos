@@ -47,7 +47,7 @@ internal sealed class CanvasController : ICanvasController
     public event Action PageChanged;
 
     /// <summary>Another photo's image went up (the thumbnail strip redraws on it).</summary>
-    public event Action<Photo> PhotoInstalled;
+    public event Action<int> PhotoInstalled;
 
     /// <summary>The Win2D control the canvas draws into; its Update and Draw run on the W2D thread.</summary>
     private readonly CanvasAnimatedControl _canvas;
@@ -98,7 +98,7 @@ internal sealed class CanvasController : ICanvasController
         view.OneToOneStateChanged += oneToOne => OnUi(() => OneToOneStateChanged?.Invoke(oneToOne));
         view.ZoomChanged += QueueZoomPercent;
         _engine.PageShown += page => OnUi(() => ShowPage(page));
-        _engine.PhotoInstalled += photo => OnUi(() => PhotoInstalled?.Invoke(photo));
+        _engine.PhotoInstalled += key => OnUi(() => PhotoInstalled?.Invoke(key));
 
         _canvas.CreateResources += Canvas_CreateResources;
         _canvas.Update += Canvas_Update;
@@ -116,7 +116,7 @@ internal sealed class CanvasController : ICanvasController
     /// travels with the install. Each install is posted before the first await, so they reach the engine in call
     /// order; an animated image posts its first frame, then its animator once that is built.
     /// </summary>
-    public async Task SetSource(Photo photo, DisplayItem item, DisplayLevel level)
+    public async Task SetSource(int photoKey, Photo photo, DisplayItem item, DisplayLevel level)
     {
         var setSourceId = ++_latestSetSourceId; // even a null item supersedes a pending animator
         CurrentAnimation = default;
@@ -127,7 +127,7 @@ internal sealed class CanvasController : ICanvasController
         {
             var layoutSize = ViewRules.LayoutSize(photo, item); // first: a throw after the renderer exists would leak it
             var renderer = RendererFactory.Create(_canvas, photo, item, _engine.Wake);
-            install = new Cmd.Install(photo, photo.FilePath, item, level, renderer, layoutSize, item.Rotation,
+            install = new Cmd.Install(photoKey, photo, photo.FilePath, item, level, renderer, layoutSize, item.Rotation,
                 Checkered: photo.SupportsTransparency);
         }
         catch
@@ -196,24 +196,21 @@ internal sealed class CanvasController : ICanvasController
         var wasMultiPage = CurrentPage != null;
         CurrentPage = pages == null
             ? null
-            : new MultiPagePosition(install.PhotoPath, 0, pages.PageCount, (int)install.LayoutSize.Width, (int)install.LayoutSize.Height);
+            : new MultiPagePosition(install.PhotoKey, 0, pages.PageCount, (int)install.LayoutSize.Width, (int)install.LayoutSize.Height);
         if ((pages != null) != wasMultiPage) MultiPageStateChanged?.Invoke(pages != null);
     }
 
     /// <summary>The engine's PageShown, on the UI thread: updates the page label if that photo is still up.</summary>
     private void ShowPage(MultiPagePosition page)
     {
-        if (CurrentPage?.Path != page.Path) return; // another photo is up by now
+        if (CurrentPage?.PhotoKey != page.PhotoKey) return; // another photo is up by now
         CurrentPage = page;
         PageChanged?.Invoke();
     }
 
-    /// <summary>A photo was renamed: the canvas knows photos by path, so it follows the new one.</summary>
-    public void OnPhotoRenamed(string oldPath, string newPath)
-    {
-        if (CurrentPage is { } page && page.Path == oldPath) CurrentPage = page with { Path = newPath };
+    /// <summary>A photo was renamed: updates the path-keyed <see cref="PerPhotoViewStore"/>.</summary>
+    public void OnPhotoRenamed(string oldPath, string newPath) =>
         _engine.Post(new Cmd.Renamed(oldPath, newPath));
-    }
 
     /// <summary>Next or previous page of a multi-page photo; nothing at either end.</summary>
     public void ChangePage(NavDirection direction) => _engine.Post(new Cmd.ChangePage(direction));

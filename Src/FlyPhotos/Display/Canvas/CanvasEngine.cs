@@ -97,11 +97,11 @@ internal sealed class CanvasEngine
     /// <summary>The view and its rules. Its events fire on the W2D thread.</summary>
     public ViewController ViewController { get; } = new();
 
-    /// <summary>A page load landed: the page now on screen of the photo at its path. W2D thread.</summary>
+    /// <summary>A page load landed: the page now on screen of the photo. W2D thread.</summary>
     public event Action<MultiPagePosition> PageShown;
 
     /// <summary>Another photo's image went up (not an animator replacing its first frame). W2D thread.</summary>
-    public event Action<Photo> PhotoInstalled;
+    public event Action<int> PhotoInstalled;
 
     /// <summary>Takes over freeing display items (<see cref="DisplayItem.FreeSink"/>) until <see cref="Dispose"/>.</summary>
     public CanvasEngine(CanvasAnimatedControl canvas)
@@ -180,7 +180,7 @@ internal sealed class CanvasEngine
     /// </summary>
     private void Install(Cmd.Install c)
     {
-        if (!c.FollowUp && c.PhotoPath != ViewController.PhotoPath) EndFadeUnderWay();
+        if (!c.FollowUp && c.PhotoKey != ViewController.PhotoKey) EndFadeUnderWay();
         var (oldRenderer, oldItem) = (_renderer, _item);
         (_renderer, _item, _checkered) = (c.Renderer, c.Item, c.Checkered);
         try { oldRenderer?.Dispose(); }
@@ -189,8 +189,8 @@ internal sealed class CanvasEngine
 
         _crossfade?.Start(Stopwatch.GetTimestamp());
         _requestedPageIndex = 0;
-        ViewController.Install(c.Photo, c.PhotoPath, c.LayoutSize, c.Rotation, c.Level);
-        PhotoInstalled?.Invoke(c.Photo);
+        ViewController.Install(c.PhotoKey, c.Photo, c.PhotoPath, c.LayoutSize, c.Rotation, c.Level);
+        PhotoInstalled?.Invoke(c.PhotoKey);
     }
 
     /// <summary>Hands a resize to the view.</summary>
@@ -228,7 +228,7 @@ internal sealed class CanvasEngine
         }
         ViewController.ShowPage(c.PageSize, isFirstPage: c.PageIndex == 0);
         _crossfade?.Start(Stopwatch.GetTimestamp());
-        PageShown?.Invoke(new MultiPagePosition(ViewController.PhotoPath, c.PageIndex, c.Renderer.PageCount,
+        PageShown?.Invoke(new MultiPagePosition(ViewController.PhotoKey, c.PageIndex, c.Renderer.PageCount,
             (int)c.PageSize.Width, (int)c.PageSize.Height));
     }
 

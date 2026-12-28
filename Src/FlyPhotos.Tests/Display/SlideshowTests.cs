@@ -44,7 +44,7 @@ public sealed class SlideshowTests
     {
         using var h = new DisplayHarness(photos: 3, openAt: 0).Open();
         AppConfig.Settings.SlideshowAllPages = true;
-        h.Canvas.CurrentPage = new MultiPagePosition(h.Current.FilePath, 0, 3, 10, 10);
+        h.Canvas.CurrentPage = new MultiPagePosition(h.Nav.Key, 0, 3, 10, 10);
 
         Assert.IsTrue(Step(h));
         Assert.AreEqual("img_00000.jpg", h.CurrentName, "a page step, not a photo step");
@@ -54,6 +54,22 @@ public sealed class SlideshowTests
         Step(h);
         Assert.AreEqual("img_00001.jpg", h.CurrentName);
         Assert.AreEqual(1, Count(h, "page Next"));
+    }
+
+    [TestMethod]
+    public void With_every_page_shown_renaming_a_multi_page_photo_still_steps_its_pages()
+    {
+        using var h = new DisplayHarness(photos: 3, openAt: 0).Open();
+        AppConfig.Settings.SlideshowAllPages = true;
+        h.Canvas.CurrentPage = new MultiPagePosition(h.Nav.Key, 0, 3, 10, 10);
+
+        RenameResult? renamed = null;
+        h.Run(async () => renamed = await h.Controller.RenameCurrentPhoto("renamed.jpg"));
+        Assert.IsTrue(renamed!.Success);
+
+        Assert.IsTrue(Step(h));
+        Assert.AreEqual("renamed.jpg", h.CurrentName, "page step still matches after rename");
+        CollectionAssert.AreEqual(new[] { "fade", "page Next" }, h.Canvas.Steps.TakeLast(2).ToArray());
     }
 
     [TestMethod]
@@ -132,7 +148,7 @@ public sealed class SlideshowTests
     {
         using var h = new DisplayHarness(photos: 3, openAt: 0).Open();
         AppConfig.Settings.SlideshowAllPages = true;
-        h.Canvas.CurrentPage = new MultiPagePosition(h.Current.FilePath, 0, 3, 10, 10);
+        h.Canvas.CurrentPage = new MultiPagePosition(h.Nav.Key, 0, 3, 10, 10);
         Step(h); // asks for page 1, which never lands
         Step(h);
         Assert.AreEqual("img_00001.jpg", h.CurrentName);

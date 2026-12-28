@@ -189,6 +189,7 @@ internal sealed class DisplayHarness : IDisposable
         if (Canvas.Held is { } drawn) Assert.IsFalse(drawn.IsFreed, "the canvas draws a freed item");
         if (Canvas.View is { } view && Canvas.HeldPhoto is { } onScreen)
         {
+            Assert.AreEqual(Canvas.HeldKey, view.PhotoKey, "the view's key matches the photo on screen");
             Assert.AreEqual(onScreen.FilePath, view.PhotoPath, "the view is of the photo on screen");
             Assert.IsTrue(float.IsFinite(view.View.Scale) && view.View.Scale > 0, $"view scale {view.View.Scale}");
         }

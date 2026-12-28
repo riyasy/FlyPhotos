@@ -92,9 +92,15 @@ public sealed class PhotoDisplayControllerTests
         var details = new List<FileDisplayDetails>();
         h.Controller.FileNameOrDetailsChanged += details.Add;
         h.Open();
-        h.Canvas.CurrentPage = new MultiPagePosition(h.Current.FilePath, Index: 2, Count: 4, Width: 64, Height: 48);
+        h.Canvas.CurrentPage = new MultiPagePosition(h.Nav.Key, Index: 2, Count: 4, Width: 64, Height: 48);
         h.Controller.UpdateFileNameAndDetails();
         Assert.AreEqual("[2/5] img_00001.jpg (64 x 48 - 3/4)", details[^1].DisplayText);
+
+        // Renaming the photo keeps its key, so the page label survives without re-tagging CurrentPage.
+        RenameResult? renamed = null;
+        h.Run(async () => renamed = await h.Controller.RenameCurrentPhoto("renamed.jpg"));
+        Assert.IsTrue(renamed!.Success);
+        Assert.AreEqual("[2/5] renamed.jpg (64 x 48 - 3/4)", details[^1].DisplayText);
 
         h.Next(); // the canvas still reports the old photo's page: ignored
         Assert.AreEqual("[3/5] img_00002.jpg (2 x 2)", details[^1].DisplayText);
@@ -584,6 +590,29 @@ public sealed class PhotoDisplayControllerTests
         h.Decoder.CompleteAll();
         h.Settle();
         h.CheckInvariants();
+    }
+
+    [TestMethod]
+    public void Same_photo_sync_never_steps_down_if_new_hq_is_freed_before_leasing()
+    {
+        using var h = new DisplayHarness(photos: 5, openAt: 2).Open();
+        var shownHq = h.Canvas.Held!;
+        Assert.AreEqual(DisplayLevel.Hq, h.ShownLevel);
+        int installs = h.Canvas.History.Count;
+
+        // Place a different HQ item in the slot and release its lease so BestLevel sees Hq (and a new ref),
+        // but TryAcquire fails and LeaseAtOrBelow falls back to Preview.
+        var staleHq = new StaticHqDisplayItem(TestGpu.Bitmap(), Origin.Disk);
+        h.Current.Slots.TryAttachHq(staleHq);
+        staleHq.Release();
+
+        h.Brake(); // triggers SyncDisplayAsync() on the same photo
+        Assert.AreEqual(installs, h.Canvas.History.Count, "post-lease guard prevents stepping down to preview");
+        Assert.AreSame(shownHq, h.Canvas.Held);
+        Assert.AreEqual(DisplayLevel.Hq, h.ShownLevel);
+
+        // Detach the already-freed stale item before Dispose so CheckInvariants/Retire don't see a freed slot item.
+        h.Current.Slots.DetachHq();
     }
 
     [TestMethod]

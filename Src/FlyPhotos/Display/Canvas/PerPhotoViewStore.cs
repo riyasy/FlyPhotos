@@ -24,8 +24,8 @@ internal sealed class PerPhotoViewStore
     private readonly record struct Saved(float PhotoZoom, Point CentreOnImage, int UserRotation, Size ImageSize,
         float ImageScale);
 
-    /// <summary>The stored views by photo path. Grows with every photo the user changes, until the window closes.</summary>
-    private readonly Dictionary<string, Saved> _views = [];
+    /// <summary>The stored views by photo path (case-insensitive for Windows paths and case-only renames).</summary>
+    private readonly Dictionary<string, Saved> _views = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A remembered view, its rotation put back onto the image's EXIF rotation; the fields as in <see cref="Saved"/>.</summary>
     public readonly record struct RestoredView(float PhotoZoom, Point CentreOnImage, int Rotation, Size ImageSize,

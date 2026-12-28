@@ -291,9 +291,11 @@ public sealed class PrefetchCacheTests
     [TestMethod]
     public void A_light_miss_goes_to_the_heavy_lane_and_a_heavy_miss_parks_until_it_is_the_centre()
     {
+        // Keep HQ pending so landing on photo 6 tests heavy-lane retry rather than HQ backfill.
         using var rig = new Rig(script: d => d.Kind switch
         {
             DecodeKind.PreviewLight or DecodeKind.PreviewHeavy => Reply.Nothing,
+            DecodeKind.Hq => Reply.Pending,
             _ => Reply.Item,
         });
         rig.Start(5);
@@ -657,15 +659,16 @@ public sealed class PrefetchCacheTests
 
         rig.Only(DecodeKind.PreviewLight, 5).Complete(Reply.Nothing); // NeedsHeavy
         rig.Settle();
-        // Static HQ finishes before PreviewHeavy returns DeferredToHq.
+        // Static HQ finishes before PreviewHeavy returns DeferredToHq: PreviewFromHq backfills immediately.
         rig.Only(DecodeKind.Hq, 5).Complete(Reply.Item);
         rig.Settle();
-        Assert.IsNull(rig.At(5).Slots.Preview);
+        Assert.IsNotNull(rig.At(5).Slots.Preview, "PreviewFromHq backfills as soon as HQ lands for a NeedsHeavy photo");
+        Assert.IsFalse(rig.At(5).Slots.Preview!.IsErrorOrUndefined());
 
+        // Late PreviewHeavy returning DeferredToHq must not overwrite or re-defer the backfilled preview.
         rig.Only(DecodeKind.PreviewHeavy, 5).Complete(Reply.Deferred);
         rig.Settle();
-
-        Assert.IsNotNull(rig.At(5).Slots.Preview, "PreviewHeavy deferred outcome backfills from already-loaded HQ");
+        Assert.IsFalse(rig.At(5).Slots.PreviewDeferred);
         Assert.IsFalse(rig.At(5).Slots.Preview!.IsErrorOrUndefined());
     }
 
@@ -708,5 +711,70 @@ public sealed class PrefetchCacheTests
         // Scroll far away before their PreviewHeavy jobs finish: stale _needsHeavy entries must be pruned.
         rig.Move(30);
         Assert.AreEqual(0, rig.Cache.Counts.NeedsHeavy, "stale NeedsHeavy entries outside the window are evicted");
+    }
+
+    [TestMethod]
+    public void Same_batch_tiled_hq_and_move_window_backfills_before_evicting_tiled_hq()
+    {
+        using var rig = new Rig(photos: 11, previewHalf: 2, hqHalf: 1, limits: new JobLimits(Previews: 3, Heavy: 1, Hq: 2, DiskWrites: 2));
+        rig.Start(5);
+        // Leave all 3 preview slots occupied while photo 5's tiled HQ completes and centre moves to 6 in one Step().
+        var hq5 = rig.Only(DecodeKind.Hq, 5);
+        hq5.Complete(Reply.Tiled);
+        rig.Cache.MoveWindow(rig.Nav(6));
+        rig.Settle();
+
+        Assert.IsNull(rig.At(5).Slots.Hq, "tiled HQ evicted after leaving centre");
+        Assert.IsNotNull(rig.At(5).Slots.Preview, "PreviewFromHq leased tiled HQ before eviction and backfilled");
+        Assert.IsFalse(rig.At(5).Slots.Preview!.IsErrorOrUndefined());
+    }
+
+    [TestMethod]
+    public void Failed_backfill_on_tiled_hq_does_not_retry_infinitely_and_keeps_deferred_icon()
+    {
+        using var rig = new Rig(photos: 11, previewHalf: 2, hqHalf: 1);
+        rig.Decoder.EnableHqBackfill = false;
+        rig.Decoder.DeferredSize = new ImageSize(45_000, 30_000);
+        rig.Start(5);
+
+        rig.Only(DecodeKind.PreviewLight, 5).Complete(Reply.Deferred);
+        rig.Settle();
+        Assert.IsTrue(rig.At(5).Slots.PreviewDeferred);
+
+        rig.Only(DecodeKind.Hq, 5).Complete(Reply.Tiled);
+        // Settle would hang/spin if failed backfill retried endlessly on a tiled HQ.
+        rig.Settle();
+
+        Assert.IsInstanceOfType<TiledHqDisplayItem>(rig.At(5).Slots.Hq, "tiled HQ stays intact");
+        Assert.IsNull(rig.At(5).Slots.Preview, "no error preview replaces deferred state");
+        Assert.IsTrue(rig.At(5).Slots.PreviewDeferred, "deferred icon stays shown on the strip");
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void Tiled_hq_replaces_failed_light_and_heavy_error_previews(bool heavyFailure)
+    {
+        using var rig = new Rig(photos: 11, previewHalf: 2, hqHalf: 1);
+        rig.Start(5);
+
+        if (heavyFailure)
+        {
+            rig.Only(DecodeKind.PreviewLight, 5).Complete(Reply.Nothing);
+            rig.Settle();
+            rig.Only(DecodeKind.PreviewHeavy, 5).Complete(Reply.Error);
+        }
+        else
+        {
+            rig.Only(DecodeKind.PreviewLight, 5).Complete(Reply.Error);
+        }
+        rig.Settle();
+        Assert.IsTrue(rig.At(5).Slots.Preview!.IsErrorOrUndefined(), "error preview stored before HQ lands");
+
+        rig.Only(DecodeKind.Hq, 5).Complete(Reply.Tiled);
+        rig.Settle();
+
+        Assert.IsNotNull(rig.At(5).Slots.Preview);
+        Assert.IsFalse(rig.At(5).Slots.Preview!.IsErrorOrUndefined(), "tiled HQ replaces error preview with real preview");
     }
 }

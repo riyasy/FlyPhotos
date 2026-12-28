@@ -12,6 +12,8 @@ internal enum LoadKind
     PreviewLight,
     /// <summary>A preview that needs a full-image decode: the heavy lane, few at once (#276).</summary>
     PreviewHeavy,
+    /// <summary>A preview shrunk in memory from an already-loaded HQ bitmap (zero disk I/O).</summary>
+    PreviewFromHq,
     /// <summary>The full-quality image (a tiled large image only for the window centre).</summary>
     Hq,
     /// <summary>Writes a freshly decoded preview to the disk cache.</summary>
@@ -24,10 +26,11 @@ internal enum LoadKind
 /// <param name="TiledHq">The HQ is a tiled large image (gigabytes of CPU tiles).</param>
 /// <param name="NeedsHeavy">Its light preview pass found nothing: only the heavy lane can make its preview.</param>
 /// <param name="NeedsDiskWrite">Its preview was decoded from the file and is not in the disk cache yet.</param>
-/// <param name="PreviewParked">A preview load failed; not retried until the photo is the window centre.</param>
+/// <param name="PreviewParked">A preview load failed or was deferred; not retried until the photo is the window centre.</param>
 /// <param name="HqParked">An HQ load failed or was deferred (too large for a neighbour); as above.</param>
+/// <param name="CanBackfillFromHq">A real HQ bitmap is loaded and can supply a missing or error preview.</param>
 internal readonly record struct SlotState(bool HasPreview, bool HasHq, bool TiledHq = false, bool NeedsHeavy = false,
-    bool NeedsDiskWrite = false, bool PreviewParked = false, bool HqParked = false);
+    bool NeedsDiskWrite = false, bool PreviewParked = false, bool HqParked = false, bool CanBackfillFromHq = false);
 
 /// <summary>A job to start, or one the cache is running (or cancelled and not yet returned).</summary>
 /// <param name="Key">The photo's key in the photo list.</param>
@@ -40,7 +43,8 @@ internal readonly record struct RunningJob(int Key, LoadKind Kind, bool AllowLar
 /// <param name="Heavy">Of those, how many may be full-image decodes (the heavy lane).</param>
 /// <param name="Hq">HQ jobs. The centre's own HQ may start up to twice this (see <see cref="PrefetchPlanner"/>).</param>
 /// <param name="DiskWrites">Disk-cache writes.</param>
-internal readonly record struct JobLimits(int Previews, int Heavy, int Hq, int DiskWrites)
+/// <param name="Backfills">In-memory HQ-to-preview shrinks; separate from <paramref name="Previews"/> so full preview lanes never block them.</param>
+internal readonly record struct JobLimits(int Previews, int Heavy, int Hq, int DiskWrites, int Backfills = 2)
 {
     /// <summary>
     /// Previews leave a core spare for the on-screen HQ decode, and stop at 8: a read benchmark (NVMe, SATA SSD,
@@ -139,7 +143,7 @@ internal static class PrefetchPlanner
 
         // --- What is running, and what to cancel ---
         // The counts include cancelled jobs whose decode has not returned: they still use a core and memory.
-        int previews = 0, heavy = 0, hqs = 0, diskWrites = 0;
+        int previews = 0, heavy = 0, backfills = 0, hqs = 0, diskWrites = 0;
         for (int i = 0; i < running.Count; i++)
         {
             var job = running[i];
@@ -148,6 +152,7 @@ internal static class PrefetchPlanner
             {
                 case LoadKind.PreviewLight: previews++; break;
                 case LoadKind.PreviewHeavy: previews++; heavy++; break;
+                case LoadKind.PreviewFromHq: backfills++; break;
                 case LoadKind.Hq: hqs++; break;
                 case LoadKind.DiskWrite: diskWrites++; continue; // writes always finish
             }
@@ -211,6 +216,18 @@ internal static class PrefetchPlanner
             {
                 if (pos < centre) plan.CachedBefore++;
                 else if (pos > centre) plan.CachedAfter++;
+            }
+            if (slot.CanBackfillFromHq)
+            {
+                if (!plan.Busy.Contains((key, LoadKind.PreviewFromHq)) && backfills < limits.Backfills)
+                {
+                    plan.Start.Add(new RunningJob(key, LoadKind.PreviewFromHq));
+                    backfills++;
+                }
+                continue;
+            }
+            if (slot.HasPreview)
+            {
                 if (slot.NeedsDiskWrite && !plan.Busy.Contains((key, LoadKind.DiskWrite))) plan.DiskWrites.Add(key);
                 continue;
             }

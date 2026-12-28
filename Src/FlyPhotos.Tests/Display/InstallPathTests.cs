@@ -53,6 +53,7 @@ public sealed class InstallPathTests
         public readonly ViewController V;
         private double _now;
         private int _count;
+        private readonly Dictionary<Photo, int> _keys = new(ReferenceEqualityComparer.Instance);
         private readonly DisplayItem _loading = new PreviewDisplayItem(TestGpu.Bitmap(64, 64), Origin.ErrorScreen);
 
         public App()
@@ -60,11 +61,17 @@ public sealed class InstallPathTests
             V = new ViewController(() => _now) { CanvasSize = new Size(1000, 800) };
         }
 
-        public Photo Photo(Kind k) => new($@"c:\fly\{k.Name.Replace(' ', '_')}_{++_count}{k.Ext}");
+        public Photo Photo(Kind k)
+        {
+            int key = ++_count;
+            var photo = new Photo($@"c:\fly\{k.Name.Replace(' ', '_')}_{key}{k.Ext}");
+            _keys[photo] = key;
+            return photo;
+        }
 
         /// <summary>The loading placeholder, as on a far jump before anything has loaded.</summary>
         public void Placeholder(Photo p) =>
-            V.Install(p, p.FilePath, ViewRules.LayoutSize(p, _loading), 0, DisplayLevel.PlaceHolder);
+            V.Install(_keys[p], p, p.FilePath, ViewRules.LayoutSize(p, _loading), 0, DisplayLevel.PlaceHolder);
 
         /// <summary>The preview loads into the photo's slot; nothing is installed (an HQ may be on screen already).</summary>
         public static void PreviewLoads(Photo p, Kind k) =>
@@ -74,12 +81,12 @@ public sealed class InstallPathTests
         public void ShowPreview(Photo p, Kind k)
         {
             PreviewLoads(p, k);
-            V.Install(p, p.FilePath, ViewRules.LayoutSize(p, p.Slots.Preview!), 0, DisplayLevel.Preview);
+            V.Install(_keys[p], p, p.FilePath, ViewRules.LayoutSize(p, p.Slots.Preview!), 0, DisplayLevel.Preview);
         }
 
         /// <summary>The HQ, laid out at its own size, as <see cref="ViewRules.LayoutSize"/> gives once it is stored.</summary>
         public void ShowHq(Photo p, Kind k) =>
-            V.Install(p, p.FilePath, new Size(k.HqW, k.HqH), k.HqRotation, DisplayLevel.Hq);
+            V.Install(_keys[p], p, p.FilePath, new Size(k.HqW, k.HqH), k.HqRotation, DisplayLevel.Hq);
 
         public void Settle()
         {

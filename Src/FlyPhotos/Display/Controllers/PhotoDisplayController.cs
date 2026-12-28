@@ -95,9 +95,10 @@ internal partial class PhotoDisplayController
     // from another list. Written on the UI thread only; read by the strip on its render thread.
     private volatile NavState _nav = NavState.None;
 
-    // UI thread: the level the canvas was last asked to show. UpgradeCurrent never goes below it; delete and rename
-    // need it to be Hq (the user sees what they act on).
-    private DisplayLevel _displayLevel;
+    // UI thread: what the canvas was last asked to show (key, level, and item reference without holding a lease).
+    // SyncDisplayAsync compares against this so upgrades never step down and duplicate installs are skipped.
+    private readonly record struct DisplayedState(int Key, DisplayLevel Level, DisplayItem? Item);
+    private DisplayedState _displayed = new(-1, DisplayLevel.PlaceHolder, null);
 
     // UI thread: the page the slideshow's last page step started from, so a page that failed to load isn't retried.
     private MultiPagePosition? _pageStepFrom;
@@ -163,7 +164,7 @@ internal partial class PhotoDisplayController
             // Show the error screen rather than nothing, and let the listing go on so the user can move away.
             Logger.Error(ex, $"Loading the first photo failed: {firstPhoto.FilePath}");
             if (firstPhoto.Slots.Hq == null) firstPhoto.Slots.TryAttachHq(_decoder.HqFailed());
-            await SetSourceAsync(firstPhoto, DisplayLevel.Hq);
+            await SyncDisplayAsync();
         }
         finally
         {
@@ -189,7 +190,7 @@ internal partial class PhotoDisplayController
         HqDisplayItem? loadedHq = null;
         if (continueLoadingHq)
         {
-            await SetSourceAsync(firstPhoto, DisplayLevel.Preview);
+            await SyncDisplayAsync(maxLevel: DisplayLevel.Preview);
             if (await _decoder.LoadHq(firstPhoto, allowLarge: true, _cts.Token) is { } hq)
             {
                 firstPhoto.Slots.TryAttachHq(hq);
@@ -200,11 +201,11 @@ internal partial class PhotoDisplayController
         if (!hasFirstImage && AppConfig.Settings.OpenExitZoom)
             openZoomAnimation = _canvasController.WaitForPanZoomAnimationAsync(Constants.PanZoomAnimationDurationNormal * 2);
 
-        await SetSourceAsync(firstPhoto, DisplayLevel.Hq);
+        await SyncDisplayAsync();
 
         // Backfill after the HQ is on screen so the strip gets a thumbnail without delaying first paint.
         if (loadedHq is TiledHqDisplayItem && firstPhoto.Slots.IsErrorScreen(DisplayLevel.Preview)
-            && await Task.Run(() => _decoder.TryCreatePreviewFromHq(loadedHq)) is { } backfill)
+            && await _decoder.CreatePreviewFromHqAsync(loadedHq) is { } backfill)
         {
             firstPhoto.Slots.TryAttachPreview(backfill);
         }
@@ -288,13 +289,9 @@ internal partial class PhotoDisplayController
 
     // --- Cache events & display upgrade ---
 
-    // 1 while an UpgradeCurrent is queued on the UI thread, so a run of loads queues one upgrade, not one per load.
-    // Set on the prefetch thread (OnLoaded), cleared on the UI thread just before the upgrade runs.
+    // 1 while a SyncDisplayAsync is queued on the UI thread, so a run of loads queues one check, not one per load.
+    // Set on the prefetch thread (OnLoaded), cleared on the UI thread just before syncing.
     private int _upgradeQueued;
-
-    // UI thread: the item last handed to the canvas, to tell a reload (same level, new item) from a repeat. Only
-    // compared by reference, never used, so it holds no lease.
-    private DisplayItem? _shownItem;
 
     // Prefetch thread: an image was stored for a key. The strip redraws that slot; whether the screen changes is
     // decided on the UI thread, which alone knows what is on screen. Never compared with the cache's own centre:
@@ -307,64 +304,66 @@ internal partial class PhotoDisplayController
             {
                 // A full fence: with a plain write, the read after it could still run first and miss an update.
                 Interlocked.Exchange(ref _upgradeQueued, 0);
-                UpgradeCurrent();
+                _ = SyncDisplayAsync();
             });
     }
 
-    /// <summary>
-    /// UI thread. Shows the best image the photo on screen now has, if it is a higher level than the one shown, or
-    /// the same level reloaded (a RAW setting change). Never steps down, and never re-shows the placeholder.
-    /// </summary>
-    private void UpgradeCurrent()
-    {
-        if (_photoList.GetPhoto(_nav.Key) is not { } photo) return;
-        var level = BestLevel(photo);
-        if (level < _displayLevel || level == DisplayLevel.PlaceHolder) return;
-        if (level == _displayLevel && ReferenceEquals(photo.Slots.Get(level), _shownItem)) return;
-        _ = SetSourceAsync(photo, level);
-    }
-
     // The highest level the photo has stored right now. Only a hint: the cache may unload it a moment later, which
-    // SetSourceAsync handles by stepping down.
+    // SyncDisplayAsync handles after leasing.
     private static DisplayLevel BestLevel(Photo photo) =>
         photo.Slots.Hq != null ? DisplayLevel.Hq :
         photo.Slots.Preview != null ? DisplayLevel.Preview : DisplayLevel.PlaceHolder;
 
     // UI thread. Shows the photo on screen at the best level it has, and re-centres the cache on it — posted first,
     // so prefetching never waits for a slow install (an animation's first frames).
-    private async Task DisplayCurrent()
+    private Task DisplayCurrent()
     {
-        if (_photoList.GetPhoto(_nav.Key) is not { } photo) return;
+        if (_photoList.GetPhoto(_nav.Key) is null) return Task.CompletedTask;
         PhotoChanging?.Invoke();
         _cache.MoveWindow(_nav);
-        await SetSourceAsync(photo, BestLevel(photo));
+        return SyncDisplayAsync();
     }
 
-    // UI thread. Shows the photo at displayLevel, or the next level down when that item was released meanwhile (the
-    // cache may unload it at any moment): the placeholder is always there, so something is always shown. The lease
-    // taken here passes to the canvas, which holds it while the item is on screen.
-    private async Task SetSourceAsync(Photo photo, DisplayLevel displayLevel)
+    // UI thread. Installs the best available image (capped at maxLevel) for the current photo.
+    // On the same photo, upgrades only and checks again after leasing so eviction never steps down.
+    private async Task SyncDisplayAsync(DisplayLevel? maxLevel = null)
     {
         if (_cts.IsCancellationRequested) return; // shutting down: the canvas may be gone
-        var item = LeaseAtOrBelow(photo, ref displayLevel);
-        _displayLevel = displayLevel;
-        _shownItem = item;
+        int key = _nav.Key;
+        if (_photoList.GetPhoto(key) is not { } photo) return;
+
+        bool isNewPhoto = key != _displayed.Key;
+        var best = BestLevel(photo);
+        var desired = maxLevel is { } cap && cap < best ? cap : best;
+        if (!isNewPhoto && IsSameOrLower(desired, photo.Slots.Get(desired))) return;
+
+        var level = desired;
+        var item = LeaseAtOrBelow(photo, ref level);
+        if (!isNewPhoto && IsSameOrLower(level, item))
+        {
+            item.Release();
+            return;
+        }
+
+        _displayed = new DisplayedState(key, level, item);
         try
         {
-            await _canvasController.SetSource(photo, item, displayLevel);
+            await _canvasController.SetSource(key, photo, item, level);
         }
-        catch (Exception ex) when (displayLevel > DisplayLevel.PlaceHolder)
+        catch (Exception ex) when (level > DisplayLevel.PlaceHolder)
         {
-            // The canvas could not draw the item (it released the lease). Show the placeholder rather than leave the
-            // previous photo up. _shownItem keeps the failed item, so UpgradeCurrent doesn't retry it on every load;
-            // a newer item, or coming back to the photo, tries again.
-            Logger.Error(ex, $"Showing {photo.FilePath} at {displayLevel} failed");
-            await _canvasController.SetSource(photo, _decoder.LoadingIndicator, DisplayLevel.PlaceHolder);
+            // Keep _displayed.Item so OnLoaded skips the broken item; navigating back retries.
+            Logger.Error(ex, $"Showing {photo.FilePath} at {level} failed");
+            await _canvasController.SetSource(key, photo, _decoder.LoadingIndicator, DisplayLevel.PlaceHolder);
         }
         UpdateFileNameAndDetails();
         // A failed install counts too: nothing better will come, so a slideshow must not wait for it.
-        if (displayLevel == DisplayLevel.Hq) HqShown?.Invoke();
+        if (level == DisplayLevel.Hq) HqShown?.Invoke();
     }
+
+    private bool IsSameOrLower(DisplayLevel level, DisplayItem? item) =>
+        level < _displayed.Level || level == DisplayLevel.PlaceHolder
+        || (level == _displayed.Level && ReferenceEquals(item, _displayed.Item));
 
     // UI thread. Leases the photo's item at level, or the highest one below it that is still alive, and lowers level
     // to match. The placeholder needs no lease, so this always returns something to show.
@@ -457,7 +456,7 @@ internal partial class PhotoDisplayController
         var (keys, position) = _nav;
         if (keys.Count <= 1 || position < 0) return false;
         if (AppConfig.Settings.SlideshowAllPages && _canvasController.CurrentPage is { } page
-            && page.Path == _photoList[_nav.Key].FilePath && page.Index < page.Count - 1
+            && page.PhotoKey == _nav.Key && page.Index < page.Count - 1
             && page != _pageStepFrom) // still on the page the last step left: it failed to load, move on
         {
             _pageStepFrom = page;
@@ -477,12 +476,13 @@ internal partial class PhotoDisplayController
     /// The navigation key was let go (or the window lost focus): ends a burst, so HQ loading resumes, and shows the
     /// HQ at once if the photo on screen already has it.
     /// </summary>
-    public async Task Brake()
+    public Task Brake()
     {
         if (IsBurst()) _cache.ResumeHq();
         _keyPressCounter = 0;
-        if (_displayLevel != DisplayLevel.Hq && _photoList.GetPhoto(_nav.Key) is { Slots.Hq: not null } photo)
-            await SetSourceAsync(photo, DisplayLevel.Hq);
+        // Cold start: LoadFirstPhoto owns the initial install and open-zoom timing.
+        if (_displayed.Key < 0) return Task.CompletedTask;
+        return SyncDisplayAsync();
     }
 
     // --- File info ---
@@ -514,15 +514,15 @@ internal partial class PhotoDisplayController
             }
 
             var showDimension = AppConfig.Settings.ShowImageDimensions &&
-                                _displayLevel != DisplayLevel.PlaceHolder &&
+                                _displayed.Level != DisplayLevel.PlaceHolder &&
                                 !photo.IsVector &&
-                                !photo.Slots.IsErrorScreen(_displayLevel);
+                                !photo.Slots.IsErrorScreen(_displayed.Level);
 
             if (showDimension)
             {
                 // A multi-page photo reports the page on screen, not the whole file - ICO frames each
                 // have their own size, so the file's "actual size" would be wrong on every page but the first.
-                if (_canvasController.CurrentPage is { } page && page.Path == photo.FilePath)
+                if (_canvasController.CurrentPage is { } page && page.PhotoKey == currentKey)
                 {
                     dimensionText = $"({page.Width} x {page.Height} - {page.Index + 1}/{page.Count})";
                 }
@@ -555,13 +555,10 @@ internal partial class PhotoDisplayController
     /// Whether delete may run now: the listing is published, no burst is on, and the HQ is on screen (the user sees
     /// what they delete). On false the caller tells the user to wait.
     /// </summary>
-    public bool CanDeleteCurrentPhoto()
-    {
-        if (!_initialFileListingCompleted) return false; // the list is still just the opened photo
-        if (IsBurst()) return false;
-        if (_displayLevel != DisplayLevel.Hq) return false;
-        return true;
-    }
+    public bool CanDeleteCurrentPhoto() => CanModifyCurrentPhoto();
+
+    private bool CanModifyCurrentPhoto() =>
+        _initialFileListingCompleted && !IsBurst() && _displayed.Level == DisplayLevel.Hq;
 
     /// <summary>
     /// Deletes the photo on screen (to the Recycle Bin when possible) and shows the next one, else the previous one.
@@ -678,13 +675,7 @@ internal partial class PhotoDisplayController
     // --- Rename ---
 
     /// <summary>Whether rename may run now; the same rules as <see cref="CanDeleteCurrentPhoto"/>.</summary>
-    public bool CanRenameCurrentPhoto()
-    {
-        if (!_initialFileListingCompleted) return false; // the list is still just the opened photo
-        if (IsBurst()) return false;
-        if (_displayLevel != DisplayLevel.Hq) return false;
-        return true;
-    }
+    public bool CanRenameCurrentPhoto() => CanModifyCurrentPhoto();
 
     /// <summary>
     /// Renames the photo on screen to <paramref name="newFileName"/> in the same folder. The viewer stays on it: in
@@ -732,11 +723,12 @@ internal partial class PhotoDisplayController
     /// <summary>Copies the photo on screen (the file, and the image at the level shown) to the clipboard.</summary>
     public Task CopyFileToClipboardAsync()
     {
-        if (_photoList.GetPhoto(_nav.Key) is not { } photo)
+        int currentKey = _nav.Key;
+        if (_photoList.GetPhoto(currentKey) is not { } photo)
             return Task.CompletedTask;
         // The page on screen, if this photo is a multi-page one (a PDF copies that page).
-        var page = _canvasController.CurrentPage is { } p && p.Path == photo.FilePath ? p.Index : 0;
-        return PhotoClipboard.CopyToClipboardAsync(photo, _displayLevel, page);
+        var page = _canvasController.CurrentPage is { } p && p.PhotoKey == currentKey ? p.Index : 0;
+        return PhotoClipboard.CopyToClipboardAsync(photo, _displayed.Level, page);
     }
 
     // --- Queries ---
@@ -763,7 +755,7 @@ internal partial class PhotoDisplayController
     /// <summary>Where the viewer is.</summary>
     internal NavState Nav => _nav;
     /// <summary>The level the canvas was last asked to show.</summary>
-    internal DisplayLevel ShownLevel => _displayLevel;
+    internal DisplayLevel ShownLevel => _displayed.Level;
     /// <summary>Whether the full listing has replaced the startup list.</summary>
     internal bool ListingPublished => _initialFileListingCompleted;
 

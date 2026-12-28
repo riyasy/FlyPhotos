@@ -66,7 +66,7 @@ internal sealed class ThumbNailController : IThumbnailController
     private Func<int, Photo?>? _getPhoto;
     private Func<NavState>? _getNav;
     // The selection follows the photo on screen, which trails navigation while a key is held.
-    private Photo? _displayedPhoto;
+    private int _displayedKey = -1;
     private XamlRoot? _xamlRoot;
     private int _refreshQueued;
     private bool _disposed;
@@ -131,9 +131,9 @@ internal sealed class ThumbNailController : IThumbnailController
     public void SetPhotoSource(Func<int, Photo?> getPhoto, Func<NavState> getNav) =>
         (_getPhoto, _getNav) = (getPhoto, getNav);
 
-    public void OnPhotoInstalled(Photo photo)
+    public void OnPhotoInstalled(int photoKey)
     {
-        _displayedPhoto = photo;
+        _displayedKey = photoKey;
         RequestThumbnailRedraw();
     }
 
@@ -215,7 +215,7 @@ internal sealed class ThumbNailController : IThumbnailController
     {
         if (_disposed || !AppConfig.Settings.ShowThumbnails || _host.ActualWidth <= 0 || _getPhoto == null) return;
         var nav = _getNav?.Invoke();
-        int currentPosition = nav?.FindPhotoPosition(_displayedPhoto, _getPhoto) ?? -1;
+        int currentPosition = nav?.FindKeyPosition(_displayedKey) ?? -1;
         // Only once a photo is up: the canvas has no device before that.
         var device = currentPosition < 0 ? null : _getDevice();
         if (nav == null || device == null)

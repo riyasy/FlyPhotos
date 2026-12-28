@@ -358,16 +358,17 @@ public sealed class ViewMathTests
     [TestMethod]
     public void ClassifyArrival_CoversEveryInstall()
     {
-        Assert.AreEqual(ViewArrival.FirstPhoto, ViewController.ClassifyArrival("", false, "a", DisplayLevel.Preview));
-        Assert.AreEqual(ViewArrival.FirstPhoto, ViewController.ClassifyArrival("", false, "a", DisplayLevel.PlaceHolder));
-        Assert.AreEqual(ViewArrival.NewPhoto, ViewController.ClassifyArrival("a", true, "b", DisplayLevel.Hq));
-        Assert.AreEqual(ViewArrival.NewPhoto, ViewController.ClassifyArrival("a", false, "b", DisplayLevel.PlaceHolder));
-        Assert.AreEqual(ViewArrival.FirstRealImage, ViewController.ClassifyArrival("a", false, "a", DisplayLevel.Preview));
-        Assert.AreEqual(ViewArrival.FirstRealImage, ViewController.ClassifyArrival("a", false, "a", DisplayLevel.Hq));
-        Assert.AreEqual(ViewArrival.SameImageUpgrade, ViewController.ClassifyArrival("a", true, "a", DisplayLevel.Hq));
-        Assert.AreEqual(ViewArrival.SameImageUpgrade, ViewController.ClassifyArrival("a", true, "a", DisplayLevel.Preview),
+        const int none = ViewController.NoPhotoKey, a = 1, b = 2;
+        Assert.AreEqual(ViewArrival.FirstPhoto, ViewController.ClassifyArrival(none, false, a, DisplayLevel.Preview));
+        Assert.AreEqual(ViewArrival.FirstPhoto, ViewController.ClassifyArrival(none, false, a, DisplayLevel.PlaceHolder));
+        Assert.AreEqual(ViewArrival.NewPhoto, ViewController.ClassifyArrival(a, true, b, DisplayLevel.Hq));
+        Assert.AreEqual(ViewArrival.NewPhoto, ViewController.ClassifyArrival(a, false, b, DisplayLevel.PlaceHolder));
+        Assert.AreEqual(ViewArrival.FirstRealImage, ViewController.ClassifyArrival(a, false, a, DisplayLevel.Preview));
+        Assert.AreEqual(ViewArrival.FirstRealImage, ViewController.ClassifyArrival(a, false, a, DisplayLevel.Hq));
+        Assert.AreEqual(ViewArrival.SameImageUpgrade, ViewController.ClassifyArrival(a, true, a, DisplayLevel.Hq));
+        Assert.AreEqual(ViewArrival.SameImageUpgrade, ViewController.ClassifyArrival(a, true, a, DisplayLevel.Preview),
             "a reload at the same level");
-        Assert.AreEqual(ViewArrival.SameImageUpgrade, ViewController.ClassifyArrival("a", false, "a", DisplayLevel.PlaceHolder),
+        Assert.AreEqual(ViewArrival.SameImageUpgrade, ViewController.ClassifyArrival(a, false, a, DisplayLevel.PlaceHolder),
             "the placeholder again");
     }
 

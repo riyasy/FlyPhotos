@@ -212,6 +212,9 @@ internal sealed class FakeDecoder : IPhotoDecoder
 
     public bool IsOversized(ImageSize size) => size.IsOversized(MaxBitmapSize);
 
+    public Task<PreviewDisplayItem?> CreatePreviewFromHqAsync(HqDisplayItem hq) =>
+        Task.FromResult(TryCreatePreviewFromHq(hq));
+
     public PreviewDisplayItem? TryCreatePreviewFromHq(HqDisplayItem hq)
     {
         if (!EnableHqBackfill || hq.IsErrorOrUndefined() || !hq.TryAcquire()) return null;
@@ -349,11 +352,12 @@ internal sealed class FakeDecoder : IPhotoDecoder
 /// </summary>
 internal sealed class FakeCanvas : ICanvasController
 {
-    public sealed record Install(Photo Photo, DisplayItem Item, DisplayLevel Level);
+    public sealed record Install(int PhotoKey, Photo Photo, DisplayItem Item, DisplayLevel Level);
 
     public readonly List<Install> History = [];
     public readonly List<string> Violations = [];
     public DisplayItem? Held { get; private set; }
+    public int HeldKey { get; private set; } = -1;
     public Photo? HeldPhoto { get; private set; }
     public DisplayLevel HeldLevel { get; private set; }
     /// <summary>Installs that throw (the canvas could not draw the item); it releases the lease first.</summary>
@@ -366,7 +370,7 @@ internal sealed class FakeCanvas : ICanvasController
     public void CrossfadeNext() => Steps.Add("fade");
     public void ChangePage(NavDirection direction) => Steps.Add($"page {direction}");
 
-    public Task SetSource(Photo photo, DisplayItem? item, DisplayLevel level)
+    public Task SetSource(int photoKey, Photo photo, DisplayItem? item, DisplayLevel level)
     {
         Steps.Add(Path.GetFileName(photo.FilePath));
         if (item == null)
@@ -383,9 +387,9 @@ internal sealed class FakeCanvas : ICanvasController
             throw new InvalidOperationException("scripted canvas failure");
         }
         var old = Held;
-        (Held, HeldPhoto, HeldLevel) = (item, photo, level);
-        History.Add(new Install(photo, item, level));
-        if (View != null) ShowInView(photo, item, level);
+        (Held, HeldKey, HeldPhoto, HeldLevel) = (item, photoKey, photo, level);
+        History.Add(new Install(photoKey, photo, item, level));
+        if (View != null) ShowInView(photoKey, photo, item, level);
         old?.Release();
         return Task.CompletedTask;
     }
@@ -395,18 +399,18 @@ internal sealed class FakeCanvas : ICanvasController
     /// photo on screen that changes its size on screen is a violation.
     /// </summary>
     public ViewController? View { get; set; }
-    private (Photo? Photo, DisplayLevel Level) _inView;
+    private (int Key, DisplayLevel Level) _inView = (-1, DisplayLevel.PlaceHolder);
 
-    private void ShowInView(Photo photo, DisplayItem item, DisplayLevel level)
+    private void ShowInView(int photoKey, Photo photo, DisplayItem item, DisplayLevel level)
     {
         var before = OnScreen(View!);
-        var upgrade = ReferenceEquals(photo, _inView.Photo) && level > _inView.Level
+        var upgrade = photoKey == _inView.Key && level > _inView.Level
             && _inView.Level > DisplayLevel.PlaceHolder && !View!.IsAnimating;
-        View!.Install(photo, photo.FilePath, ViewRules.LayoutSize(photo, item), item.Rotation, level);
+        View!.Install(photoKey, photo, photo.FilePath, ViewRules.LayoutSize(photo, item), item.Rotation, level);
         var after = OnScreen(View);
         if (upgrade && Math.Abs(after / before - 1) > 2e-3)
             Violations.Add($"{photo.FilePath} jumped from {before:F1} to {after:F1} px on screen at its {level}");
-        _inView = (photo, level);
+        _inView = (photoKey, level);
     }
 
     /// <summary>The larger side of the image on screen, in screen pixels.</summary>

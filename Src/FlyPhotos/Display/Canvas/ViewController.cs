@@ -47,6 +47,9 @@ internal enum FitMode
 /// </summary>
 internal sealed class ViewController
 {
+    /// <summary>Sentinel key before any photo is installed.</summary>
+    public const int NoPhotoKey = -1;
+
     /// <summary>The open-zoom grows the first photo from this scale to its default.</summary>
     private const float OpenZoomStartScale = 0.01f;
 
@@ -68,7 +71,10 @@ internal sealed class ViewController
     /// <summary>The photo on screen, so its size can be learned when it is left (<see cref="Install"/>).</summary>
     private Photo _shownPhoto;
 
-    /// <summary>The path of the photo on screen; empty before the first install.</summary>
+    /// <summary>The key of the photo on screen; <see cref="NoPhotoKey"/> before the first install.</summary>
+    private int _photoKey = NoPhotoKey;
+
+    /// <summary>The captured path of the photo on screen, for <see cref="PerPhotoViewStore"/>.</summary>
     private string _photoPath = string.Empty;
 
     /// <summary>A preview or HQ of the photo on screen was installed, not only its placeholder.</summary>
@@ -155,11 +161,14 @@ internal sealed class ViewController
     /// <summary>The view on screen.</summary>
     public View View => _view;
 
+    /// <summary>The key of the photo on screen, or <see cref="NoPhotoKey"/> before the first install.</summary>
+    public int PhotoKey => _photoKey;
+
     /// <summary>The path of the photo on screen.</summary>
     public string PhotoPath => _photoPath;
 
     /// <summary>A photo was shown. Before the first there is nothing to zoom or pan, and a resize only records the size.</summary>
-    public bool HasPhoto => !string.IsNullOrEmpty(_photoPath);
+    public bool HasPhoto => _photoKey != NoPhotoKey;
 
     /// <summary>A view animation or the shrug is running: the render loop must keep ticking.</summary>
     public bool IsAnimating => _motion.Running || _shrugStartMs != null;
@@ -171,14 +180,14 @@ internal sealed class ViewController
     public ViewFrame Frame => _view.Frame(snap: !IsAnimating, ShrugOffset());
 
     /// <summary>How the next install relates to the one on screen.</summary>
-    /// <param name="shownPath">The path on screen; empty before the first install.</param>
+    /// <param name="shownKey">The key on screen; <see cref="NoPhotoKey"/> before the first install.</param>
     /// <param name="realImageShown">A preview or HQ of that photo is up, not only its placeholder.</param>
-    /// <param name="photoPath">The path of the photo being installed.</param>
+    /// <param name="photoKey">The key of the photo being installed.</param>
     /// <param name="level">What is being installed: placeholder, preview or HQ.</param>
-    public static ViewArrival ClassifyArrival(string shownPath, bool realImageShown, string photoPath, DisplayLevel level)
+    public static ViewArrival ClassifyArrival(int shownKey, bool realImageShown, int photoKey, DisplayLevel level)
     {
-        if (string.IsNullOrEmpty(shownPath)) return ViewArrival.FirstPhoto;
-        if (photoPath != shownPath) return ViewArrival.NewPhoto;
+        if (shownKey == NoPhotoKey) return ViewArrival.FirstPhoto;
+        if (photoKey != shownKey) return ViewArrival.NewPhoto;
         if (!realImageShown && level > DisplayLevel.PlaceHolder) return ViewArrival.FirstRealImage;
         return ViewArrival.SameImageUpgrade;
     }
@@ -190,9 +199,9 @@ internal sealed class ViewController
     /// leaving (its preview may have loaded after its HQ went up), and shows it. <paramref name="layout"/> is
     /// <see cref="ViewRules.LayoutSize"/>, taken when the install was asked for.
     /// </summary>
-    public void Install(Photo photo, string path, Size layout, int rotation, DisplayLevel level)
+    public void Install(int photoKey, Photo photo, string path, Size layout, int rotation, DisplayLevel level)
     {
-        var arrival = ClassifyArrival(_photoPath, _realImageShown, path, level);
+        var arrival = ClassifyArrival(_photoKey, _realImageShown, photoKey, level);
         if (arrival is ViewArrival.FirstPhoto or ViewArrival.NewPhoto)
         {
             if (_shownPhoto != null && ViewRules.PhotoSizeOnScreen(_shownPhoto) is { } leavingSize)
@@ -201,7 +210,7 @@ internal sealed class ViewController
             _realImageShown = false;
         }
         if (level > DisplayLevel.PlaceHolder) _realImageShown = true;
-        Show(path, layout, rotation, arrival, ViewRules.PhotoSizeOnScreen(photo), level);
+        Show(photoKey, path, layout, rotation, arrival, ViewRules.PhotoSizeOnScreen(photo), level);
     }
 
     /// <summary>
@@ -209,7 +218,8 @@ internal sealed class ViewController
     /// known. <see cref="Install"/> works those out from the photo; the tests pass them directly, so they need no
     /// photo objects.
     /// </summary>
-    /// <param name="photoPath">The path of the photo the content belongs to.</param>
+    /// <param name="photoKey">The key of the photo the content belongs to.</param>
+    /// <param name="photoPath">The path of the photo, for <see cref="PerPhotoViewStore"/>.</param>
     /// <param name="imageSize">The image's layout size (<see cref="ViewRules.LayoutSize"/>), unrotated.</param>
     /// <param name="exifRotation">The image's EXIF rotation in degrees.</param>
     /// <param name="arrival">How the content relates to what is on screen; picks the view rule.</param>
@@ -218,7 +228,7 @@ internal sealed class ViewController
     /// The loading placeholder keeps the last real image's pixels per photo pixel, so the image after it measures
     /// Retain by the photo left, not by the placeholder (a far jump would otherwise land a RAW's HQ at 370%).
     /// </param>
-    public void Show(string photoPath, Size imageSize, int exifRotation, ViewArrival arrival, Size photoSize,
+    public void Show(int photoKey, string photoPath, Size imageSize, int exifRotation, ViewArrival arrival, Size photoSize,
         DisplayLevel level = DisplayLevel.Hq)
     {
         var placeholder = level == DisplayLevel.PlaceHolder;
@@ -227,6 +237,7 @@ internal sealed class ViewController
         var perPhoto = ViewRules.ImagePixelsPerPhotoPixel(imageSize, exifRotation, photoSize);
         var exifDelta = exifRotation - _exifRotation;
         _exifRotation = exifRotation;
+        _photoKey = photoKey;
         _photoPath = photoPath;
         _onPageOfOtherSize = false;
 
@@ -274,11 +285,11 @@ internal sealed class ViewController
         PublishStates();
     }
 
-    /// <summary>A photo was renamed: the remembered views and the photo on screen follow the new path.</summary>
+    /// <summary>A photo was renamed: the remembered views and captured path follow the new path.</summary>
     public void Rename(string oldPath, string newPath)
     {
         _store.Rename(oldPath, newPath);
-        if (_photoPath == oldPath) _photoPath = newPath;
+        if (string.Equals(_photoPath, oldPath, StringComparison.OrdinalIgnoreCase)) _photoPath = newPath;
     }
 
     /// <summary>

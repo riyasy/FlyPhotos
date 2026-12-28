@@ -62,6 +62,11 @@ internal sealed class Photo
         ".ico",
         ".jxl",
         ".psd",
-        ".psb"
+        ".psb",
+        ".avif",
+        ".heic",
+        ".heif",
+        ".hif",
+        ".dds"
     };
 }

@@ -297,4 +297,55 @@ public sealed class PipelineViewTests
             AppConfig.Volatile.IsSecondaryInstance = false;
         }
     }
+
+    /// <summary>Switching to a sibling folder and returning still restores remembered views (PerPhotoViewStore stays on paths).</summary>
+    [TestMethod]
+    public void SiblingFolder_SwitchAndBack_KeepsRememberedView()
+    {
+        using var r = new Rig(PanZoomBehaviourOnNavigation.RememberPerPhoto, hqHalf: 2, ListSource.Folder, halfHq: false, photos: 4, openAt: 0);
+        var sibling = Directory.CreateDirectory(Path.Combine(r.H.Folder, "c_photos")).FullName;
+        File.WriteAllBytes(Path.Combine(sibling, "c1.jpg"), []);
+        r.Open();
+        r.ZoomAndPan();
+
+        string? switched = null;
+        r.H.Run(async () => switched = await r.H.Controller.TryOpenSiblingFolderAsync(NavDirection.Next));
+        Assert.AreEqual("c_photos", switched);
+        r.H.Advance(500);
+        r.Settle();
+
+        r.H.Run(async () => switched = await r.H.Controller.TryOpenSiblingFolderAsync(NavDirection.Prev));
+        Assert.AreEqual("b_photos", switched);
+        r.H.Advance(500);
+        r.Settle();
+
+        r.ExpectReturnView("back in original folder after sibling switch");
+    }
+
+    /// <summary>
+    /// Saving over a zoomed photo in Folder mode replaces it with a new Photo (new key, same path).
+    /// Key identity treats it as a new photo so Reset/Retain/Remember apply cleanly instead of rescaling to the placeholder.
+    /// </summary>
+    [TestMethod]
+    [DataRow(PanZoomBehaviourOnNavigation.Reset)]
+    [DataRow(PanZoomBehaviourOnNavigation.RetainFromLastPhoto)]
+    [DataRow(PanZoomBehaviourOnNavigation.RememberPerPhoto)]
+    public void ReplacedInPlace_AppliesNavigationRuleInsteadOfRescalingPlaceholder(PanZoomBehaviourOnNavigation mode)
+    {
+        using var r = new Rig(mode, hqHalf: 2, ListSource.Folder, halfHq: false, photos: 5, openAt: 2).Open();
+        r.ZoomAndPan();
+        var replacedPath = r.H.Current.FilePath;
+        int oldKey = r.H.Nav.Key;
+
+        // Remove and re-add the same path (as an editor atomic save-over does in FolderWatcher).
+        r.H.ChangeList(new ListChangeBatch(
+            p => string.Equals(p, replacedPath, StringComparison.OrdinalIgnoreCase),
+            null, new[] { replacedPath }, StringComparer.OrdinalIgnoreCase));
+        r.Settle();
+
+        Assert.AreNotEqual(oldKey, r.H.Nav.Key, "replacement gets a fresh key");
+        Assert.AreEqual("img_00002.jpg", r.H.CurrentName);
+        if (mode == PanZoomBehaviourOnNavigation.Reset) r.ExpectFit("replaced photo resets to fit");
+        else r.ExpectReturnView("replaced photo keeps expected zoom without placeholder explosion");
+    }
 }
