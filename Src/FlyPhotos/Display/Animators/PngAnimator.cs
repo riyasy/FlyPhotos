@@ -302,28 +302,7 @@ public partial class PngAnimator : IAnimator
             FrameDataChunks = fc.FrameDataChunks
         }).ToList();
 
-        var animator = new PngAnimator(canvas, parsedData, metadata, color);
-
-        // When the default image is the first animation frame, render it eagerly here
-        // so the surface is populated before the first UpdateAsync call arrives.
-        // This render must be awaited here (in the async CreateAsync) rather than
-        // performed synchronously in the constructor, because CanvasBitmap.LoadAsync
-        // requires the Win2D dispatcher queue and cannot be called from a blocked thread.
-        if (parsedData.IsDefaultImageFirstFrame)
-        {
-            try
-            {
-                await animator.RenderFrameAsync(0);
-            }
-            catch
-            {
-                animator.Dispose();
-                throw;
-            }
-            animator._currentFrameIndex = 0;
-        }
-
-        return animator;
+        return new PngAnimator(canvas, parsedData, metadata, color);
     }
 
     #endregion
@@ -545,13 +524,6 @@ public partial class PngAnimator : IAnimator
 
             /// <summary>All animation frames in sequence order.</summary>
             public List<FrameControl> FrameControls;
-
-            /// <summary>
-            ///     <c>true</c> when the file's default IDAT image data belongs to frame 0 of the animation.
-            ///     In this case the IDAT chunks have been prepended to frame 0's chunk list,
-            ///     and <see cref="PngAnimator.CreateAsync" /> renders frame 0 eagerly at startup.
-            /// </summary>
-            public bool IsDefaultImageFirstFrame;
         }
 
         /// <summary>Standard 8-byte PNG file signature, per PNG spec �5.2.</summary>
@@ -569,7 +541,6 @@ public partial class PngAnimator : IAnimator
 
             var chunks = ReadAllChunks(file);
             var global = new List<PngChunk>();
-            var defaults = new List<PngChunk>();
             var fcs = new List<FrameControl>();
             PngChunk ihdr = null;
 
@@ -590,10 +561,8 @@ public partial class PngAnimator : IAnimator
                 }
                 else if (c.Type == "IDAT")
                 {
-                    // IDAT chunks before the first fcTL belong to the default image.
-                    // IDAT chunks after an fcTL belong to the current animation frame.
+                    // Per APNG spec, IDAT before the first fcTL is a static fallback not in the animation.
                     if (fcs.Count > 0) fcs.Last().FrameDataChunks.Add(c);
-                    else defaults.Add(c);
                 }
                 else if (c.Type != "IEND" && c.Type != "acTL")
                 {
@@ -605,22 +574,12 @@ public partial class PngAnimator : IAnimator
             if (ihdr == null || ihdr.Data.Length < 13) throw new ArgumentException("PNG missing IHDR chunk");
 
             var ordered = fcs.OrderBy(f => f.SequenceNumber).ToList();
-            bool defaultIsFirst = false;
-
-            // If there is a default image AND it corresponds to animation frame 0
-            // (SequenceNumber == 0), merge the default IDAT data into frame 0's chunk list.
-            if (defaults.Count > 0 && ordered.Count > 0 && ordered[0].SequenceNumber == 0)
-            {
-                ordered[0].FrameDataChunks.InsertRange(0, defaults);
-                defaultIsFirst = true;
-            }
 
             return new ApngData
             {
                 IhdrChunk = ihdr,
                 GlobalChunks = [.. global.Where(x => x.Type != "IHDR")],
                 FrameControls = ordered,
-                IsDefaultImageFirstFrame = defaultIsFirst,
                 CanvasWidth = BinaryPrimitives.ReadUInt32BigEndian(ihdr.Data.Span),
                 CanvasHeight = BinaryPrimitives.ReadUInt32BigEndian(ihdr.Data.Span[4..])
             };

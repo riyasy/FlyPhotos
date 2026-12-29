@@ -90,6 +90,23 @@ public sealed class AnimationDisposalTests
         Assert.AreEqual("bbDDbbbb", Row(animator.Surface));
     }
 
+    [TestMethod]
+    [DataRow(0, 8)] // full-canvas frame 0
+    [DataRow(2, 4)] // sub-region frame 0
+    public async Task An_apng_hidden_default_image_before_first_fcTL_is_not_played(int x0, int w0)
+    {
+        // Hidden green default image (IDAT before first fcTL), then red frame 0 and blue frame 1.
+        var png = ApngWithHiddenDefault(x0, w0);
+        using var animator = await PngAnimator.CreateAsync(png, Ctrl, null);
+        string expectedFrame0 = new string('.', x0) + new string('D', w0) + new string('.', 8 - x0 - w0);
+        string[] expected = [expectedFrame0, "bbbbbbbb"];
+        for (int i = 0; i < 4; i++)
+        {
+            await animator.UpdateAsync(TimeSpan.FromMilliseconds(i * 100 + 50));
+            Assert.AreEqual(expected[i % 2], Row(animator.Surface), $"loop {i / 2 + 1}, frame {i % 2}");
+        }
+    }
+
     private static async Task Plays(bool gif, Frame[] frames, string[] expected)
     {
         using IAnimator animator = gif
@@ -106,7 +123,8 @@ public sealed class AnimationDisposalTests
     {
         using var target = new CanvasRenderTarget(TestGpu.Device, 8, 1, 96);
         using (var ds = target.CreateDrawingSession()) ds.DrawImage(image);
-        return string.Concat(target.GetPixelColors(0, 0, 8, 1).Select(c => c.A == 0 ? '.' : c.B > c.R ? 'b' : 'D'));
+        return string.Concat(target.GetPixelColors(0, 0, 8, 1).Select(c =>
+            c.A == 0 ? '.' : c.G > c.R && c.G > c.B ? 'g' : c.B > c.R ? 'b' : 'D'));
     }
 
     private static byte[] Gif(Frame[] frames)
@@ -154,6 +172,36 @@ public sealed class AnimationDisposalTests
             if (i == 0) Chunk("IDAT", packed.ToArray());
             else Chunk("fdAT", [.. U32(seq++), .. packed.ToArray()]);
         }
+        Chunk("IEND", []);
+        return [.. f];
+
+        static byte[] U32(uint v) { var b = new byte[4]; BinaryPrimitives.WriteUInt32BigEndian(b, v); return b; }
+    }
+
+    private static byte[] ApngWithHiddenDefault(int x0, int w0)
+    {
+        List<byte> f = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        void Chunk(string type, byte[] data)
+        {
+            byte[] typed = [.. Encoding.ASCII.GetBytes(type), .. data];
+            f.AddRange([.. U32((uint)data.Length), .. typed, .. U32(Crc32.Compute(typed))]);
+        }
+        static byte[] ZlibRow(byte[] rgb, int width)
+        {
+            using var packed = new MemoryStream();
+            using (var z = new ZLibStream(packed, CompressionLevel.Fastest, leaveOpen: true))
+                z.Write([0, .. Enumerable.Repeat(rgb, width).SelectMany(p => p)]);
+            return packed.ToArray();
+        }
+
+        Chunk("IHDR", [.. U32(8), .. U32(1), 8, 2, 0, 0, 0]);
+        Chunk("acTL", [.. U32(2), .. U32(0)]);
+        // IDAT BEFORE first fcTL: hidden green static fallback image.
+        Chunk("IDAT", ZlibRow([0, 255, 0], 8));
+        Chunk("fcTL", [.. U32(0), .. U32((uint)w0), .. U32(1), .. U32((uint)x0), .. U32(0), 0, 10, 0, 100, 1, 0]);
+        Chunk("fdAT", [.. U32(1), .. ZlibRow([255, 0, 0], w0)]);
+        Chunk("fcTL", [.. U32(2), .. U32(8), .. U32(1), .. U32(0), .. U32(0), 0, 10, 0, 100, 1, 0]);
+        Chunk("fdAT", [.. U32(3), .. ZlibRow([0, 0, 255], 8)]);
         Chunk("IEND", []);
         return [.. f];
 

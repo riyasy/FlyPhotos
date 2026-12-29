@@ -169,16 +169,6 @@ public partial class WebpAnimator : IAnimator
     private readonly Rect _canvasRect;
 
     /// <summary>
-    ///     Background color from the ANIM chunk, used when a frame's
-    ///     <see cref="FrameMetadata.DisposeToBackground" /> is <c>true</c>.
-    ///     <para>
-    ///         <b>WebP spec:</b> ANIM stores the color as [B, G, R, A] — not RGBA.
-    ///     </para>
-    ///     Defaults to <c>Colors.Transparent</c> when the ANIM chunk is absent.
-    /// </summary>
-    private readonly Color _backgroundColor;
-
-    /// <summary>
     ///     Reusable GPU staging texture, sized to <c>PixelWidth × PixelHeight</c>.
     ///     Written via <c>SetPixelBytes</c> each frame, then drawn onto <see cref="_compositedSurface" />.
     ///     Sized to the full canvas so the GPU texture stride (<c>PixelWidth × 4</c> bytes/row)
@@ -236,7 +226,6 @@ public partial class WebpAnimator : IAnimator
         ClosableStream.Opened stream,
         uint canvasWidth,
         uint canvasHeight,
-        Color backgroundColor,
         List<FrameMetadata> metadata,
         ColorTransform color)
     {
@@ -244,7 +233,6 @@ public partial class WebpAnimator : IAnimator
         _color = color;
         _stream = stream;
         _frameMetadata = metadata;
-        _backgroundColor = backgroundColor;
         _totalAnimationDuration = TimeSpan.FromMilliseconds(metadata.Sum(m => m.Delay.TotalMilliseconds));
 
         _frameCumulativeTime = new TimeSpan[metadata.Count];
@@ -310,7 +298,6 @@ public partial class WebpAnimator : IAnimator
             return new WebpAnimator(canvas, decoder, stream,
                 parsed?.CanvasWidth ?? 0,
                 parsed?.CanvasHeight ?? 0,
-                parsed?.BackgroundColor ?? Colors.Transparent,
                 metadata,
                 color);
         }
@@ -439,7 +426,7 @@ public partial class WebpAnimator : IAnimator
             // CanvasBlend.Copy + FillRectangle clears only the previous frame's region,
             // writing through any existing alpha to hard-clear the area.
             ds.Blend = CanvasBlend.Copy;
-            ds.FillRectangle(_previousFrameBounds, _backgroundColor);
+            ds.FillRectangle(_previousFrameBounds, Colors.Transparent);
             ds.Blend = CanvasBlend.SourceOver;
         }
 
@@ -562,22 +549,6 @@ public partial class WebpAnimator : IAnimator
             /// </summary>
             public uint CanvasHeight { get; init; }
 
-            /// <summary>
-            ///     Canvas background color from the ANIM chunk.
-            ///     <para>
-            ///         <b>WebP spec:</b> stored as [B, G, R, A] — not RGBA or ARGB.
-            ///     </para>
-            ///     Applied when a frame's dispose-to-background flag is set.
-            ///     Defaults to <c>Colors.Transparent</c> when the ANIM chunk is absent.
-            /// </summary>
-            public Color BackgroundColor { get; init; }
-
-            /// <summary>
-            ///     Loop count from the ANIM chunk (0 = infinite). Parsed for completeness;
-            ///     the animator ignores this value and always loops infinitely.
-            /// </summary>
-            public ushort LoopCount { get; init; }
-
             /// <summary>Ordered list of per-frame data, one entry per ANMF chunk.</summary>
             public List<AnmfFrameInfo> Frames { get; init; }
         }
@@ -630,10 +601,9 @@ public partial class WebpAnimator : IAnimator
         private static ReadOnlySpan<byte> WebpTag => "WEBP"u8;
         private static ReadOnlySpan<byte> AnmfTag => "ANMF"u8;
         private static ReadOnlySpan<byte> Vp8xTag => "VP8X"u8;
-        private static ReadOnlySpan<byte> AnimTag => "ANIM"u8;
 
         /// <summary>
-        ///     Scans the WebP RIFF container for VP8X, ANIM, and ANMF chunks and returns
+        ///     Scans the WebP RIFF container for VP8X and ANMF chunks and returns
         ///     a populated <see cref="WebpData" />.
         ///     Returns <c>null</c> if the data is not a valid WebP file.
         ///     Parser failures are caught and logged; a partial result with zero frames is
@@ -645,8 +615,6 @@ public partial class WebpAnimator : IAnimator
         {
             var frames = new List<AnmfFrameInfo>();
             uint canvasW = 0, canvasH = 0;
-            var bgColor = Colors.Transparent;
-            ushort loopCount = 0;
             try
             {
                 if (data.Length < 12) return null;
@@ -672,18 +640,6 @@ public partial class WebpAnimator : IAnimator
                         //   bytes 7-9: Canvas Height − 1 (24-bit LE)
                         canvasW = ReadUInt24LE(data, dataOffset + 4) + 1;
                         canvasH = ReadUInt24LE(data, dataOffset + 7) + 1;
-                    }
-                    else if (chunkTag.SequenceEqual(AnimTag) && dataOffset + 6 <= data.Length)
-                    {
-                        // ANIM payload (6 bytes):
-                        //   bytes 0-3: Background Color [B, G, R, A]
-                        //   bytes 4-5: Loop Count (uint16 LE), 0 = infinite
-                        byte b = data[dataOffset];
-                        byte g = data[dataOffset + 1];
-                        byte r = data[dataOffset + 2];
-                        byte a = data[dataOffset + 3];
-                        bgColor = Color.FromArgb(a, r, g, b);
-                        loopCount = (ushort)(data[dataOffset + 4] | (data[dataOffset + 5] << 8));
                     }
                     else if (chunkTag.SequenceEqual(AnmfTag) && dataOffset + 16 <= data.Length)
                     {
@@ -731,8 +687,6 @@ public partial class WebpAnimator : IAnimator
             {
                 CanvasWidth = canvasW,
                 CanvasHeight = canvasH,
-                BackgroundColor = bgColor,
-                LoopCount = loopCount,
                 Frames = frames
             };
         }
