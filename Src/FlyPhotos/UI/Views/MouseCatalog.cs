@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
-using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Infra.Configuration;
@@ -65,17 +64,14 @@ public sealed class MouseRow : INotifyPropertyChanged
         _apply = apply;
     }
 
-    /// <summary>
-    /// Applies a picker selection. Ignores anything that is not a real change: a ComboBox raises
-    /// SelectionChanged while the template binds its initial value, and saving there would rewrite
-    /// usersettings.json every time the Settings window opens.
-    /// </summary>
-    public async Task SelectAsync(int index)
+    /// <summary>Applies a picker selection; false when nothing changed. A ComboBox also raises SelectionChanged
+    /// while the template binds its initial value, which must not save.</summary>
+    public bool Select(int index)
     {
-        if (_apply is null || index < 0 || index == SelectedIndex) return;
+        if (_apply is null || index < 0 || index == SelectedIndex) return false;
         SelectedIndex = index;
         _apply(index);
-        await AppConfig.SaveAsync();
+        return true;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

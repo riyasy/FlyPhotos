@@ -388,6 +388,7 @@ public sealed partial class PhotoDisplayWindow
     // released), and the disk cache last, once nothing writes to it.
     private void PhotoDisplayWindow_Closed(object sender, WindowEventArgs args)
     {
+        AppConfig.Flush(); // a setting changed a moment ago, or a save that failed
         ButtonBack.UnregisterPropertyChangedCallback(ButtonBase.IsPressedProperty, _backIsPressedToken);
         ButtonNext.UnregisterPropertyChangedCallback(ButtonBase.IsPressedProperty, _nextIsPressedToken);
         EdgeButtonPrev.UnregisterPropertyChangedCallback(ButtonBase.IsPressedProperty, _edgePrevIsPressedToken);
@@ -572,11 +573,11 @@ public sealed partial class PhotoDisplayWindow
     // Remembers the window's placement for next launch, when the launch mode is "last window state".
     private void SaveLastWindowState()
     {
-        if (AppConfig.Settings.WindowLaunchMode == WindowLaunchMode.LastWindowState)
-        {
-            AppConfig.Settings.WindowState = _windPlacementManager.Data;
-            AppConfig.Save();
-        }
+        if (AppConfig.Settings.WindowLaunchMode != WindowLaunchMode.LastWindowState) return;
+        var placement = _windPlacementManager.Data;
+        if (placement == AppConfig.Settings.WindowState) return;
+        AppConfig.Settings.WindowState = placement;
+        AppConfig.Save();
     }
 
     /// <summary>

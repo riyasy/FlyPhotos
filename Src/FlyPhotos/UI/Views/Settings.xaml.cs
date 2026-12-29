@@ -67,6 +67,27 @@ internal sealed partial class Settings
     private bool _suppressShortcutClick;
     private bool _isClosed;
 
+    // The values behind each combo box, in the order of its items in Settings.xaml.
+    private static readonly ElementTheme[] ThemeOrder = [ElementTheme.Default, ElementTheme.Dark, ElementTheme.Light];
+    private static readonly WindowBackdropType[] BackdropOrder =
+    [
+        WindowBackdropType.Transparent, WindowBackdropType.Frozen, WindowBackdropType.Acrylic, WindowBackdropType.AcrylicThin,
+        WindowBackdropType.Mica, WindowBackdropType.MicaAlt, WindowBackdropType.None, WindowBackdropType.Custom
+    ];
+    private static readonly WindowLaunchMode[] WindowLaunchModeOrder =
+        [WindowLaunchMode.Maximized, WindowLaunchMode.FullScreen, WindowLaunchMode.LastWindowState];
+    private static readonly ImageInterpolation[] ImageScalingOrder =
+        [ImageInterpolation.NearestNeighbor, ImageInterpolation.Linear, ImageInterpolation.Anisotropic, ImageInterpolation.HighQualityCubic];
+    private static readonly PanZoomBehaviourOnNavigation[] PanZoomOrder =
+        [PanZoomBehaviourOnNavigation.Reset, PanZoomBehaviourOnNavigation.RememberPerPhoto, PanZoomBehaviourOnNavigation.RetainFromLastPhoto];
+    private static readonly ListSource[] ListSourceOrder = [ListSource.Explorer, ListSource.Folder];
+    private static readonly FolderSortBy[] FolderSortByOrder =
+        [FolderSortBy.Name, FolderSortBy.DateModified, FolderSortBy.DateCreated, FolderSortBy.Size];
+    private static readonly bool[] FolderSortDescendingOrder = [false, true];
+    private static readonly MouseFwdBackBehavior[] MouseFwdBackOrder = [MouseFwdBackBehavior.Navigate, MouseFwdBackBehavior.StepZoom];
+    private static readonly ClickOutsideBehavior[] ClickOutsideOrder =
+        [ClickOutsideBehavior.RestoreWindow, ClickOutsideBehavior.CloseApp, ClickOutsideBehavior.Nothing];
+
     internal Settings()
     {
         InitializeComponent();
@@ -114,110 +135,14 @@ internal sealed partial class Settings
         Closed += (_, _) =>
         {
             _isClosed = true;
+            AppConfig.Flush();
+            _longPressTimer.Stop();
             StopHeartBeat();
             _windAppearanceManager.Dispose();
         };
 
-        SliderHighResCacheSize.Value = AppConfig.Settings.CacheSizeOneSideHqImages;
-        SliderLowResCacheSize.Value = AppConfig.Settings.CacheSizeOneSidePreviews;
-        // Use index-based mapping for localized combo box items. Settings are still saved as enum names in AppSettings.
-        ComboTheme.SelectedIndex = GetIndexForTheme(AppConfig.Settings.Theme);
-        ComboBackGround.SelectedIndex = GetIndexForBackdrop(AppConfig.Settings.WindowBackdrop);
-        ButtonShowThumbnail.IsOn = AppConfig.Settings.ShowThumbnails;
-        ButtonThumbnailAnimation.IsOn = AppConfig.Settings.EnableThumbnailAnimation;
-        ButtonEnableAutoFade.IsOn = AppConfig.Settings.AutoFade;
-        ButtonOpenExitZoom.IsOn = AppConfig.Settings.OpenExitZoom;
-        SliderFadeIntensity.Value = AppConfig.Settings.FadeIntensity;
-        ComboImageScalingQuality.SelectedIndex = GetIndexForImageScalingQuality(AppConfig.Settings.ImageScalingQuality);
-        ButtonShowZoomPercent.IsOn = AppConfig.Settings.ShowZoomPercent;
-        ButtonShowEdgeNavArrows.IsOn = AppConfig.Settings.ShowEdgeNavArrows;
-        ButtonShowCheckeredBackground.IsOn = AppConfig.Settings.CheckeredBackground;
-        SliderImageFitPercentage.Value = AppConfig.Settings.ImageFitPercentage;
-        ButtonStretchSmallImages.IsOn = AppConfig.Settings.StretchSmallImages;
-        SliderFineZoomStep.Value = AppConfig.Settings.FineZoomStepPercent;
-        // Items are in enum order.
-        ComboMouseFwdBack.SelectedIndex = (int)AppConfig.Settings.MouseFwdBackBehavior;
-        ComboClickOutside.SelectedIndex = (int)AppConfig.Settings.ClickOutsideBehavior;
-        ButtonSizeWindowToImageOnRestore.IsEnabled = AppConfig.Settings.ClickOutsideBehavior == ClickOutsideBehavior.RestoreWindow;
-        ButtonSwapMouseFwdBack.IsOn = AppConfig.Settings.SwapMouseFwdBack;
-        SliderTransparentBackgroundIntensity.Value = AppConfig.Settings.TransparentBackgroundIntensity;
-        RectThumbnailSelection.Stroke = new SolidColorBrush(ColorConverter.FromHex(AppConfig.Settings.ThumbnailSelectionColor));
-        RectWindowBackground.Fill = new SolidColorBrush(WindowAppearanceManager.CustomColor());
-        SliderThumbnailSize.Value = AppConfig.Settings.ThumbnailSize;
-        ComboWindowLaunchMode.SelectedIndex = GetIndexForWindowLaunchMode(AppConfig.Settings.WindowLaunchMode);
-        ButtonAllowMultiInstance.IsOn = AppConfig.Settings.AllowMultiInstance;
-        ButtonConfirmBeforeDelete.IsOn = AppConfig.Settings.ConfirmForDelete;
-        ButtonShowFileName.IsOn = AppConfig.Settings.ShowFileName;
-        ButtonShowCacheStatusExpander.IsOn = AppConfig.Settings.ShowCacheStatus;
-        ButtonShowImageDimensions.IsOn = AppConfig.Settings.ShowImageDimensions;
-        ComboPanZoomNavBehaviour.SelectedIndex = GetIndexForPanZoomBehaviour(AppConfig.Settings.PanZoomBehaviourOnNavigation);
-        ButtonEnableAutoHideMouse.IsOn = AppConfig.Settings.AutoHideMouse;
-        ButtonEnableAutoHideCaptionButtons.IsOn = AppConfig.Settings.AutoHideCaptionButtons;
-        ButtonSizeWindowToImageOnRestore.IsOn = AppConfig.Settings.SizeWindowToImageOnRestore;
-        ButtonEnableExternalShortcut.IsOn = AppConfig.Settings.ShowExternalAppShortcuts;
-        ButtonDecodeRawData.IsOn = AppConfig.Settings.DecodeRawData;
-        ButtonColorManagement.IsOn = AppConfig.Settings.ColorManagement;
-        ButtonUseMonitorProfile.IsOn = AppConfig.Settings.UseMonitorProfile;
-        // Items are in enum order.
-        ComboListSource.SelectedIndex = (int)AppConfig.Settings.ListSource;
-        ComboFolderSortBy.SelectedIndex = (int)AppConfig.Settings.FolderSortBy;
-        ComboFolderSortOrder.SelectedIndex = AppConfig.Settings.FolderSortDescending ? 1 : 0;
-        UpdateFolderSortVisibility();
-        SliderSlideshowDelay.Value = AppConfig.Settings.SlideshowDelaySeconds;
-        ToggleSlideshowLoop.IsOn = AppConfig.Settings.SlideshowLoop;
-        ToggleSlideshowAllPages.IsOn = AppConfig.Settings.SlideshowAllPages;
-        ToggleSlideshowFullScreen.IsOn = AppConfig.Settings.SlideshowFullScreen;
-        ToggleSlideshowBlackBackground.IsOn = AppConfig.Settings.SlideshowBlackBackground;
-        ToggleSlideshowFitToScreen.IsOn = AppConfig.Settings.SlideshowFitToScreen;
-        ToggleSlideshowPauseOnFocusLoss.IsOn = AppConfig.Settings.SlideshowPauseOnFocusLoss;
-
+        BindSettings();
         MainLayout.KeyDown += MainLayout_OnKeyDown;
-        SliderHighResCacheSize.ValueChanged += SliderHighResCacheSize_OnValueChanged;
-        SliderLowResCacheSize.ValueChanged += SliderLowResCacheSize_OnValueChanged;
-        ComboTheme.SelectionChanged += ComboTheme_OnSelectionChanged;
-        ComboBackGround.SelectionChanged += ComboBackGround_OnSelectionChanged;
-        ButtonShowThumbnail.Toggled += ButtonShowThumbnail_OnToggled;
-        ButtonThumbnailAnimation.Toggled += ButtonThumbnailAnimation_OnToggled;
-        ButtonOpenExitZoom.Toggled += ButtonOpenExitZoom_OnToggled;
-        ButtonEnableAutoFade.Toggled += ButtonEnableAutoFade_OnToggled;
-        SliderFadeIntensity.ValueChanged += SliderFadeIntensity_ValueChanged;
-        ComboImageScalingQuality.SelectionChanged += ComboImageScalingQuality_OnSelectionChanged;
-        ButtonShowZoomPercent.Toggled += ButtonShowZoomPercent_OnToggled;
-        ButtonShowEdgeNavArrows.Toggled += ButtonShowEdgeNavArrows_OnToggled;
-        ButtonShowCheckeredBackground.Toggled += ButtonShowCheckeredBackground_OnToggled;
-        SliderImageFitPercentage.ValueChanged += SliderImageFitPercentage_ValueChanged;
-        ButtonStretchSmallImages.Toggled += ButtonStretchSmallImages_OnToggled;
-        SliderFineZoomStep.ValueChanged += SliderFineZoomStep_ValueChanged;
-        ComboMouseFwdBack.SelectionChanged += ComboMouseFwdBack_OnSelectionChanged;
-        ComboClickOutside.SelectionChanged += ComboClickOutside_OnSelectionChanged;
-        ButtonSwapMouseFwdBack.Toggled += ButtonSwapMouseFwdBack_OnToggled;
-        SliderTransparentBackgroundIntensity.ValueChanged += SliderTransparentBackgroundIntensity_ValueChanged;
-        SliderThumbnailSize.ValueChanged += SliderThumbnailSize_ValueChanged;
-        ComboWindowLaunchMode.SelectionChanged += ComboWindowLaunchMode_OnSelectionChanged;
-        ButtonAllowMultiInstance.Toggled += ButtonAllowMultiInstance_OnToggled;
-        ButtonConfirmBeforeDelete.Toggled += ButtonConfirmBeforeDelete_OnToggled;
-        ButtonShowFileName.Toggled += ButtonShowFileName_OnToggled;
-        ButtonShowImageDimensions.Toggled += ButtonShowImageDimensions_OnToggled;
-        ButtonShowCacheStatusExpander.Toggled += ButtonShowCacheStatusExpander_OnToggled;
-        ComboPanZoomNavBehaviour.SelectionChanged += ComboPanZoomNavBehaviour_OnSelectionChanged;
-        ButtonEnableAutoHideMouse.Toggled += ButtonEnableAutoHideMouse_OnToggled;
-        ButtonEnableAutoHideCaptionButtons.Toggled += ButtonEnableAutoHideCaptionButtons_OnToggled;
-        ButtonSizeWindowToImageOnRestore.Toggled += ButtonSizeWindowToImageOnRestore_OnToggled;
-        ButtonEnableExternalShortcut.Toggled += ButtonEnableExternalShortcut_OnToggled;
-        ButtonDecodeRawData.Toggled += ButtonDecodeRawData_OnToggled;
-        ButtonColorManagement.Toggled += ColorManagementSetting_Toggled;
-        ButtonUseMonitorProfile.Toggled += ColorManagementSetting_Toggled;
-        ComboListSource.SelectionChanged += ComboListSource_OnSelectionChanged;
-        ComboFolderSortBy.SelectionChanged += ComboFolderSortBy_OnSelectionChanged;
-        ComboFolderSortOrder.SelectionChanged += ComboFolderSortOrder_OnSelectionChanged;
-        SliderSlideshowDelay.ValueChanged += SlideshowSetting_Changed;
-        ToggleSlideshowLoop.Toggled += SlideshowSetting_Changed;
-        ToggleSlideshowAllPages.Toggled += SlideshowSetting_Changed;
-        ToggleSlideshowFullScreen.Toggled += SlideshowSetting_Changed;
-        ToggleSlideshowBlackBackground.Toggled += SlideshowSetting_Changed;
-        ToggleSlideshowFitToScreen.Toggled += SlideshowSetting_Changed;
-        ToggleSlideshowPauseOnFocusLoss.Toggled += SlideshowSetting_Changed;
-        _rawDecoderOrder.CollectionChanged += RawDecoderOrder_CollectionChanged;
 
         // Initialize codec list view
         ListViewCodecs.ItemsSource = CodecDiscovery.GetAllCodecs();
@@ -247,22 +172,131 @@ internal sealed partial class Settings
         this.CenterOnScreen();
     }
 
-    private async void RawDecoderOrder_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    // One line per setting: its control, the value now, how to store a new one, what the photo window must react to
+    // (null: it reads the setting when it needs it), and what follows in this window.
+    private void BindSettings()
+    {
+        var s = AppConfig.Settings;
+
+        // Appearance
+        Bind(ComboTheme, ThemeOrder, s.Theme, v => s.Theme = v, Setting.Theme, _windAppearanceManager.SetWindowTheme);
+        Bind(ComboBackGround, BackdropOrder, s.WindowBackdrop, v => s.WindowBackdrop = v, Setting.BackDrop,
+            v => ExpandWhenOn(SettingsCardWindowBackground, v is WindowBackdropType.Transparent or WindowBackdropType.Custom));
+        Bind(SliderTransparentBackgroundIntensity, s.TransparentBackgroundIntensity, v => s.TransparentBackgroundIntensity = v, Setting.BackDropTransparency);
+        RectWindowBackground.Fill = new SolidColorBrush(WindowAppearanceManager.CustomColor());
+        Bind(ComboWindowLaunchMode, WindowLaunchModeOrder, s.WindowLaunchMode, v => s.WindowLaunchMode = v);
+        Bind(ButtonOpenExitZoom, s.OpenExitZoom, v => s.OpenExitZoom = v);
+        Bind(ButtonShowFileName, s.ShowFileName, v => s.ShowFileName = v, Setting.FileNameShowHide);
+        Bind(ButtonShowImageDimensions, s.ShowImageDimensions, v => s.ShowImageDimensions = v, Setting.ImageDimensionsShowHide);
+        Bind(ButtonShowZoomPercent, s.ShowZoomPercent, v => s.ShowZoomPercent = v);
+        Bind(ButtonShowEdgeNavArrows, s.ShowEdgeNavArrows, v => s.ShowEdgeNavArrows = v, Setting.EdgeNavArrowsShowHide);
+        Bind(ButtonShowThumbnail, s.ShowThumbnails, v => s.ShowThumbnails = v, Setting.ThumbnailShowHide, v => ExpandWhenOn(SettingsCardShowThumbnail, v));
+        Bind(ButtonThumbnailAnimation, s.EnableThumbnailAnimation, v => s.EnableThumbnailAnimation = v);
+        Bind(SliderThumbnailSize, s.ThumbnailSize, v => s.ThumbnailSize = v, Setting.ThumbnailSizeSize);
+        RectThumbnailSelection.Stroke = new SolidColorBrush(ColorConverter.FromHex(s.ThumbnailSelectionColor));
+        Bind(ButtonEnableAutoFade, s.AutoFade, v => s.AutoFade = v, Setting.AutoFadeToggle, v => ExpandWhenOn(SettingsCardFadeControls, v));
+        Bind(SliderFadeIntensity, s.FadeIntensity, v => s.FadeIntensity = v);
+        Bind(ButtonEnableAutoHideMouse, s.AutoHideMouse, v => s.AutoHideMouse = v, Setting.AutoHideMouseToggle);
+        Bind(ButtonEnableAutoHideCaptionButtons, s.AutoHideCaptionButtons, v => s.AutoHideCaptionButtons = v, Setting.CaptionButtonsAutoHideToggle);
+
+        // Viewing. The photo list is built when a photo is opened, so its source and order apply from the next one on.
+        Bind(SliderImageFitPercentage, s.ImageFitPercentage, v => s.ImageFitPercentage = v);
+        Bind(ButtonStretchSmallImages, s.StretchSmallImages, v => s.StretchSmallImages = v);
+        Bind(ComboImageScalingQuality, ImageScalingOrder, s.ImageScalingQuality, v => s.ImageScalingQuality = v, Setting.ImageScalingQualityChange, defaultIndex: 1);
+        Bind(ComboPanZoomNavBehaviour, PanZoomOrder, s.PanZoomBehaviourOnNavigation, v => s.PanZoomBehaviourOnNavigation = v);
+        Bind(ButtonShowCheckeredBackground, s.CheckeredBackground, v => s.CheckeredBackground = v, Setting.CheckeredBackgroundShowHide);
+        Bind(ButtonConfirmBeforeDelete, s.ConfirmForDelete, v => s.ConfirmForDelete = v);
+        Bind(ComboListSource, ListSourceOrder, s.ListSource, v => s.ListSource = v, afterChange: _ => UpdateFolderSortVisibility());
+        Bind(ComboFolderSortBy, FolderSortByOrder, s.FolderSortBy, v => s.FolderSortBy = v);
+        Bind(ComboFolderSortOrder, FolderSortDescendingOrder, s.FolderSortDescending, v => s.FolderSortDescending = v);
+        UpdateFolderSortVisibility();
+
+        // Mouse
+        Bind(SliderFineZoomStep, s.FineZoomStepPercent, v => s.FineZoomStepPercent = v);
+        Bind(ComboClickOutside, ClickOutsideOrder, s.ClickOutsideBehavior, v => s.ClickOutsideBehavior = v, afterChange: v =>
+        {
+            _doubleClickOutsideRow.SetFixedAction(MouseCatalog.DoubleClickOutsideActionKey(v));
+            UpdateSizeToImageEnabled();
+        });
+        UpdateSizeToImageEnabled();
+        Bind(ButtonSizeWindowToImageOnRestore, s.SizeWindowToImageOnRestore, v => s.SizeWindowToImageOnRestore = v);
+        Bind(ComboMouseFwdBack, MouseFwdBackOrder, s.MouseFwdBackBehavior, v => s.MouseFwdBackBehavior = v);
+        Bind(ButtonSwapMouseFwdBack, s.SwapMouseFwdBack, v => s.SwapMouseFwdBack = v);
+
+        // Slideshow
+        Bind(SliderSlideshowDelay, s.SlideshowDelaySeconds, v => s.SlideshowDelaySeconds = v, Setting.Slideshow);
+        Bind(ToggleSlideshowLoop, s.SlideshowLoop, v => s.SlideshowLoop = v, Setting.Slideshow);
+        Bind(ToggleSlideshowAllPages, s.SlideshowAllPages, v => s.SlideshowAllPages = v, Setting.Slideshow);
+        Bind(ToggleSlideshowFullScreen, s.SlideshowFullScreen, v => s.SlideshowFullScreen = v, Setting.Slideshow);
+        Bind(ToggleSlideshowBlackBackground, s.SlideshowBlackBackground, v => s.SlideshowBlackBackground = v, Setting.Slideshow);
+        Bind(ToggleSlideshowFitToScreen, s.SlideshowFitToScreen, v => s.SlideshowFitToScreen = v, Setting.Slideshow);
+        Bind(ToggleSlideshowPauseOnFocusLoss, s.SlideshowPauseOnFocusLoss, v => s.SlideshowPauseOnFocusLoss = v, Setting.Slideshow);
+
+        // External apps, caching, advanced
+        Bind(ButtonEnableExternalShortcut, s.ShowExternalAppShortcuts, v => s.ShowExternalAppShortcuts = v, Setting.ExtShortcutsShowHide,
+            v => ExpandWhenOn(SettingsCardExternalShortcuts, v));
+        Bind(ButtonShowCacheStatusExpander, s.ShowCacheStatus, v => s.ShowCacheStatus = v, Setting.CacheStatusShowHide);
+        Bind(SliderLowResCacheSize, s.CacheSizeOneSidePreviews, v => s.CacheSizeOneSidePreviews = v, Setting.CacheSizeChange);
+        Bind(SliderHighResCacheSize, s.CacheSizeOneSideHqImages, v => s.CacheSizeOneSideHqImages = v, Setting.CacheSizeChange);
+        Bind(ButtonDecodeRawData, s.DecodeRawData, v => s.DecodeRawData = v, Setting.RawDecodingChange, _ => NotifyRawDecodeChangeIfViewingRaw(ButtonDecodeRawData));
+        _rawDecoderOrder.CollectionChanged += RawDecoderOrder_CollectionChanged;
+        Bind(ButtonColorManagement, s.ColorManagement, v => s.ColorManagement = v, Setting.ColorManagementChange, v => ExpandWhenOn(SettingsCardColorManagement, v));
+        Bind(ButtonUseMonitorProfile, s.UseMonitorProfile, v => s.UseMonitorProfile = v, Setting.ColorManagementChange);
+        Bind(ButtonAllowMultiInstance, s.AllowMultiInstance, v => s.AllowMultiInstance = v);
+    }
+
+    // Each Bind sets the control before hooking it, so showing the current value saves nothing.
+    private void Bind(ToggleSwitch toggle, bool value, Action<bool> store, Setting? notify = null, Action<bool>? afterChange = null)
+    {
+        toggle.IsOn = value;
+        toggle.Toggled += (_, _) =>
+        {
+            store(toggle.IsOn);
+            afterChange?.Invoke(toggle.IsOn);
+            SaveAndNotify(notify);
+        };
+    }
+
+    private void Bind(Slider slider, int value, Action<int> store, Setting? notify = null)
+    {
+        slider.Value = value;
+        slider.ValueChanged += (_, _) =>
+        {
+            store((int)slider.Value);
+            SaveAndNotify(notify);
+        };
+    }
+
+    // defaultIndex: the item shown for a value that is not in the list (a hand-edited settings file).
+    private void Bind<T>(ComboBox combo, T[] order, T value, Action<T> store, Setting? notify = null, Action<T>? afterChange = null,
+        int defaultIndex = 0)
+    {
+        var index = Array.IndexOf(order, value);
+        combo.SelectedIndex = index < 0 ? defaultIndex : index;
+        combo.SelectionChanged += (_, _) =>
+        {
+            var i = combo.SelectedIndex;
+            if (i < 0 || i >= order.Length) return;
+            var selected = order[i];
+            store(selected);
+            afterChange?.Invoke(selected);
+            SaveAndNotify(notify);
+        };
+    }
+
+    private void SaveAndNotify(Setting? setting = null)
+    {
+        AppConfig.SaveSoon();
+        if (!_isClosed && setting is { } s) SettingChanged?.Invoke(s);
+    }
+
+    private void RawDecoderOrder_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
         // A ListView reorder raises twice (Remove + Add). Handle only the Add part so the save/notify runs once.
         if (e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Add) return;
         AppConfig.Settings.RawDecoderOrder = [.. _rawDecoderOrder];
-        await AppConfig.SaveAsync();
-        SettingChanged?.Invoke(Setting.RawDecodingChange);
+        SaveAndNotify(Setting.RawDecodingChange);
         NotifyRawDecodeChangeIfViewingRaw(PriorityListView);
-    }
-
-    private async void ButtonEnableExternalShortcut_OnToggled(object sender, RoutedEventArgs e)
-    {
-        ExpandWhenOn(SettingsCardExternalShortcuts, ButtonEnableExternalShortcut.IsOn);
-        AppConfig.Settings.ShowExternalAppShortcuts = ButtonEnableExternalShortcut.IsOn;
-        SettingChanged?.Invoke(Setting.ExtShortcutsShowHide);
-        await AppConfig.SaveAsync();
     }
 
     // Opens the sub-settings a user just unlocked; never closes them.
@@ -323,35 +357,17 @@ internal sealed partial class Settings
         SettingsNavigation.OpenPaneLength = paneWidth;
     }
 
-    private static async Task SetButtonIconFromAppData(Button btnShortcut, string appShortCut)
+    private async Task SetButtonIconFromAppData(Button btnShortcut, string appShortCut)
     {
-        if (string.IsNullOrEmpty(appShortCut)) return;
+        if (_isClosed || string.IsNullOrEmpty(appShortCut)) return;
         var app = await ShellAppProvider.GetAppAsync(appShortCut);
-        if (app == null) return;
+        if (app == null || _isClosed) return;
         
         var bmp = app.Icon;
         btnShortcut.Content = bmp != null
             ? new Image { Source = bmp, Width = 32, Height = 32 }
             : new FontIcon { Glyph = "\uED35", FontSize = 32, FontFamily = App.FluentIconFont }; // Default icon
         
-    }
-
-    private async void ButtonDecodeRawData_OnToggled(object sender, RoutedEventArgs e)
-    {
-        AppConfig.Settings.DecodeRawData = ButtonDecodeRawData.IsOn;
-        await AppConfig.SaveAsync();
-        SettingChanged?.Invoke(Setting.RawDecodingChange);
-        NotifyRawDecodeChangeIfViewingRaw(ButtonDecodeRawData);
-    }
-
-    // Either colour toggle: stores both. The photo window re-decodes its HQ images with the new target.
-    private async void ColorManagementSetting_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (ReferenceEquals(sender, ButtonColorManagement)) ExpandWhenOn(SettingsCardColorManagement, ButtonColorManagement.IsOn);
-        AppConfig.Settings.ColorManagement = ButtonColorManagement.IsOn;
-        AppConfig.Settings.UseMonitorProfile = ButtonUseMonitorProfile.IsOn;
-        await AppConfig.SaveAsync();
-        SettingChanged?.Invoke(Setting.ColorManagementChange);
     }
 
     // Point the shared teaching tip at the control the user just changed and show it, but only when the
@@ -366,69 +382,6 @@ internal sealed partial class Settings
         RawDecodeTeachingTip.IsOpen = true;
     }
 
-    // Any slideshow control: stores them all. A running slideshow applies its look at once; the rest it reads when needed.
-    private async void SlideshowSetting_Changed(object sender, object e)
-    {
-        var s = AppConfig.Settings;
-        s.SlideshowDelaySeconds = (int)SliderSlideshowDelay.Value;
-        s.SlideshowLoop = ToggleSlideshowLoop.IsOn;
-        s.SlideshowAllPages = ToggleSlideshowAllPages.IsOn;
-        s.SlideshowFullScreen = ToggleSlideshowFullScreen.IsOn;
-        s.SlideshowBlackBackground = ToggleSlideshowBlackBackground.IsOn;
-        s.SlideshowFitToScreen = ToggleSlideshowFitToScreen.IsOn;
-        s.SlideshowPauseOnFocusLoss = ToggleSlideshowPauseOnFocusLoss.IsOn;
-        SettingChanged?.Invoke(Setting.Slideshow);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ButtonEnableAutoHideMouse_OnToggled(object sender, RoutedEventArgs e)
-    {
-        AppConfig.Settings.AutoHideMouse = ButtonEnableAutoHideMouse.IsOn;
-        SettingChanged?.Invoke(Setting.AutoHideMouseToggle);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ButtonEnableAutoHideCaptionButtons_OnToggled(object sender, RoutedEventArgs e)
-    {
-        AppConfig.Settings.AutoHideCaptionButtons = ButtonEnableAutoHideCaptionButtons.IsOn;
-        SettingChanged?.Invoke(Setting.CaptionButtonsAutoHideToggle);
-        await AppConfig.SaveAsync();
-    }
-
-    /// <summary>Persists whether image-sized restoration is enabled.</summary>
-    private async void ButtonSizeWindowToImageOnRestore_OnToggled(object sender, RoutedEventArgs e)
-    {
-        AppConfig.Settings.SizeWindowToImageOnRestore = ButtonSizeWindowToImageOnRestore.IsOn;
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ComboPanZoomNavBehaviour_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        var panZoomEnum = GetPanZoomForIndex(ComboPanZoomNavBehaviour.SelectedIndex);
-        AppConfig.Settings.PanZoomBehaviourOnNavigation = panZoomEnum;
-        await AppConfig.SaveAsync();
-    }
-    
-    // The photo list is built when a photo is opened, so these apply from the next opened photo on.
-    private async void ComboListSource_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        AppConfig.Settings.ListSource = (ListSource)ComboListSource.SelectedIndex;
-        UpdateFolderSortVisibility();
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ComboFolderSortBy_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        AppConfig.Settings.FolderSortBy = (FolderSortBy)ComboFolderSortBy.SelectedIndex;
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ComboFolderSortOrder_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        AppConfig.Settings.FolderSortDescending = ComboFolderSortOrder.SelectedIndex == 1;
-        await AppConfig.SaveAsync();
-    }
-
     private void UpdateFolderSortVisibility()
     {
         var visibility = AppConfig.Settings.ListSource == ListSource.Folder ? Visibility.Visible : Visibility.Collapsed;
@@ -436,219 +389,15 @@ internal sealed partial class Settings
         SettingsCardFolderSortOrder.Visibility = visibility;
     }
 
-    private async void ButtonShowCacheStatusExpander_OnToggled(object s, RoutedEventArgs e)
-    {
-        AppConfig.Settings.ShowCacheStatus = ButtonShowCacheStatusExpander.IsOn;
-        SettingChanged?.Invoke(Setting.CacheStatusShowHide);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ButtonShowFileName_OnToggled(object s, RoutedEventArgs e)
-    {
-        AppConfig.Settings.ShowFileName = ButtonShowFileName.IsOn;
-        SettingChanged?.Invoke(Setting.FileNameShowHide);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ButtonShowImageDimensions_OnToggled(object s, RoutedEventArgs e)
-    {
-        AppConfig.Settings.ShowImageDimensions = ButtonShowImageDimensions.IsOn;
-        SettingChanged?.Invoke(Setting.ImageDimensionsShowHide);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ButtonConfirmBeforeDelete_OnToggled(object s, RoutedEventArgs e)
-    {
-        AppConfig.Settings.ConfirmForDelete = ButtonConfirmBeforeDelete.IsOn;
-        await AppConfig.SaveAsync();
-    }
-
-
-    private async void ComboWindowLaunchMode_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        AppConfig.Settings.WindowLaunchMode = GetWindowLaunchModeForIndex(ComboWindowLaunchMode.SelectedIndex);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ButtonAllowMultiInstance_OnToggled(object sender, RoutedEventArgs e)
-    {
-        AppConfig.Settings.AllowMultiInstance = ButtonAllowMultiInstance.IsOn;
-        await AppConfig.SaveAsync();
-    }
-
-    private async void SliderThumbnailSize_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
-    {
-        AppConfig.Settings.ThumbnailSize = (int)SliderThumbnailSize.Value;
-        SettingChanged?.Invoke(Setting.ThumbnailSizeSize);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void SliderTransparentBackgroundIntensity_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
-    {
-        AppConfig.Settings.TransparentBackgroundIntensity = (int)SliderTransparentBackgroundIntensity.Value;
-        SettingChanged?.Invoke(Setting.BackDropTransparency);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void SliderImageFitPercentage_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
-    {
-        AppConfig.Settings.ImageFitPercentage = (int)SliderImageFitPercentage.Value;
-        await AppConfig.SaveAsync();
-    }
-
-    private async void SliderFineZoomStep_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
-    {
-        AppConfig.Settings.FineZoomStepPercent = (int)SliderFineZoomStep.Value;
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ButtonStretchSmallImages_OnToggled(object sender, RoutedEventArgs e)
-    {
-        AppConfig.Settings.StretchSmallImages = ButtonStretchSmallImages.IsOn;
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ComboMouseFwdBack_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        AppConfig.Settings.MouseFwdBackBehavior = (MouseFwdBackBehavior)ComboMouseFwdBack.SelectedIndex;
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ComboClickOutside_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        var behavior = (ClickOutsideBehavior)ComboClickOutside.SelectedIndex;
-        AppConfig.Settings.ClickOutsideBehavior = behavior;
-        _doubleClickOutsideRow.SetFixedAction(MouseCatalog.DoubleClickOutsideActionKey(behavior));
-        // Sizing to the image only applies when the click restores the window.
-        ButtonSizeWindowToImageOnRestore.IsEnabled = behavior == ClickOutsideBehavior.RestoreWindow;
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ButtonSwapMouseFwdBack_OnToggled(object sender, RoutedEventArgs e)
-    {
-        AppConfig.Settings.SwapMouseFwdBack = ButtonSwapMouseFwdBack.IsOn;
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ButtonShowCheckeredBackground_OnToggled(object sender, RoutedEventArgs e)
-    {
-        AppConfig.Settings.CheckeredBackground = ButtonShowCheckeredBackground.IsOn;
-        SettingChanged?.Invoke(Setting.CheckeredBackgroundShowHide);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ComboImageScalingQuality_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        AppConfig.Settings.ImageScalingQuality = GetImageScalingQualityForIndex(ComboImageScalingQuality.SelectedIndex);
-        await AppConfig.SaveAsync();
-        SettingChanged?.Invoke(Setting.ImageScalingQualityChange);
-    }
-
-    private static int GetIndexForImageScalingQuality(ImageInterpolation quality) => quality switch
-    {
-        ImageInterpolation.NearestNeighbor => 0,
-        ImageInterpolation.Linear => 1,
-        ImageInterpolation.Anisotropic => 2,
-        ImageInterpolation.HighQualityCubic => 3,
-        _ => 1
-    };
-
-    private static ImageInterpolation GetImageScalingQualityForIndex(int index) => index switch
-    {
-        0 => ImageInterpolation.NearestNeighbor,
-        1 => ImageInterpolation.Linear,
-        2 => ImageInterpolation.Anisotropic,
-        3 => ImageInterpolation.HighQualityCubic,
-        _ => ImageInterpolation.Linear
-    };
-
-    private async void ButtonShowZoomPercent_OnToggled(object sender, RoutedEventArgs e)
-    {
-        AppConfig.Settings.ShowZoomPercent = ButtonShowZoomPercent.IsOn;
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ButtonShowEdgeNavArrows_OnToggled(object sender, RoutedEventArgs e)
-    {
-        AppConfig.Settings.ShowEdgeNavArrows = ButtonShowEdgeNavArrows.IsOn;
-        SettingChanged?.Invoke(Setting.EdgeNavArrowsShowHide);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ButtonOpenExitZoom_OnToggled(object sender, RoutedEventArgs e)
-    {
-        AppConfig.Settings.OpenExitZoom = ButtonOpenExitZoom.IsOn;
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ButtonEnableAutoFade_OnToggled(object sender, RoutedEventArgs e)
-    {
-        ExpandWhenOn(SettingsCardFadeControls, ButtonEnableAutoFade.IsOn);
-        AppConfig.Settings.AutoFade = ButtonEnableAutoFade.IsOn;
-        SettingChanged?.Invoke(Setting.AutoFadeToggle);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void SliderFadeIntensity_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
-    {
-        AppConfig.Settings.FadeIntensity = (int)SliderFadeIntensity.Value;
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ComboTheme_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        var themeEnum = GetThemeForIndex(ComboTheme.SelectedIndex);
-        AppConfig.Settings.Theme = themeEnum;
-
-        _windAppearanceManager.SetWindowTheme(themeEnum);
-        SettingChanged?.Invoke(Setting.Theme);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ComboBackGround_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        var backGroundEnum = GetBackdropForIndex(ComboBackGround.SelectedIndex);
-        ExpandWhenOn(SettingsCardWindowBackground,
-            ShouldEnableTransparencySlider(ComboBackGround.SelectedIndex) || backGroundEnum == WindowBackdropType.Custom);
-        AppConfig.Settings.WindowBackdrop = backGroundEnum;
-        SettingChanged?.Invoke(Setting.BackDrop);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void ButtonShowThumbnail_OnToggled(object sender, RoutedEventArgs e)
-    {
-        ExpandWhenOn(SettingsCardShowThumbnail, ButtonShowThumbnail.IsOn);
-        AppConfig.Settings.ShowThumbnails = ButtonShowThumbnail.IsOn;
-        await AppConfig.SaveAsync();
-        SettingChanged?.Invoke(Setting.ThumbnailShowHide);
-    }
-
-    private async void ButtonThumbnailAnimation_OnToggled(object sender, RoutedEventArgs e)
-    {
-        // Read live by ThumbNailController on each refresh, so persisting is enough — no SettingChanged needed.
-        AppConfig.Settings.EnableThumbnailAnimation = ButtonThumbnailAnimation.IsOn;
-        await AppConfig.SaveAsync();
-    }
-
-    private async void SliderLowResCacheSize_OnValueChanged(object sender, RangeBaseValueChangedEventArgs e)
-    {
-        AppConfig.Settings.CacheSizeOneSidePreviews = (int)SliderLowResCacheSize.Value;
-        SettingChanged?.Invoke(Setting.CacheSizeChange);
-        await AppConfig.SaveAsync();
-    }
-
-    private async void SliderHighResCacheSize_OnValueChanged(object sender, RangeBaseValueChangedEventArgs e)
-    {
-        AppConfig.Settings.CacheSizeOneSideHqImages = (int)SliderHighResCacheSize.Value;
-        SettingChanged?.Invoke(Setting.CacheSizeChange);
-        await AppConfig.SaveAsync();
-    }
+    // Sizing to the image only applies when a click outside restores the window.
+    private void UpdateSizeToImageEnabled() =>
+        ButtonSizeWindowToImageOnRestore.IsEnabled = AppConfig.Settings.ClickOutsideBehavior == ClickOutsideBehavior.RestoreWindow;
 
     private async void ButtonClearDiskCache_OnClick(object sender, RoutedEventArgs e)
     {
         ButtonClearDiskCache.IsEnabled = false;
         await DiskCacherWithSqlite.Instance.ClearAllAsync();
-        ButtonClearDiskCache.IsEnabled = true;
+        if (!_isClosed) ButtonClearDiskCache.IsEnabled = true;
     }
 
     private void ButtonOpenLog_OnClick(object sender, RoutedEventArgs e)
@@ -663,113 +412,18 @@ internal sealed partial class Settings
         if (e.Key == VirtualKey.Escape) Close();
     }
 
-    private bool ShouldEnableTransparencySlider(int index) => index == 0;
+    private bool ShouldEnableTransparencySlider(int index) => index == Array.IndexOf(BackdropOrder, WindowBackdropType.Transparent);
 
-    private bool ShouldEnableBackgroundColor(int index) => GetBackdropForIndex(index) == WindowBackdropType.Custom;
+    private bool ShouldEnableBackgroundColor(int index) => index == Array.IndexOf(BackdropOrder, WindowBackdropType.Custom);
 
-    // Show the "Previous state" explanation only for the LastWindowState option (index 2).
-    private string LaunchModeDescription(int index) => index == 2 ? L.Get("SettingsCardWindowLaunchMode/Description") : string.Empty;
+    // Only "Previous state" needs explaining.
+    private string LaunchModeDescription(int index) => index == Array.IndexOf(WindowLaunchModeOrder, WindowLaunchMode.LastWindowState)
+        ? L.Get("SettingsCardWindowLaunchMode/Description") : string.Empty;
 
-    // Items are in ListSource enum order: 0 = Explorer window, 1 = Folder.
     private string ListSourceDescription(int index) =>
-        L.Get(index == (int)ListSource.Folder ? "ListSourceDescription_Folder" : "ListSourceDescription_Explorer");
+        L.Get(index == Array.IndexOf(ListSourceOrder, ListSource.Folder) ? "ListSourceDescription_Folder" : "ListSourceDescription_Explorer");
 
-    // Mapping helpers to use index-based combo box handling while keeping AppSettings stored as enum names
-    private static int GetIndexForTheme(ElementTheme theme)
-    {
-        return theme switch
-        {
-            ElementTheme.Default => 0,
-            ElementTheme.Dark => 1,
-            ElementTheme.Light => 2,
-            _ => 0
-        };
-    }
-
-    private static ElementTheme GetThemeForIndex(int index)
-    {
-        return index switch
-        {
-            1 => ElementTheme.Dark,
-            2 => ElementTheme.Light,
-            _ => ElementTheme.Default,
-        };
-    }
-
-    private static int GetIndexForBackdrop(WindowBackdropType backdrop)
-    {
-        return backdrop switch
-        {
-            WindowBackdropType.Transparent => 0,
-            WindowBackdropType.Frozen => 1,
-            WindowBackdropType.Acrylic => 2,
-            WindowBackdropType.AcrylicThin => 3,
-            WindowBackdropType.Mica => 4,
-            WindowBackdropType.MicaAlt => 5,
-            WindowBackdropType.None => 6,
-            WindowBackdropType.Custom => 7,
-            _ => 0
-        };
-    }
-
-    private static WindowBackdropType GetBackdropForIndex(int index)
-    {
-        return index switch
-        {
-            1 => WindowBackdropType.Frozen,
-            2 => WindowBackdropType.Acrylic,
-            3 => WindowBackdropType.AcrylicThin,
-            4 => WindowBackdropType.Mica,
-            5 => WindowBackdropType.MicaAlt,
-            6 => WindowBackdropType.None,
-            7 => WindowBackdropType.Custom,
-            _ => WindowBackdropType.Transparent,
-        };
-    }
-
-    private static int GetIndexForPanZoomBehaviour(PanZoomBehaviourOnNavigation behaviour)
-    {
-        return behaviour switch
-        {
-            PanZoomBehaviourOnNavigation.Reset => 0,
-            PanZoomBehaviourOnNavigation.RememberPerPhoto => 1,
-            PanZoomBehaviourOnNavigation.RetainFromLastPhoto => 2,
-            _ => 0
-        };
-    }
-
-    private static int GetIndexForWindowLaunchMode(WindowLaunchMode mode)
-    {
-        return mode switch
-        {
-            WindowLaunchMode.Maximized => 0,
-            WindowLaunchMode.FullScreen => 1,
-            WindowLaunchMode.LastWindowState => 2,
-            _ => 0
-        };
-    }
-
-    private static WindowLaunchMode GetWindowLaunchModeForIndex(int index)
-    {
-        return index switch
-        {
-            1 => WindowLaunchMode.FullScreen,
-            2 => WindowLaunchMode.LastWindowState,
-            _ => WindowLaunchMode.Maximized,
-        };
-    }
-
-    private static PanZoomBehaviourOnNavigation GetPanZoomForIndex(int index)
-    {
-        return index switch
-        {
-            1 => PanZoomBehaviourOnNavigation.RememberPerPhoto,
-            2 => PanZoomBehaviourOnNavigation.RetainFromLastPhoto,
-            _ => PanZoomBehaviourOnNavigation.Reset,
-        };
-    }
-
-    private async void ColorFlyOutOkButton_Click(object sender, RoutedEventArgs e)
+    private void ColorFlyOutOkButton_Click(object sender, RoutedEventArgs e)
     {
         Windows.UI.Color picked = FlyoutColorPicker.Color;
         var newColor = Windows.UI.Color.FromArgb(255, picked.R, picked.G, picked.B);
@@ -781,15 +435,14 @@ internal sealed partial class Settings
             RectWindowBackground.Fill = new SolidColorBrush(newColor);
             AppConfig.Settings.WindowBackgroundColor = hex;
             // The Custom backdrop reads WindowBackgroundColor on apply, so re-applying it picks up the colour.
-            SettingChanged?.Invoke(Setting.BackDrop);
+            SaveAndNotify(Setting.BackDrop);
         }
         else
         {
             RectThumbnailSelection.Stroke = new SolidColorBrush(newColor);
             AppConfig.Settings.ThumbnailSelectionColor = hex;
-            SettingChanged?.Invoke(Setting.ThumbnailSelectionColor);
+            SaveAndNotify(Setting.ThumbnailSelectionColor);
         }
-        await AppConfig.SaveAsync();
     }
 
     private void ColorFlyOutCancelButton_Click(object sender, RoutedEventArgs e)
@@ -832,13 +485,13 @@ internal sealed partial class Settings
 
     private static Button ClearButtonFor(Button slotButton) => (Button)((Grid)slotButton.Parent).Children[1];
 
-    private async void OnClearShortcutClick(object sender, RoutedEventArgs e)
+    private void OnClearShortcutClick(object sender, RoutedEventArgs e)
     {
         var clearBtn = (Button)sender;
         clearBtn.Visibility = Visibility.Collapsed;
         var slotButton = (Button)((Grid)clearBtn.Parent).Children[0];
         SetShortCutSettingForButton(slotButton, string.Empty);
-        await AppConfig.SaveAsync();
+        SaveAndNotify();
         slotButton.Content = new FontIcon { Glyph = "", FontFamily = App.FluentIconFont };
     }
 
@@ -863,7 +516,7 @@ internal sealed partial class Settings
 
         var button = (Button)sender;
         SetShortCutSettingForButton(button, dialog.SelectedApp.GetSerializedState());
-        await AppConfig.SaveAsync();
+        SaveAndNotify();
 
         var bmp = dialog.SelectedApp.Icon;
         button.Content = bmp != null
@@ -927,17 +580,17 @@ internal sealed partial class Settings
         ApplyShortcutFilter(string.Empty);
     }
 
-    private async void MouseOption_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void MouseOption_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (sender is ComboBox { Tag: MouseRow row } combo) await row.SelectAsync(combo.SelectedIndex);
+        if (sender is ComboBox { Tag: MouseRow row } combo && row.Select(combo.SelectedIndex)) SaveAndNotify();
     }
 
     /// <summary>Persists whatever the rows now hold and tells the photo window to re-resolve.
     /// Called at the two points a change is complete: the editor closing, and Reset all.</summary>
-    private async Task SaveShortcutsAsync()
+    private void SaveShortcuts()
     {
-        await ShortcutCatalog.SaveBindingsAsync(AllShortcutRows);
-        SettingChanged?.Invoke(Setting.KeyBindingsChanged);
+        ShortcutCatalog.StoreBindings(AllShortcutRows);
+        SaveAndNotify(Setting.KeyBindingsChanged);
     }
 
     private void ShortcutSearchBox_OnTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) =>
@@ -984,7 +637,7 @@ internal sealed partial class Settings
         if (row.Keys.Select(k => k.Chord).SequenceEqual(before)) return;
 
         // A Reassign can strip a chord off a second command, so the whole set is saved, not this row.
-        await SaveShortcutsAsync();
+        SaveShortcuts();
     }
 
     private async void ButtonResetAllShortcuts_OnClick(object sender, RoutedEventArgs e)
@@ -1005,7 +658,7 @@ internal sealed partial class Settings
 
         foreach (var row in AllShortcutRows) row.ResetToDefault();
 
-        await SaveShortcutsAsync();
+        SaveShortcuts();
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -1037,9 +690,9 @@ internal sealed partial class Settings
 
     private async void ComboLanguage_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ComboLanguage.SelectedValue is LanguageInfo info)
-            AppConfig.Settings.Language = info.LanguageCode;
-        await AppConfig.SaveAsync();
+        if (ComboLanguage.SelectedValue is not LanguageInfo info || info.LanguageCode == AppConfig.Settings.Language) return;
+        AppConfig.Settings.Language = info.LanguageCode;
+        SaveAndNotify();
         await ShowMessageDialog(L.Get("ChangeLanguageAlert/Title"), L.Get("ChangeLanguageAlert/Description"));
     }
     private void PopulateSupportedLanguages()

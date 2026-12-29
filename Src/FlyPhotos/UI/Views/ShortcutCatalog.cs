@@ -5,7 +5,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
-using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Windows.System;
 using FlyPhotos.Infra.Configuration;
@@ -506,10 +505,9 @@ internal static class ShortcutCatalog
     public static ShortcutRow? FindOwner(IEnumerable<ShortcutRow> rows, KeyChord chord) =>
         rows.FirstOrDefault(r => r.HasChord(chord));
 
-    /// <summary>Writes only what differs from the defaults, then persists. Chords are stored in
-    /// their invariant text form: human-readable, hand-editable, and stable if VirtualKey names
-    /// ever shift.</summary>
-    public static async Task SaveBindingsAsync(IEnumerable<ShortcutRow> rows)
+    /// <summary>Stores only what differs from the defaults; the caller saves. Chords go in as their invariant text:
+    /// hand-editable, and stable if VirtualKey names ever shift.</summary>
+    public static void StoreBindings(IEnumerable<ShortcutRow> rows)
     {
 #if DEBUG
         // Every path that hands out a chord must leave it with exactly one owner. Checked here
@@ -527,7 +525,6 @@ internal static class ShortcutCatalog
             overrides[row.Id.ToString()] = row.Keys.Select(k => k.Chord.Format()).ToList();
 
         AppConfig.Settings.KeyBindings = overrides;
-        await AppConfig.SaveAsync();
     }
 
     /// <summary>Defaults overlaid with the user's overrides (second, so a newly added default never
