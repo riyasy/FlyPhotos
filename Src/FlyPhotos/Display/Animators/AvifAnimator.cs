@@ -45,7 +45,7 @@ namespace FlyPhotos.Display.Animators;
 ///         creation happens back on the calling thread after the threadpool task completes.
 ///     </para>
 /// </remarks>
-public partial class AvifAnimator : IAnimator
+internal partial class AvifAnimator : IAnimator
 {
     // -------------------------------------------------------------------------
     // Private fields

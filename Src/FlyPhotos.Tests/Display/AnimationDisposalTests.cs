@@ -1,18 +1,17 @@
 using System.Buffers.Binary;
-using System.IO.Compression;
-using System.Text;
 using FlyPhotos.Display.Animators;
 using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Infra.Configuration;
-using FlyPhotos.Infra.Utils;
 using FlyPhotos.Tests.Display.Harness;
+using ImageMagick;
 using Microsoft.Graphics.Canvas;
+using static FlyPhotos.Tests.Display.Harness.PngBytes;
 
 namespace FlyPhotos.Tests.Display;
 
 /// <summary>
-/// What GIF and APNG frames leave behind for the next one, on 8x1 animations of 100 ms frames: '.' transparent,
-/// 'b' background, 'D' dot. Every case plays twice, since the second loop starts from the last frame's leftovers.
+/// Disposal, sizing, fallback, and colour-failure tests for GIF, APNG, and WebP animators on 8x1 100 ms animations:
+/// '.' transparent, 'b' blue background, 'D' red dot, 'g' green. Disposal cases play two loops to test wrap-around.
 /// </summary>
 [TestClass]
 public sealed class AnimationDisposalTests
@@ -64,7 +63,7 @@ public sealed class AnimationDisposalTests
             foreach (var bitmap in new[] { preview.Bitmap, hq.Bitmap })
             {
                 Assert.AreEqual((8u, 1u), (bitmap.SizeInPixels.Width, bitmap.SizeInPixels.Height));
-                Assert.AreEqual("..DD....", Row(bitmap));
+                Assert.AreEqual("..DD....", TestGpu.Row(bitmap));
             }
             preview.Release();
             hq.Release();
@@ -87,7 +86,7 @@ public sealed class AnimationDisposalTests
         using var animator = await GifAnimator.CreateAsync(gif, Ctrl, null);
         await animator.UpdateAsync(TimeSpan.FromMilliseconds(150));
         Assert.AreEqual((8u, 1u), (animator.PixelWidth, animator.PixelHeight));
-        Assert.AreEqual("bbDDbbbb", Row(animator.Surface));
+        Assert.AreEqual("bbDDbbbb", TestGpu.Row(animator.Surface));
     }
 
     [TestMethod]
@@ -96,15 +95,152 @@ public sealed class AnimationDisposalTests
     public async Task An_apng_hidden_default_image_before_first_fcTL_is_not_played(int x0, int w0)
     {
         // Hidden green default image (IDAT before first fcTL), then red frame 0 and blue frame 1.
-        var png = ApngWithHiddenDefault(x0, w0);
+        var png = BuildPng(Ihdr(8, 1), Actl(2),
+            Chunk("IDAT", Pixels([0, 255, 0], 8)),
+            Fctl(0, (uint)w0, 1, (uint)x0, 0, 10, 100, 1, 0), Fdat(1, Pixels([255, 0, 0], w0)),
+            Fctl(2, 8, 1, 0, 0, 10, 100, 1, 0), Fdat(3, Pixels([0, 0, 255], 8)),
+            Chunk("IEND", []));
         using var animator = await PngAnimator.CreateAsync(png, Ctrl, null);
         string expectedFrame0 = new string('.', x0) + new string('D', w0) + new string('.', 8 - x0 - w0);
         string[] expected = [expectedFrame0, "bbbbbbbb"];
         for (int i = 0; i < 4; i++)
         {
             await animator.UpdateAsync(TimeSpan.FromMilliseconds(i * 100 + 50));
-            Assert.AreEqual(expected[i % 2], Row(animator.Surface), $"loop {i / 2 + 1}, frame {i % 2}");
+            Assert.AreEqual(expected[i % 2], TestGpu.Row(animator.Surface), $"loop {i / 2 + 1}, frame {i % 2}");
         }
+    }
+
+    /// <summary>The caller keeps the still picture up when there is no animator; an empty one would blank it.</summary>
+    [TestMethod]
+    [DataRow(false)] // no fcTL at all
+    [DataRow(true)] // one too short to use
+    public async Task An_apng_without_usable_frames_gets_no_animator(bool shortFctl)
+    {
+        var png = BuildPng(Ihdr(8, 1), Actl(1), Chunk("IDAT", Pixels([0, 255, 0], 8)),
+            shortFctl ? Chunk("fcTL", [0, 0, 0, 0]) : [], Chunk("IEND", []));
+        await Assert.ThrowsAsync<ArgumentException>(() => PngAnimator.CreateAsync(png, Ctrl, null));
+    }
+
+    [TestMethod]
+    public async Task An_animated_webp_plays_correctly_through_two_loops()
+    {
+        var webp = AnimatedWebp([(255, 0, 0), (0, 0, 255), (0, 255, 0)]);
+        using var animator = await WebpAnimator.CreateAsync(webp, Ctrl, null);
+        Assert.AreEqual((8u, 1u), (animator.PixelWidth, animator.PixelHeight));
+        Assert.AreEqual(TimeSpan.FromMilliseconds(300), animator.LoopDuration);
+
+        string[] expected = ["DDDDDDDD", "bbbbbbbb", "gggggggg"];
+        for (int i = 0; i < 6; i++)
+        {
+            await animator.UpdateAsync(TimeSpan.FromMilliseconds(i * 100 + 50));
+            Assert.AreEqual(expected[i % 3], TestGpu.Row(animator.Surface), $"loop {i / 3 + 1}, frame {i % 3}");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_webp_without_ANMF_chunks_falls_back_to_WIC_frame_defaults()
+    {
+        var still = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "TestData", "Color", "untagged.webp"));
+        using var animator = await WebpAnimator.CreateAsync(still, Ctrl, null);
+        Assert.AreEqual(TimeSpan.FromMilliseconds(100), animator.LoopDuration);
+        await animator.UpdateAsync(TimeSpan.Zero);
+        Assert.IsTrue(animator.PixelWidth > 0 && animator.PixelHeight > 0);
+    }
+
+    [TestMethod]
+    public async Task Lazy_backup_surface_is_allocated_only_when_needed_on_real_formats()
+    {
+        using var gifNoRestore = await GifAnimator.CreateAsync(Gif([new(0, 8, 'b', Keep), new(0, 2, 'D', Background)]), Ctrl, null);
+        using var gifRestore = await GifAnimator.CreateAsync(Gif([new(0, 8, 'b', Keep), new(0, 2, 'D', Previous)]), Ctrl, null);
+        using var pngNoRestore = await PngAnimator.CreateAsync(Apng([new(0, 8, 'b', Keep), new(0, 2, 'D', Background)]), Ctrl, null);
+        using var pngRestore = await PngAnimator.CreateAsync(Apng([new(0, 8, 'b', Keep), new(0, 2, 'D', Previous)]), Ctrl, null);
+        using var webp = await WebpAnimator.CreateAsync(AnimatedWebp([(255, 0, 0), (0, 0, 255)]), Ctrl, null);
+
+        Assert.IsFalse(gifNoRestore.HasBackupSurface);
+        Assert.IsTrue(gifRestore.HasBackupSurface);
+        Assert.IsFalse(pngNoRestore.HasBackupSurface);
+        Assert.IsTrue(pngRestore.HasBackupSurface);
+        Assert.IsFalse(webp.HasBackupSurface);
+    }
+
+    [TestMethod]
+    public async Task Png_blend_source_replaces_without_punching_holes_or_bleeding_old_color()
+    {
+        // Frame 0: opaque blue 8×1; Frame 1: semi-transparent red 4×1 at x=2 with BLEND_OP_SOURCE (0).
+        var png = BuildPng(Ihdr(8, 1, colorType: 6), Actl(2),
+            Fctl(0, 8, 1, 0, 0, 10, 100, 0, 1), Chunk("IDAT", Pixels([0, 0, 255, 255], 8)),
+            Fctl(1, 4, 1, 2, 0, 10, 100, 0, 0), Fdat(2, Pixels([255, 0, 0, 128], 4)),
+            Chunk("IEND", []));
+        using var animator = await PngAnimator.CreateAsync(png, Ctrl, null);
+        await animator.UpdateAsync(TimeSpan.FromMilliseconds(150));
+
+        var px = TestGpu.Pixels(animator.Surface, 8, 1);
+
+        Assert.AreEqual(255, px[0].B);
+        Assert.AreEqual(255, px[7].B);
+        Assert.AreEqual(0, px[3].B, "old blue must be cleared before drawing");
+        Assert.IsTrue(px[3].A is >= 127 and <= 129 && px[3].R > 0, $"got {px[3]}");
+    }
+
+    [TestMethod]
+    public async Task A_malformed_gif_with_an_oversized_second_frame_renders_without_throwing()
+    {
+        // Canvas 4×1, frame 0 is 4×1 (so GifCanvas keeps 4×1), frame 1 is 6×1 (larger than canvas!).
+        var gif = Gif([new(0, 4, 'b', Keep), new(0, 6, 'D', Keep)]);
+        gif[6] = 4;
+        using var animator = await GifAnimator.CreateAsync(gif, Ctrl, null);
+        Assert.AreEqual((4u, 1u), (animator.PixelWidth, animator.PixelHeight));
+        await animator.UpdateAsync(TimeSpan.FromMilliseconds(50));
+        await animator.UpdateAsync(TimeSpan.FromMilliseconds(150));
+
+        var px = TestGpu.Pixels(animator.Surface, 4, 1);
+        Assert.IsTrue(px.All(c => c.R > 200 && c.B < 50), "clipped red second frame");
+    }
+
+    private sealed unsafe class ThrowingColorTransform : ColorTransform
+    {
+        public int Calls { get; private set; }
+        protected override void ApplyRows(byte* rows, int width, int count, int stride, Layout layout)
+        {
+            Calls++;
+            throw new InvalidOperationException("simulated colour failure");
+        }
+    }
+
+    [TestMethod]
+    [DataRow("gif")]
+    [DataRow("png")]
+    [DataRow("webp")]
+    public async Task A_failing_colour_transform_disables_conversion_after_first_frame_and_keeps_playing(string kind)
+    {
+        var broken = new ThrowingColorTransform();
+        using IAnimator animator = kind switch
+        {
+            "gif" => await GifAnimator.CreateAsync(Gif([new(0, 8, 'b', Keep), new(0, 8, 'D', Keep)]), Ctrl, broken),
+            "png" => await PngAnimator.CreateAsync(Apng([new(0, 8, 'b', Keep), new(0, 8, 'D', Keep)]), Ctrl, broken),
+            "webp" => await WebpAnimator.CreateAsync(AnimatedWebp([(0, 0, 255), (255, 0, 0)]), Ctrl, broken),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+
+        await animator.UpdateAsync(TimeSpan.FromMilliseconds(50));
+        Assert.AreEqual("bbbbbbbb", TestGpu.Row(animator.Surface), $"{kind} frame 0 unconverted fallback");
+        await animator.UpdateAsync(TimeSpan.FromMilliseconds(150));
+        Assert.AreEqual("DDDDDDDD", TestGpu.Row(animator.Surface), $"{kind} frame 1 unconverted");
+        await animator.UpdateAsync(TimeSpan.FromMilliseconds(250));
+        Assert.AreEqual("bbbbbbbb", TestGpu.Row(animator.Surface), $"{kind} loop 2 frame 0");
+        Assert.AreEqual(1, broken.Calls, $"{kind}: conversion must stop retrying after first failure");
+    }
+
+    private static byte[] AnimatedWebp((byte R, byte G, byte B)[] colors)
+    {
+        using var frames = new MagickImageCollection();
+        foreach (var (r, g, b) in colors)
+        {
+            var frame = new MagickImage(MagickColor.FromRgb(r, g, b), 8, 1);
+            frame.Settings.SetDefine(MagickFormat.WebP, "lossless", true);
+            frames.Add(frame);
+        }
+        return WebpFallbackTests.AnimatedWebp(frames);
     }
 
     private static async Task Plays(bool gif, Frame[] frames, string[] expected)
@@ -115,16 +251,8 @@ public sealed class AnimationDisposalTests
         for (int i = 0; i < 2 * frames.Length; i++)
         {
             await animator.UpdateAsync(TimeSpan.FromMilliseconds(i * 100 + 50));
-            Assert.AreEqual(expected[i % frames.Length], Row(animator.Surface), $"loop {i / frames.Length + 1}, frame {i % frames.Length}");
+            Assert.AreEqual(expected[i % frames.Length], TestGpu.Row(animator.Surface), $"loop {i / frames.Length + 1}, frame {i % frames.Length}");
         }
-    }
-
-    private static string Row(ICanvasImage image)
-    {
-        using var target = new CanvasRenderTarget(TestGpu.Device, 8, 1, 96);
-        using (var ds = target.CreateDrawingSession()) ds.DrawImage(image);
-        return string.Concat(target.GetPixelColors(0, 0, 8, 1).Select(c =>
-            c.A == 0 ? '.' : c.G > c.R && c.G > c.B ? 'g' : c.B > c.R ? 'b' : 'D'));
     }
 
     private static byte[] Gif(Frame[] frames)
@@ -150,61 +278,16 @@ public sealed class AnimationDisposalTests
 
     private static byte[] Apng(Frame[] frames)
     {
-        List<byte> f = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-        void Chunk(string type, byte[] data)
-        {
-            byte[] typed = [.. Encoding.ASCII.GetBytes(type), .. data];
-            f.AddRange([.. U32((uint)data.Length), .. typed, .. U32(Crc32.Compute(typed))]);
-        }
-
-        Chunk("IHDR", [.. U32(8), .. U32(1), 8, 2, 0, 0, 0]);
-        Chunk("acTL", [.. U32((uint)frames.Length), .. U32(0)]);
+        var chunks = new List<byte[]> { Ihdr(8, 1), Actl(frames.Length) };
         uint seq = 0;
         for (int i = 0; i < frames.Length; i++)
         {
             var (x, width, pixel, disposal) = frames[i];
-            Chunk("fcTL", [.. U32(seq++), .. U32((uint)width), .. U32(1), .. U32((uint)x), .. U32(0),
-                0, 10, 0, 100, (byte)(disposal - 1), 1]);
-            byte[] rgb = pixel == 'b' ? [0, 0, 255] : [255, 0, 0];
-            using var packed = new MemoryStream();
-            using (var z = new ZLibStream(packed, CompressionLevel.Fastest, leaveOpen: true))
-                z.Write([0, .. Enumerable.Repeat(rgb, width).SelectMany(p => p)]);
-            if (i == 0) Chunk("IDAT", packed.ToArray());
-            else Chunk("fdAT", [.. U32(seq++), .. packed.ToArray()]);
+            chunks.Add(Fctl(seq++, (uint)width, 1, (uint)x, 0, 10, 100, (byte)(disposal - 1), 1));
+            var packed = Pixels(pixel == 'b' ? [0, 0, 255] : [255, 0, 0], width);
+            chunks.Add(i == 0 ? Chunk("IDAT", packed) : Fdat(seq++, packed));
         }
-        Chunk("IEND", []);
-        return [.. f];
-
-        static byte[] U32(uint v) { var b = new byte[4]; BinaryPrimitives.WriteUInt32BigEndian(b, v); return b; }
-    }
-
-    private static byte[] ApngWithHiddenDefault(int x0, int w0)
-    {
-        List<byte> f = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-        void Chunk(string type, byte[] data)
-        {
-            byte[] typed = [.. Encoding.ASCII.GetBytes(type), .. data];
-            f.AddRange([.. U32((uint)data.Length), .. typed, .. U32(Crc32.Compute(typed))]);
-        }
-        static byte[] ZlibRow(byte[] rgb, int width)
-        {
-            using var packed = new MemoryStream();
-            using (var z = new ZLibStream(packed, CompressionLevel.Fastest, leaveOpen: true))
-                z.Write([0, .. Enumerable.Repeat(rgb, width).SelectMany(p => p)]);
-            return packed.ToArray();
-        }
-
-        Chunk("IHDR", [.. U32(8), .. U32(1), 8, 2, 0, 0, 0]);
-        Chunk("acTL", [.. U32(2), .. U32(0)]);
-        // IDAT BEFORE first fcTL: hidden green static fallback image.
-        Chunk("IDAT", ZlibRow([0, 255, 0], 8));
-        Chunk("fcTL", [.. U32(0), .. U32((uint)w0), .. U32(1), .. U32((uint)x0), .. U32(0), 0, 10, 0, 100, 1, 0]);
-        Chunk("fdAT", [.. U32(1), .. ZlibRow([255, 0, 0], w0)]);
-        Chunk("fcTL", [.. U32(2), .. U32(8), .. U32(1), .. U32(0), .. U32(0), 0, 10, 0, 100, 1, 0]);
-        Chunk("fdAT", [.. U32(3), .. ZlibRow([0, 0, 255], 8)]);
-        Chunk("IEND", []);
-        return [.. f];
-
-        static byte[] U32(uint v) { var b = new byte[4]; BinaryPrimitives.WriteUInt32BigEndian(b, v); return b; }
+        chunks.Add(Chunk("IEND", []));
+        return BuildPng([.. chunks]);
     }
 }

@@ -65,14 +65,20 @@ public sealed class WebpFallbackTests
         outcome.Item.Release();
     }
 
-    /// <summary>
-    /// The GIF's frames as an animated WebP. This ImageMagick build writes only still WebP, so each frame is
-    /// written as one and its image chunks are wrapped in VP8X + ANIM + ANMF (the WebP container spec).
-    /// </summary>
+    /// <summary>The GIF's frames as an animated WebP.</summary>
     internal static byte[] AnimatedWebp(string gif)
     {
         using var frames = new MagickImageCollection(gif);
         frames.Coalesce();
+        return AnimatedWebp(frames);
+    }
+
+    /// <summary>
+    /// Full-canvas frames of 100 ms as an animated WebP. This ImageMagick build writes only still WebP, so each frame
+    /// is written as one and its image chunks are wrapped in VP8X + ANIM + ANMF (the WebP container spec).
+    /// </summary>
+    internal static byte[] AnimatedWebp(MagickImageCollection frames)
+    {
         int w = (int)frames[0].Width, h = (int)frames[0].Height;
 
         var body = new List<byte>("WEBP"u8.ToArray());

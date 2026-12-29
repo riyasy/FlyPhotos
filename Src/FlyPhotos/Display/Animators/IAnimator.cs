@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Threading.Tasks;
 using Microsoft.Graphics.Canvas;
@@ -5,7 +6,7 @@ using Microsoft.Graphics.Canvas;
 namespace FlyPhotos.Display.Animators;
 
 /// <summary>An animation decoded on demand: updated to an elapsed time, it draws that moment's frame to its surface.</summary>
-public interface IAnimator : IDisposable
+internal interface IAnimator : IDisposable
 {
     uint PixelWidth { get; }
     uint PixelHeight { get; }

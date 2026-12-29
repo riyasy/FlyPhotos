@@ -327,6 +327,39 @@ public sealed class ColorManagementTests
         }
     }
 
+    /// <summary>A colour-converted sub-region APNG frame is drawn at its own size, though the texture it is in is canvas-sized.</summary>
+    [TestMethod]
+    public async Task A_colour_converted_apng_sub_region_frame_uses_patch_dimensions()
+    {
+        var toP3 = ColorTransform.Create(RgbSpace.Srgb, Space("DisplayP3-v4.icc"))!;
+        var bg = Windows.UI.Color.FromArgb(255, 230, 120, 40);
+        var patch = Windows.UI.Color.FromArgb(255, 40, 120, 230);
+        var bytes = PngBytes.BuildPng(PngBytes.Ihdr(40, 30), PngBytes.Actl(2),
+            PngBytes.Fctl(0, 40, 30, 0, 0, 10, 100, 0, 0), PngBytes.Chunk("IDAT", PngBytes.Pixels([bg.R, bg.G, bg.B], 40, 30)),
+            PngBytes.Fctl(1, 10, 10, 15, 10, 10, 100, 0, 0), PngBytes.Fdat(2, PngBytes.Pixels([patch.R, patch.G, patch.B], 10, 10)),
+            PngBytes.Chunk("IEND", []));
+
+        using var ctrl = new CanvasRenderTarget(TestGpu.Device, 1, 1, 96);
+        using var animator = await FlyPhotos.Display.Animators.PngAnimator.CreateAsync(bytes, ctrl, toP3);
+        await animator.UpdateAsync(TimeSpan.FromMilliseconds(150));
+
+        using var surface = new CanvasRenderTarget(TestGpu.Device, 40, 30, 96);
+        using (var ds = surface.CreateDrawingSession()) ds.DrawImage(animator.Surface);
+        var px = surface.GetPixelBytes();
+
+        byte[] expBg = [bg.B, bg.G, bg.R, 255];
+        byte[] expPatch = [patch.B, patch.G, patch.R, 255];
+        toP3.Apply(expBg, 1, 1);
+        toP3.Apply(expPatch, 1, 1);
+
+        int outer = (5 * 40 + 5) * 4;
+        int inner = (15 * 40 + 20) * 4; // inside (15..24, 10..19)
+        int edge = (19 * 40 + 24) * 4;  // bottom-right corner of the 10×10 patch
+        AssertNear((expBg[2], expBg[1], expBg[0]), (px[outer + 2], px[outer + 1], px[outer]), 1, "outside patch");
+        AssertNear((expPatch[2], expPatch[1], expPatch[0]), (px[inner + 2], px[inner + 1], px[inner]), 1, "inside patch");
+        AssertNear((expPatch[2], expPatch[1], expPatch[0]), (px[edge + 2], px[edge + 1], px[edge]), 1, "patch corner");
+    }
+
     /// <summary>nclx names primaries; the spaces stand in for the profiles of the same name.</summary>
     [TestMethod]
     public async Task The_nclx_spaces_match_their_profiles()

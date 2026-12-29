@@ -20,6 +20,17 @@ internal static class TestGpu
     public static CanvasBitmap Bitmap() => CanvasBitmap.CreateFromColors(Device, new Color[4], 2, 2);
     public static CanvasBitmap Bitmap(int width, int height) =>
         CanvasBitmap.CreateFromColors(Device, new Color[width * height], width, height);
+
+    public static Color[] Pixels(ICanvasImage image, int width, int height)
+    {
+        using var target = new CanvasRenderTarget(Device, width, height, 96);
+        using (var ds = target.CreateDrawingSession()) ds.DrawImage(image);
+        return target.GetPixelColors(0, 0, width, height);
+    }
+
+    /// <summary>An 8x1 image as letters: '.' transparent, 'g' green, 'b' blue, 'D' anything else.</summary>
+    public static string Row(ICanvasImage image) => string.Concat(Pixels(image, 8, 1).Select(c =>
+        c.A == 0 ? '.' : c.G > c.R && c.G > c.B ? 'g' : c.B > c.R ? 'b' : 'D'));
 }
 
 /// <summary>Thrown by a scripted decode, so the log check can tell it from a real bug.</summary>
