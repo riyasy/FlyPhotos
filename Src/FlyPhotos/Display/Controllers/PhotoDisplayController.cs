@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using FlyPhotos.Core;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.ImageReading;
+using FlyPhotos.Display.Sources;
 using FlyPhotos.Display.State;
 using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Services;
@@ -27,7 +28,7 @@ namespace FlyPhotos.Display.Controllers;
 /// <b>Threads.</b>
 /// <list type="bullet">
 ///   <item><b>UI thread</b>: every public method runs here, and it alone changes the list, <c>_nav</c> and what is on
-///     screen. List changes (delete, rename, Folder mode) take turns through <c>_listChangeGate</c>.</item>
+///     screen. List changes (delete, rename, source changes) take turns through <c>_listChangeGate</c>.</item>
 ///   <item><b>Startup thread</b>: lists the folder or Explorer view once (<see cref="DoStartupActivities"/>), then
 ///     hands the listing to the UI thread.</item>
 ///   <item><b>Prefetch thread</b>: the cache's own; it loads and unloads images and reports through
@@ -41,7 +42,7 @@ namespace FlyPhotos.Display.Controllers;
 /// <b>Leases.</b> Images are leased (<see cref="DisplayItem"/>): the item handed to the canvas carries its own lease,
 /// so the cache can unload a photo at any time without freeing what is on screen.
 /// </para>
-/// <para>Folder mode (a live folder, sibling-folder switching) is in PhotoDisplayController.Folder.cs.</para>
+/// <para>Live source updates and sibling switching are in PhotoDisplayController.Source.cs.</para>
 /// </summary>
 internal partial class PhotoDisplayController
 {
@@ -89,7 +90,7 @@ internal partial class PhotoDisplayController
     private readonly IThumbnailController _thumbNailController; // the strip: reads the list and _nav itself
     private readonly IPhotoDecoder _decoder;                  // decodes, disk cache, shared indicator items
     private readonly SynchronizationContext _ui;              // the UI thread, for PostToUi
-    private readonly bool _launchedExternally;                // opened from Explorer (picks the Explorer listing)
+    private readonly IPhotoSource _source;                    // owns initial listing, live changes, ordering, siblings
 
     // Where the viewer is (key snapshot + position), one reference so the thumbnail strip never sees a position
     // from another list. Written on the UI thread only; read by the strip on its render thread.
@@ -107,6 +108,9 @@ internal partial class PhotoDisplayController
     private MultiPagePosition? CurrentPage =>
         _canvasController.CurrentPage is { } page && page.PhotoKey == _nav.Key ? page : null;
 
+    /// <summary>Collection-level capabilities of the active photo source.</summary>
+    public PhotoSourceCapabilities SourceCapabilities => _source.Capabilities;
+
     // --- Initialization ---
 
     /// <summary>
@@ -121,18 +125,18 @@ internal partial class PhotoDisplayController
     /// threads is posted to it.
     /// </param>
     /// <param name="firstPhotoPath">The file Fly was opened with.</param>
-    /// <param name="launchedExternally">Opened from Explorer: the listing follows Explorer's view and order.</param>
+    /// <param name="source">Supplies the photo list, live updates, rename ordering, and sibling switching.</param>
     /// <param name="prefetch">How the prefetch cache runs; the default runs it on its own thread.</param>
     public PhotoDisplayController(ICanvasController canvasController, IThumbnailController thumbNailController,
-        IPhotoDecoder decoder, SynchronizationContext ui, string firstPhotoPath, bool launchedExternally,
+        IPhotoDecoder decoder, SynchronizationContext ui, string firstPhotoPath, IPhotoSource source,
         PrefetchOptions? prefetch = null)
     {
         _canvasController = canvasController;
         _thumbNailController = thumbNailController;
         _decoder = decoder;
         _ui = ui;
-        var firstPhotoPath1 = firstPhotoPath;
-        _launchedExternally = launchedExternally;
+        _source = source;
+        _source.Changed += Source_Changed;
 
         _cache = new PrefetchCache(_photoList.GetPhoto, decoder, prefetch);
         _cache.Loaded += OnLoaded;
@@ -144,7 +148,7 @@ internal partial class PhotoDisplayController
         _photoList.Initialize(new[] { firstPhotoPath });
         _nav = new NavState(_photoList.Keys, 0);
 
-        var thread = new Thread(() => { DoStartupActivities(firstPhotoPath1, _cts.Token); });
+        var thread = new Thread(() => DoStartupActivities(firstPhotoPath, _cts.Token)) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA); // This is needed for COM interaction.
         thread.Start();
     }
@@ -218,8 +222,8 @@ internal partial class PhotoDisplayController
         await openZoomAnimation;
     }
 
-    // Startup thread. Warms the disk cache, lists the files (single file / Folder mode / Explorer view), waits for the
-    // first photo to be on screen, builds the photos, and hands the listing to the UI thread (PublishListing).
+    // Startup thread. Warms the disk cache, lists the source on STA, waits for the first photo to be on screen,
+    // builds the photos, and hands the listing to the UI thread (PublishListing).
     private void DoStartupActivities(string selectedFilePath, CancellationToken token)
     {
         // Open the disk cache before the (possibly slow) listing, so the first photo's cache lookup doesn't pay
@@ -229,55 +233,62 @@ internal partial class PhotoDisplayController
 
         // Every way through ends in PublishListing, which starts navigation and loading: a listing that fails
         // leaves the opened photo alone in the list, never a viewer stuck before it.
-        IReadOnlyList<string> files;
+        SourceListing listing;
         try
         {
-            // Secondary instances only display the single opened image.
-            // No folder or Explorer-window discovery is performed.
-            if (AppConfig.Volatile.IsSecondaryInstance)
-                files = new[] { selectedFilePath };
-            else if (IsFolderMode)
-            {
-                _folder = new FolderSource();
-                _folder.Changed += Watcher_Changed;
-                files = _folder.ListAndWatch(selectedFilePath);
-            }
-            else
-                files = FileDiscovery.DiscoverFiles(selectedFilePath, _launchedExternally);
+            listing = _source.ListInitial(selectedFilePath);
         }
         catch (Exception ex)
         {
             Logger.Error(ex, "Listing failed; showing the opened photo alone");
-            files = new[] { selectedFilePath };
+            listing = new SourceListing(new[] { selectedFilePath }, 0);
         }
 
         // The opened photo gets the whole machine until it is on screen.
-        try { _firstPhotoLoadedTcs.Task.Wait(token); }
-        catch (Exception) { return; } // the window is closing
+        try
+        {
+            _firstPhotoLoadedTcs.Task.Wait(token);
+            token.ThrowIfCancellationRequested(); // Wait ignores the token once the photo has loaded
+        }
+        catch (Exception) { _source.Dispose(); return; } // closing: release the source after ListInitial finishes
 
         // The opened photo keeps its key (and what it has loaded) at its place in the listing. The photos are
         // made here, off the UI thread; the UI thread publishes them, since it alone moves the viewer.
         IReadOnlyList<int> keys;
         int position;
+        string? listedPath;
         try
         {
-            (files, position) = FileDiscovery.PlaceSelectedFile(selectedFilePath, files);
-            keys = _photoList.PrepareListing(files, position, _nav.Key);
+            position = listing.SelectedPosition;
+            // The listing may have matched by name alone, so another file's path must not reach delete or rename.
+            listedPath = listing.Files[position];
+            if (!StorageOps.IsSameFile(selectedFilePath, listedPath)) listedPath = null;
+            keys = _photoList.PrepareListing(listing.Files, position, _nav.Key);
         }
         catch (Exception ex)
         {
             Logger.Error(ex, "Building the listing failed; showing the opened photo alone");
             keys = _photoList.Keys; // still the startup list: the opened photo alone
             position = 0;
+            listedPath = null;
         }
-        PostToUi(() => PublishListing(keys, position));
+        PostToUi(() => PublishListing(keys, position, listedPath));
     }
 
     // UI thread. Swaps the startup list for the full listing; navigation, delete and rename start working here, and so
-    // does background loading.
-    private void PublishListing(IReadOnlyList<int> keys, int position)
+    // does background loading. listedPath is how the listing spells the opened photo's path; null keeps its own.
+    private void PublishListing(IReadOnlyList<int> keys, int position, string? listedPath)
     {
         if (_cts.IsCancellationRequested) return;
+        // Align the kept photo's path with the listing (e.g. UNC vs. mapped drive, or exact on-disk casing) so
+        // watcher renames and deletes match it.
+        if (listedPath != null && _photoList.GetPhoto(_nav.Key) is { } kept
+            && !string.Equals(kept.FilePath, listedPath, StringComparison.Ordinal))
+        {
+            var oldPath = kept.FilePath;
+            kept.Rename(listedPath);
+            _canvasController.OnPhotoRenamed(oldPath, listedPath);
+        }
         _photoList.Publish(keys);
         _nav = new NavState(keys, position);
         _initialFileListingCompleted = true;
@@ -285,10 +296,9 @@ internal partial class PhotoDisplayController
         UpdateFileNameAndDetails();
         FirstPhotoLoaded?.Invoke();
 
-        // Secondary instances skip all background caching.
-        if (AppConfig.Volatile.IsSecondaryInstance) return;
-        _cache.Start(_nav);
-        _listingReady.TrySetResult(); // Folder mode's watcher batches may now apply
+        if (_source.Capabilities.HasFlag(PhotoSourceCapabilities.BackgroundCaching))
+            _cache.Start(_nav);
+        _listingReady.TrySetResult(); // queued source changes may now apply
     }
 
     // --- Cache events & display sync ---
@@ -544,25 +554,27 @@ internal partial class PhotoDisplayController
     // --- Deletion ---
 
     /// <summary>
-    /// Whether delete may run now: the listing is published, no burst is on, and the HQ is on screen (the user sees
-    /// what they delete). On false the caller tells the user to wait.
+    /// Whether delete may run now: the source allows modification, the listing is published, no burst is on,
+    /// and the HQ is on screen. On false the caller tells the user to wait.
     /// </summary>
     public bool CanDeleteCurrentPhoto() => CanModifyCurrentPhoto();
 
     private bool CanModifyCurrentPhoto() =>
-        _initialFileListingCompleted && !IsBurst() && _displayed.Level == DisplayLevel.Hq;
+        _source.Capabilities.HasFlag(PhotoSourceCapabilities.AllowModify)
+        && _initialFileListingCompleted && !IsBurst() && _displayed.Level == DisplayLevel.Hq;
 
     /// <summary>
-    /// Deletes the photo on screen (to the Recycle Bin when possible) and shows the next one, else the previous one.
+    /// Deletes the photo on screen (if <paramref name="expectedKey"/> still matches) and moves to a neighbour.
     /// <see cref="DeleteResult.IsLastPhoto"/> tells the window to close when it was the only photo.
     /// </summary>
-    public async Task<DeleteResult> DeleteCurrentPhoto()
+    /// <param name="expectedKey"><see cref="CurrentPhotoKey"/> from when the user asked, before any confirmation.</param>
+    public async Task<DeleteResult> DeleteCurrentPhoto(int expectedKey)
     {
-        // Serialized with Folder mode list changes, which also move the current photo.
+        // Serialized with source list changes, which also move the current photo.
         await _listChangeGate.WaitAsync();
         try
         {
-            return await DeleteCurrentPhotoCore();
+            return await DeleteCurrentPhotoCore(expectedKey);
         }
         finally
         {
@@ -570,9 +582,13 @@ internal partial class PhotoDisplayController
         }
     }
 
-    // UI thread, inside _listChangeGate. Deletes the file, then removes it from the list as a Folder mode removal would.
-    private async Task<DeleteResult> DeleteCurrentPhotoCore()
+    // UI thread, inside _listChangeGate. Deletes the file if it is still the photo on screen, then removes it.
+    private async Task<DeleteResult> DeleteCurrentPhotoCore(int expectedKey)
     {
+        // Closing, or another change (folder switch, watcher batch, navigation) moved the viewer before delete's turn.
+        if (_cts.IsCancellationRequested || _nav.Key != expectedKey)
+            return new DeleteResult(false, false, aborted: true);
+
         // --- Step 1: Guard Clauses and State Capture ---
         var keyToDelete = _nav.Key;
         int currentPosition = _nav.Position;
@@ -598,7 +614,7 @@ internal partial class PhotoDisplayController
         // app close will crash as the draw call will try to display disposed canvas bitmaps.
         if (_photoList.Keys.Count <= 1) return new DeleteResult(true, true);
 
-        // Same path as a Folder mode removal: the next photo is shown, else the previous one.
+        // Same path as a live source removal: the next photo is shown, else the previous one.
         await ApplyListChangeAsync(ListChangeBatch.Remove(deletedPath), goToFirst: false);
         return new DeleteResult(true, false);
     }
@@ -606,7 +622,10 @@ internal partial class PhotoDisplayController
     /// <summary>Deletes a file from disk (to the Recycle Bin). Tests swap it, so they don't fill the Recycle Bin.</summary>
     internal Func<string, Task<DeleteResult>> DeleteFile { get; set; } = StorageOps.DeleteFileFromDisk;
 
-    // --- List changes (delete, Folder mode) ---
+    /// <summary>Renames a file on disk. Tests may swap it to test serialization without touching disk.</summary>
+    internal Func<string, string, Task<RenameResult>> RenameFile { get; set; } = StorageOps.RenameFileOnDisk;
+
+    // --- List changes ---
 
     // Serializes everything that mutates the list on the UI thread: delete, rename, watcher batches, folder switches.
     // They all await (a disk operation, a folder listing), so without it a second change could start inside the first.
@@ -629,7 +648,12 @@ internal partial class PhotoDisplayController
         var removed = _photoList.ApplyChanges(batch, currentKey,
             onRenamed: _canvasController.OnPhotoRenamed);
         var keys = _photoList.Keys;
-        if (ReferenceEquals(keys, oldKeys)) return; // nothing actually changed
+        if (ReferenceEquals(keys, oldKeys))
+        {
+            // Renamed in place: only the displayed name changed.
+            if (_photoList.GetPhoto(currentKey)?.FilePath != currentPath) UpdateFileNameAndDetails();
+            return;
+        }
 
         // Detach removed photos from the cache and the dictionary BEFORE navigating: the window move below
         // releases whatever loaded photo falls outside the new window, and removed photos are released by
@@ -675,6 +699,7 @@ internal partial class PhotoDisplayController
     /// </summary>
     public async Task<RenameResult> RenameCurrentPhoto(string newFileName)
     {
+        // Picked before waiting on the gate so navigation or a folder switch meanwhile cannot rename another photo.
         var currentKey = _nav.Key;
         if (_photoList.GetPhoto(currentKey) is not { } photo)
         {
@@ -682,32 +707,21 @@ internal partial class PhotoDisplayController
             return new RenameResult(false, "App - Inconsistent State");
         }
 
-        var oldPath = photo.FilePath;
-        var newPath = Path.Combine(Path.GetDirectoryName(oldPath) ?? "", newFileName);
-        var result = await StorageOps.RenameFileOnDisk(oldPath, newPath);
-        if (!result.Success) return result;
-
-        if (_folder == null)
-        {
-            // Explorer mode: the list keeps Explorer's order, so the photo stays where it is.
-            photo.Rename(newPath);
-            _canvasController.OnPhotoRenamed(oldPath, newPath);
-            UpdateFileNameAndDetails();
-            return result;
-        }
-
-        // Folder mode: the photo moves to its new sorted position, through the same path as an external
-        // rename (the watcher's own report of this rename then finds nothing left to do).
         await _listChangeGate.WaitAsync();
         try
         {
-            await ApplyListChangeAsync(_folder.Rename(oldPath, newPath), goToFirst: false);
+            if (_cts.IsCancellationRequested) return new RenameResult(false, aborted: true);
+            var oldPath = photo.FilePath;
+            var newPath = Path.Combine(Path.GetDirectoryName(oldPath) ?? "", newFileName);
+            var result = await RenameFile(oldPath, newPath);
+            if (result.Success && !_cts.IsCancellationRequested)
+                await ApplyListChangeAsync(_source.OnItemRenamed(oldPath, newPath), goToFirst: false);
+            return result;
         }
         finally
         {
             _listChangeGate.Release();
         }
-        return result;
     }
 
     // --- Clipboard ---
@@ -731,6 +745,9 @@ internal partial class PhotoDisplayController
 
     /// <summary>The path of the photo on screen.</summary>
     public string GetFullPathCurrentFile() => _photoList[_nav.Key].FilePath;
+
+    /// <summary>Stable key of the photo on screen (never reused; survives renames of the same photo).</summary>
+    public int CurrentPhotoKey => _nav.Key;
 
     /// <summary>Whether the on-screen photo is a RAW file. Lock-free read; safe to call cross-thread.</summary>
     public bool CurrentPhotoIsRaw =>
@@ -768,7 +785,8 @@ internal partial class PhotoDisplayController
         if (_cts.IsCancellationRequested) return;
         _cts.Cancel();
         _firstPhotoLoadedTcs.TrySetCanceled();
-        DisposeFolderMode();
+        _source.Changed -= Source_Changed;
+        _source.Dispose();
         _cache.Dispose(); // first: once its thread has stopped, nothing else stores into the slots retired below
         foreach (int key in _photoList.Keys) _photoList.GetPhoto(key)?.Slots.Retire();
         Logger.Info("PhotoDisplayController disposed.");

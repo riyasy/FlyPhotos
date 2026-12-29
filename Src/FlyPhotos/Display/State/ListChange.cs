@@ -6,6 +6,25 @@ using FlyPhotos.Services;
 namespace FlyPhotos.Display.State;
 
 /// <summary>
+/// One list change for <see cref="PhotoList.ApplyChanges"/>: removals, renames (old -&gt; new), and additions.
+/// <paramref name="Order"/> may be null only when <paramref name="Added"/> is empty (removals and in-place renames).
+/// </summary>
+internal sealed record ListChangeBatch(Predicate<string> IsRemoved, IReadOnlyDictionary<string, string>? Renamed,
+    IReadOnlyList<string> Added, IComparer<string>? Order)
+{
+    /// <summary>The file at <paramref name="path"/> is gone (deleted in Fly).</summary>
+    public static ListChangeBatch Remove(string path) =>
+        new(p => p.Equals(path, StringComparison.OrdinalIgnoreCase), null, Array.Empty<string>(), null);
+
+    /// <summary>Updates one item's path (in place when <paramref name="order"/> is null, else sorted).</summary>
+    public static ListChangeBatch Rename(string oldPath, string newPath, IComparer<string>? order = null) =>
+        new(static _ => false,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [oldPath] = newPath },
+            Array.Empty<string>(),
+            order);
+}
+
+/// <summary>
 /// The rules for changing the photo list while it is open (a <b>list change</b>): which items survive, which
 /// are renamed in place, which paths are genuinely new, and where the viewer lands afterwards. Pure — no
 /// photos, bitmaps or threads — so every edge case is unit tested; <see cref="PhotoList"/> supplies the
@@ -13,21 +32,13 @@ namespace FlyPhotos.Display.State;
 /// </summary>
 internal static class ListChange
 {
-    /// <summary>The outcome of <see cref="Apply{T}"/>: the new order, the removed items, and whether anything changed.</summary>
+    /// <summary>The outcome of <see cref="Apply{T}"/>: the new order, the removed items, and whether list membership or order changed (false for in-place renames).</summary>
     public readonly record struct Result<T>(List<T> Items, List<T> Removed, bool Changed);
 
     /// <summary>
-    /// Applies one change batch to <paramref name="current"/> (sorted by <paramref name="order"/> whenever
-    /// something is renamed or added):
-    /// <list type="number">
-    ///   <item>drops every item whose path <paramref name="isRemoved"/> flags;</item>
-    ///   <item>renames the items <paramref name="renamed"/> maps (old path -> new path) — the same item, moved to
-    ///     its new sorted position;</item>
-    ///   <item>creates items for <paramref name="addedSorted"/> (sorted by <paramref name="order"/>) and inserts
-    ///     them at their sorted positions, skipping paths already present or repeated in the batch.</item>
-    /// </list>
-    /// Paths compare case-insensitively, as Windows does. If the batch would leave nothing, the item
-    /// <paramref name="isKeep"/> picks is kept, so the viewer always has something to show.
+    /// Applies removals, renames (in place when <paramref name="order"/> is null, else re-sorted), and sorted
+    /// additions to <paramref name="current"/>. Paths compare case-insensitively; if nothing would remain, the
+    /// <paramref name="isKeep"/> item is retained.
     /// </summary>
     public static Result<T> Apply<T>(IReadOnlyList<T> current, Func<T, string> pathOf,
         Predicate<string> isRemoved, IReadOnlyDictionary<string, string>? renamed, IReadOnlyList<string> addedSorted,
@@ -36,6 +47,14 @@ internal static class ListChange
         var removed = new List<T>();
         var survivors = new List<T>(current.Count);
         var moved = new List<T>();
+        // When renaming in place (order == null), drop any listed item overwritten by another listed item's rename
+        // so the list never ends up with duplicate paths.
+        HashSet<string>? overwritten = null;
+        if (order == null && renamed is { Count: > 0 })
+            foreach (var item in current)
+                if (renamed.TryGetValue(pathOf(item), out var target))
+                    (overwritten ??= new(StringComparer.OrdinalIgnoreCase)).Add(target);
+
         // Sized by the additions, not the list: a path still listed is crossed off, the rest are new.
         var newPaths = new HashSet<string>(addedSorted, StringComparer.OrdinalIgnoreCase);
         foreach (var item in current)
@@ -50,7 +69,12 @@ internal static class ListChange
             {
                 rename(item, newPath);
                 path = newPath;
-                moved.Add(item);
+                (order != null ? moved : survivors).Add(item);
+            }
+            else if (overwritten?.Contains(path) == true)
+            {
+                removed.Add(item);
+                continue;
             }
             else survivors.Add(item);
             if (newPaths.Count > 0) newPaths.Remove(path);

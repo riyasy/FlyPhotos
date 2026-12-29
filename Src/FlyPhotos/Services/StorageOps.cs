@@ -260,6 +260,29 @@ internal class StorageOps
     });
 
     /// <summary>
+    /// Whether two paths lead to the same file, e.g. through a mapped drive and its network path. False when that
+    /// can't be confirmed. Opens both files, so not for the UI thread.
+    /// </summary>
+    public static bool IsSameFile(string pathA, string pathB)
+    {
+        if (pathA.Equals(pathB, StringComparison.OrdinalIgnoreCase)) return true;
+        try
+        {
+            return FinalPath(pathA) is { } a && a.Equals(FinalPath(pathB), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        static string? FinalPath(string path)
+        {
+            using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return Win32Methods.GetFinalPath(handle);
+        }
+    }
+
+    /// <summary>
     /// Determines if a file should be buffered into RAM.
     /// Returns true for UNC paths (\\server) and Mapped Network Drives (Z:\).
     /// </summary>

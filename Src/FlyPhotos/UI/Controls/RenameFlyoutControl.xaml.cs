@@ -97,7 +97,7 @@ public sealed partial class RenameFlyoutControl : UserControl
         {
             _flyout?.Hide();
         }
-        else
+        else if (!result.Aborted)
         {
             Logger.Error($"Rename failed: {result.FailMessage}");
             await ShrugAsync();

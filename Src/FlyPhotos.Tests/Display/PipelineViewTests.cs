@@ -1,5 +1,6 @@
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.Canvas;
+using FlyPhotos.Display.Sources;
 using FlyPhotos.Display.State;
 using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Tests.Display.Harness;
@@ -42,9 +43,10 @@ public sealed class PipelineViewTests
         public float ZoomedScale;
         public Point ZoomedPos, ZoomedCentre;
 
-        public Rig(PanZoomBehaviourOnNavigation mode, int hqHalf, ListSource source, bool halfHq, int photos, int openAt)
+        public Rig(PanZoomBehaviourOnNavigation mode, int hqHalf, ListSource source, bool halfHq, int photos, int openAt,
+            IPhotoSource? photoSource = null)
         {
-            H = new DisplayHarness(photos: photos, openAt: openAt, hqHalf: hqHalf, source: source);
+            H = new DisplayHarness(photos: photos, openAt: openAt, hqHalf: hqHalf, source: source, photoSource: photoSource);
             AppConfig.Settings.PanZoomBehaviourOnNavigation = mode;
             (Mode, HalfHq) = (mode, halfHq);
             H.Decoder.Sizes = halfHq ? HalfSizeHq : SameSizeHq;
@@ -201,7 +203,7 @@ public sealed class PipelineViewTests
         r.ZoomAndPan();
 
         DeleteResult? result = null;
-        r.H.Run(async () => result = await r.H.Controller.DeleteCurrentPhoto());
+        r.H.Run(async () => result = await r.H.Controller.DeleteCurrentPhoto(r.H.Controller.CurrentPhotoKey));
         Assert.IsTrue(result!.DeleteSuccess);
         r.Settle();
         Assert.AreEqual("img_00004.jpg", r.H.CurrentName);
@@ -305,23 +307,15 @@ public sealed class PipelineViewTests
     [DynamicData(nameof(Rows))]
     public void SecondaryInstance_NavigationLeavesTheView(PanZoomBehaviourOnNavigation mode, int hqHalf, ListSource source, bool halfHq)
     {
-        AppConfig.Volatile.IsSecondaryInstance = true;
-        try
-        {
-            using var r = new Rig(mode, hqHalf, source, halfHq, photos: 5, openAt: 2).Open();
-            r.ZoomAndPan();
-            r.H.Next();
-            r.H.Prev();
-            r.H.Brake();
-            r.Settle();
-            Assert.AreEqual(1, r.H.Nav.Keys.Count, "only the opened photo");
-            Near(r.ZoomedScale, r.V.View.Scale, 1e-6, "scale");
-            Assert.AreEqual(1, r.H.Canvas.History.Select(i => i.Photo).Distinct().Count(), "nothing else shown");
-        }
-        finally
-        {
-            AppConfig.Volatile.IsSecondaryInstance = false;
-        }
+        using var r = new Rig(mode, hqHalf, source, halfHq, photos: 5, openAt: 2, photoSource: new SingleFileSource()).Open();
+        r.ZoomAndPan();
+        r.H.Next();
+        r.H.Prev();
+        r.H.Brake();
+        r.Settle();
+        Assert.AreEqual(1, r.H.Nav.Keys.Count, "only the opened photo");
+        Near(r.ZoomedScale, r.V.View.Scale, 1e-6, "scale");
+        Assert.AreEqual(1, r.H.Canvas.History.Select(i => i.Photo).Distinct().Count(), "nothing else shown");
     }
 
     /// <summary>Switching to a sibling folder and returning still restores remembered views (PerPhotoViewStore stays on paths).</summary>

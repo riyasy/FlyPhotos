@@ -15,7 +15,7 @@ public sealed class DeleteAndRenameTests
     private static DeleteResult Delete(DisplayHarness h)
     {
         DeleteResult? result = null;
-        h.Run(async () => result = await h.Controller.DeleteCurrentPhoto());
+        h.Run(async () => result = await h.Controller.DeleteCurrentPhoto(h.Controller.CurrentPhotoKey));
         return result!;
     }
 
@@ -120,7 +120,7 @@ public sealed class DeleteAndRenameTests
         h.Controller.DeleteFile = _ => onDisk.Task;
         h.Open();
 
-        var delete = h.Controller.DeleteCurrentPhoto();
+        var delete = h.Controller.DeleteCurrentPhoto(h.Controller.CurrentPhotoKey);
         var change = h.Controller.ChangeListAsync(ListChangeBatch.Remove(h.PathOf(4))); // e.g. a watcher batch
         h.Ui.RunPending();
         Assert.IsFalse(change.IsCompleted, "waits for the delete");
@@ -148,6 +148,7 @@ public sealed class DeleteAndRenameTests
         h.Controller.FileNameOrDetailsChanged += details.Add;
         var photo = h.Current;
         var oldPath = photo.FilePath;
+        var keysBefore = h.Nav.Keys;
 
         RenameResult? result = null;
         h.Run(async () => result = await h.Controller.RenameCurrentPhoto("zzz.jpg"));
@@ -155,6 +156,7 @@ public sealed class DeleteAndRenameTests
         Assert.IsTrue(result!.Success, result.FailMessage);
         var newPath = Path.Combine(h.PhotoFolder, "zzz.jpg");
         Assert.AreSame(photo, h.Current, "the same photo, key and images");
+        Assert.AreSame(keysBefore, h.Nav.Keys, "in-place rename keeps the same key list reference");
         Assert.AreEqual(newPath, photo.FilePath);
         Assert.AreEqual(1, h.Nav.Position, "Explorer's order is kept: no move to a sorted place");
         Assert.IsTrue(File.Exists(newPath) && !File.Exists(oldPath), "renamed on disk");
@@ -234,6 +236,182 @@ public sealed class DeleteAndRenameTests
         // The failure message comes from the app's resources, which the test process may not load; if so it is
         // logged as an error and reported with the exception's message instead. Either way it is a failed rename.
         h.Log.Errors.Clear();
+        h.CheckInvariants();
+    }
+
+    [TestMethod]
+    public void Rename_waiting_behind_a_held_gate_renames_the_original_photo_not_the_one_navigated_to()
+    {
+        using var h = new DisplayHarness(photos: 5, openAt: 1);
+        var deleteHold = new TaskCompletionSource<DeleteResult>();
+        h.Controller.DeleteFile = _ => deleteHold.Task;
+        var renamedPairs = new List<(string Old, string New)>();
+        h.Controller.RenameFile = (o, n) =>
+        {
+            renamedPairs.Add((o, n));
+            return Task.FromResult(new RenameResult(true));
+        };
+        h.Open();
+        var otherPath = h.PathOf(2);
+
+        // Hold _listChangeGate with a delete of photo 1, navigate to photo 2, then queue rename on photo 2,
+        // then move to photo 3 before the gate releases.
+        var deleting = h.Controller.DeleteCurrentPhoto(h.Controller.CurrentPhotoKey);
+        h.Next(); // now showing img_00002.jpg
+        var renaming = h.Controller.RenameCurrentPhoto("picked_for_2.jpg");
+        h.Next(); // now showing img_00003.jpg while rename is still waiting for the gate
+
+        deleteHold.SetResult(new DeleteResult(true, false));
+        h.RunUntil(() => deleting.IsCompleted && renaming.IsCompleted, "delete and rename", stepCache: false);
+
+        Assert.AreEqual(1, renamedPairs.Count);
+        Assert.AreEqual(otherPath, renamedPairs[0].Old, "renamed the photo that was on screen when rename began");
+        Assert.AreEqual(Path.Combine(h.PhotoFolder, "picked_for_2.jpg"), renamedPairs[0].New);
+        Assert.AreEqual("img_00003.jpg", h.CurrentName, "photo 3 was not touched");
+        h.Settle();
+        h.CheckInvariants();
+    }
+
+    [TestMethod]
+    public void Rename_waiting_behind_a_folder_switch_does_not_rename_a_file_in_the_new_folder()
+    {
+        using var h = new DisplayHarness(photos: 3, openAt: 0, source: ListSource.Folder);
+        var nextDir = Directory.CreateDirectory(Path.Combine(h.Folder, "c_photos")).FullName;
+        File.WriteAllBytes(Path.Combine(nextDir, "c1.jpg"), []);
+        var renamedPairs = new List<(string Old, string New)>();
+        h.Controller.RenameFile = (o, n) =>
+        {
+            renamedPairs.Add((o, n));
+            return Task.FromResult(new RenameResult(true));
+        };
+        h.Open();
+        var originalPath = h.Current.FilePath;
+
+        var switching = h.Controller.TryOpenSiblingFolderAsync(NavDirection.Next);
+        var renaming = h.Controller.RenameCurrentPhoto("old_folder_name.jpg");
+        h.RunUntil(() => switching.IsCompleted && renaming.IsCompleted, "switch and rename", stepCache: false);
+
+        Assert.AreEqual(1, renamedPairs.Count);
+        Assert.AreEqual(originalPath, renamedPairs[0].Old, "never renames c1.jpg in the switched-to folder");
+        Assert.AreEqual("c1.jpg", h.CurrentName);
+        h.Advance(500);
+        h.Settle();
+        h.CheckInvariants();
+    }
+
+    [TestMethod]
+    public void Closing_while_a_rename_is_on_disk_does_not_mutate_the_disposed_controller()
+    {
+        using var h = new DisplayHarness(photos: 3, openAt: 1);
+        var diskRename = new TaskCompletionSource<RenameResult>();
+        h.Controller.RenameFile = (_, _) => diskRename.Task;
+        h.Open();
+        var oldPath = h.Current.FilePath;
+
+        var renaming = h.Controller.RenameCurrentPhoto("after_close.jpg");
+        h.Controller.Dispose();
+        diskRename.SetResult(new RenameResult(true));
+        h.RunUntil(() => renaming.IsCompleted, "rename finished", stepCache: false);
+
+        Assert.IsTrue(renaming.Result.Success);
+        Assert.AreEqual(oldPath, h.Current.FilePath, "list untouched after dispose");
+        Assert.AreEqual(0, h.Canvas.Renames.Count);
+    }
+
+    [TestMethod]
+    public void Closing_while_a_rename_waits_on_the_gate_returns_aborted_without_touching_disk()
+    {
+        using var h = new DisplayHarness(photos: 3, openAt: 1);
+        var deleteHold = new TaskCompletionSource<DeleteResult>();
+        h.Controller.DeleteFile = _ => deleteHold.Task;
+        int renameCalls = 0;
+        h.Controller.RenameFile = (_, _) =>
+        {
+            renameCalls++;
+            return Task.FromResult(new RenameResult(true));
+        };
+        h.Open();
+
+        var deleting = h.Controller.DeleteCurrentPhoto(h.Controller.CurrentPhotoKey);
+        var renaming = h.Controller.RenameCurrentPhoto("after_close.jpg");
+        h.Controller.Dispose();
+        deleteHold.SetResult(new DeleteResult(false, false, aborted: true));
+        h.RunUntil(() => deleting.IsCompleted && renaming.IsCompleted, "delete and rename finished", stepCache: false);
+
+        Assert.IsFalse(renaming.Result.Success);
+        Assert.IsTrue(renaming.Result.Aborted, "closing while waiting reports aborted so UI shows no error dialog");
+        Assert.AreEqual("", renaming.Result.FailMessage);
+        Assert.AreEqual(0, renameCalls, "disk rename must not run after close");
+    }
+
+    [TestMethod]
+    public void Delete_aborts_when_viewer_moved_before_confirm_completed()
+    {
+        using var h = new DisplayHarness(photos: 5, openAt: 1);
+        var deleted = DeleteSucceeds(h);
+        h.Open();
+        var capturedKey = h.Controller.CurrentPhotoKey;
+
+        // Viewer moved (e.g. watcher batch or navigation) while confirmation dialog was open.
+        h.Next();
+        DeleteResult? result = null;
+        h.Run(async () => result = await h.Controller.DeleteCurrentPhoto(capturedKey));
+
+        Assert.IsTrue(result!.Aborted, "delete must abort when another photo is now showing");
+        Assert.IsFalse(result.DeleteSuccess);
+        Assert.IsFalse(result.IsLastPhoto);
+        Assert.AreEqual(0, deleted.Count, "wrong photo must not be deleted");
+        Assert.AreEqual("img_00002.jpg", h.CurrentName);
+        Assert.AreEqual(5, h.Nav.Keys.Count);
+        h.CheckInvariants();
+    }
+
+    [TestMethod]
+    public void Delete_arriving_while_rename_holds_gate_waits_and_deletes_the_renamed_file()
+    {
+        using var h = new DisplayHarness(photos: 5, openAt: 1);
+        var diskRename = new TaskCompletionSource<RenameResult>();
+        h.Controller.RenameFile = (_, _) => diskRename.Task;
+        var deleted = DeleteSucceeds(h);
+        h.Open();
+
+        var renaming = h.Controller.RenameCurrentPhoto("renamed_before_delete.jpg");
+        var deleting = h.Controller.DeleteCurrentPhoto(h.Controller.CurrentPhotoKey);
+        h.Ui.RunPending();
+        Assert.IsFalse(deleting.IsCompleted, "delete waits for rename to finish");
+
+        diskRename.SetResult(new RenameResult(true));
+        h.RunUntil(() => renaming.IsCompleted && deleting.IsCompleted, "rename then delete", stepCache: false);
+
+        Assert.IsTrue(renaming.Result.Success);
+        Assert.IsTrue(deleting.Result.DeleteSuccess);
+        CollectionAssert.AreEqual(new[] { Path.Combine(h.PhotoFolder, "renamed_before_delete.jpg") }, deleted);
+        Assert.AreEqual(4, h.Nav.Keys.Count);
+        Assert.AreEqual("img_00002.jpg", h.CurrentName);
+        h.Settle();
+        h.CheckInvariants();
+    }
+
+    [TestMethod]
+    public void Delete_waiting_behind_a_switch_to_a_single_photo_folder_aborts_without_closing()
+    {
+        using var h = new DisplayHarness(photos: 3, openAt: 0, source: ListSource.Folder);
+        var nextDir = Directory.CreateDirectory(Path.Combine(h.Folder, "c_photos")).FullName;
+        File.WriteAllBytes(Path.Combine(nextDir, "only.jpg"), []);
+        var deleted = DeleteSucceeds(h);
+        h.Open();
+
+        var switching = h.Controller.TryOpenSiblingFolderAsync(NavDirection.Next);
+        var deleting = h.Controller.DeleteCurrentPhoto(h.Controller.CurrentPhotoKey);
+        h.RunUntil(() => switching.IsCompleted && deleting.IsCompleted, "switch then delete", stepCache: false);
+
+        Assert.IsTrue(deleting.Result.Aborted);
+        Assert.IsFalse(deleting.Result.DeleteSuccess);
+        Assert.IsFalse(deleting.Result.IsLastPhoto, "must not treat the new 1-photo folder as deleting the last photo");
+        Assert.AreEqual(0, deleted.Count);
+        Assert.AreEqual("only.jpg", h.CurrentName);
+        h.Advance(500);
+        h.Settle();
         h.CheckInvariants();
     }
 }

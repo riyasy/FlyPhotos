@@ -30,7 +30,9 @@ internal sealed record FolderChanges(IReadOnlyList<FileStamp> Added, IReadOnlyLi
 /// <para>
 /// Paths in a batch are reported as seen: a removed path may not be in the consumer's list (Fly's own
 /// delete), and an added path may already be in it (a file listed and then reported). The consumer
-/// ignores both. Removals are applied before additions, so a file replaced in place comes back fresh.
+/// ignores both. Removals are applied before additions, so in Folder mode a file replaced in place comes
+/// back fresh. With <c>probeAdditions: false</c> (Explorer mode), new files are neither probed nor
+/// reported on their own; they only settle to cancel in-place or backup-rename saves in the same batch.
 /// </para>
 /// <para>
 /// Threads: the <see cref="FileSystemWatcher"/> raises its events on thread-pool threads, possibly several at once;
@@ -45,6 +47,8 @@ internal sealed class FolderWatcher : IDisposable
     private readonly Func<string, bool> _isSupported;
     // How long a new file must go without events before it is reported; also the batch interval.
     private readonly int _quietMs;
+    // False in Explorer mode: skip file probing and drop add-only batches (new files only cancel saves).
+    private readonly bool _probeAdditions;
     // One-shot timer that runs Flush; armed by the first event of a batch (ArmTimer).
     private readonly Timer _timer;
     // Guards everything below.
@@ -74,20 +78,27 @@ internal sealed class FolderWatcher : IDisposable
 
     /// <param name="isSupported">Whether a path has a supported image extension.</param>
     /// <param name="quietMs">How long a new file must go without further events before it is reported.</param>
-    public FolderWatcher(string folder, Func<string, bool> isSupported, int quietMs = 300)
+    /// <param name="probeAdditions">
+    /// True (Folder mode) to probe and report new files with sort stamps; false (Explorer mode) to skip probing
+    /// and suppress add-only batches.
+    /// </param>
+    public FolderWatcher(string folder, Func<string, bool> isSupported, int quietMs = 300, bool probeAdditions = true)
     {
         Folder = folder;
         _isSupported = isSupported;
         _quietMs = quietMs;
+        _probeAdditions = probeAdditions;
         _timer = new Timer(_ => Flush());
         _watcher = new FileSystemWatcher(folder)
         {
             IncludeSubdirectories = false,
-            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
+            NotifyFilter = probeAdditions
+                ? NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size
+                : NotifyFilters.FileName,
             InternalBufferSize = 64 * 1024
         };
         _watcher.Created += OnCreatedOrChanged;
-        _watcher.Changed += OnCreatedOrChanged;
+        if (probeAdditions) _watcher.Changed += OnCreatedOrChanged;
         _watcher.Deleted += OnDeleted;
         _watcher.Renamed += OnRenamed;
         _watcher.Error += OnError;
@@ -222,15 +233,27 @@ internal sealed class FolderWatcher : IDisposable
         }
 
         // Probing opens files, so it runs outside the lock; events keep arriving meanwhile. A file that is
-        // ready or gone is settled; one still being written stays pending for the next tick.
+        // ready or gone is settled; one still being written stays pending for the next tick. When not probing
+        // (Explorer mode), quiet candidates settle immediately without touching the disk.
         List<(string Path, long Tick, FileStamp? Stamp)>? settled = null;
         if (candidates != null)
-            foreach (var (path, tick) in candidates)
+        {
+            if (_probeAdditions)
             {
-                var result = Probe(path, out var stamp);
-                if (result == ProbeResult.Busy) continue;
-                (settled ??= []).Add((path, tick, result == ProbeResult.Ready ? stamp : null));
+                foreach (var (path, tick) in candidates)
+                {
+                    var result = Probe(path, out var stamp);
+                    if (result == ProbeResult.Busy) continue;
+                    (settled ??= []).Add((path, tick, result == ProbeResult.Ready ? stamp : null));
+                }
             }
+            else
+            {
+                settled = new List<(string, long, FileStamp?)>(candidates.Count);
+                foreach (var (path, tick) in candidates)
+                    settled.Add((path, tick, new FileStamp(path, 0, 0, 0)));
+            }
+        }
 
         List<FileStamp>? ready = null;
         FolderChanges? changes = null;
@@ -253,17 +276,26 @@ internal sealed class FolderWatcher : IDisposable
             foreach (var p in _pendingRemoves)
                 if (!_pendingAdds.ContainsKey(p)) removed.Add(p);
             foreach (var p in removed) _pendingRemoves.Remove(p);
+            // A rename whose original path is being re-created (backup-rename save: a -> a_backup, then write a)
+            // waits for the new file too, so both arrive in one batch.
             var renamed = new List<FileRename>(_pendingRenames.Count);
+            List<string>? flushedRenames = null;
             foreach (var (current, original) in _pendingRenames)
+            {
+                if (_pendingAdds.ContainsKey(original)) continue;
+                (flushedRenames ??= []).Add(current);
                 // a->b->a is no change; a case-only rename (a.png -> A.png) is one, so compare exactly.
                 if (!current.Equals(original, StringComparison.Ordinal))
                     renamed.Add(new FileRename(original, current));
-            _pendingRenames.Clear();
-            if (ready != null || removed.Count > 0 || renamed.Count > 0)
+            }
+            if (flushedRenames != null)
+                foreach (var current in flushedRenames)
+                    _pendingRenames.Remove(current);
+            if ((_probeAdditions && ready != null) || removed.Count > 0 || renamed.Count > 0)
                 changes = new FolderChanges(ready ?? [], removed, renamed, Rescan: false);
 
             // An OnError during the probe found the timer armed, so its rescan is armed here.
-            if (_rescan || _pendingAdds.Count > 0 || _pendingRemoves.Count > 0) ArmTimer();
+            if (_rescan || _pendingAdds.Count > 0 || _pendingRemoves.Count > 0 || _pendingRenames.Count > 0) ArmTimer();
         }
 
         if (changes != null) Changed?.Invoke(this, changes);

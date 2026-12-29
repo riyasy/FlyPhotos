@@ -22,13 +22,14 @@ public sealed class ListChangeTests
     private static List<Item> Items(params string[] paths) => paths.Select(p => new Item(p)).ToList();
 
     private static ListChange.Result<Item> Apply(List<Item> current, string[]? removed = null,
-        Dictionary<string, string>? renamed = null, string[]? added = null, Item? keep = null)
+        Dictionary<string, string>? renamed = null, string[]? added = null, Item? keep = null, bool inPlace = false)
     {
         var removedSet = new HashSet<string>(removed ?? [], StringComparer.OrdinalIgnoreCase);
         var renamedMap = renamed == null ? null : new Dictionary<string, string>(renamed, StringComparer.OrdinalIgnoreCase);
         var addedSorted = (added ?? []).ToArray();
         Array.Sort(addedSorted, Order);
-        return ListChange.Apply(current, i => i.Path, removedSet.Contains, renamedMap, addedSorted, Order,
+        return ListChange.Apply(current, i => i.Path, removedSet.Contains, renamedMap, addedSorted,
+            inPlace ? null : Order,
             create: p => new Item(p), rename: (i, p) => i.Path = p, isKeep: i => ReferenceEquals(i, keep));
     }
 
@@ -166,6 +167,51 @@ public sealed class ListChangeTests
             create: p => new Item(p), rename: (i, p) => i.Path = p, isKeep: _ => false);
 
         CollectionAssert.AreEqual(new[] { "b" }, Paths(r));
+    }
+
+    [TestMethod]
+    public void In_place_renames_update_paths_and_keep_positions()
+    {
+        var current = Items("z.jpg", "a.jpg", "m.jpg"); // unsorted Explorer order
+        var first = current[0];
+        var r = Apply(current, renamed: new() { ["z.jpg"] = "b.jpg", ["a.jpg"] = "A.jpg" }, inPlace: true);
+
+        Assert.IsFalse(r.Changed, "order did not change so no new key snapshot is published");
+        Assert.AreSame(first, r.Items[0]);
+        CollectionAssert.AreEqual(new[] { "b.jpg", "A.jpg", "m.jpg" }, Paths(r));
+    }
+
+    [TestMethod]
+    public void In_place_rename_combined_with_remove_preserves_order_and_marks_changed()
+    {
+        var r = Apply(Items("z.jpg", "a.jpg", "m.jpg"), removed: ["a.jpg"],
+            renamed: new() { ["z.jpg"] = "b.jpg", ["missing.jpg"] = "ignored.jpg" }, inPlace: true);
+
+        Assert.IsTrue(r.Changed);
+        CollectionAssert.AreEqual(new[] { "b.jpg", "m.jpg" }, Paths(r));
+        CollectionAssert.AreEqual(new[] { "a.jpg" }, r.Removed.Select(i => i.Path).ToArray());
+    }
+
+    [TestMethod]
+    public void In_place_rename_of_an_unlisted_file_changes_nothing()
+    {
+        // The target is listed: only a rename of a listed file may drop it.
+        var r = Apply(Items("z.jpg", "a.jpg"), renamed: new() { ["nope.jpg"] = "a.jpg" }, inPlace: true);
+
+        Assert.IsFalse(r.Changed);
+        CollectionAssert.AreEqual(new[] { "z.jpg", "a.jpg" }, Paths(r));
+    }
+
+    [TestMethod]
+    public void In_place_rename_onto_a_listed_file_drops_the_overwritten_one()
+    {
+        var current = Items("y.jpg", "a.jpg", "m.jpg");
+        var overwritten = current[2];
+        var r = Apply(current, renamed: new() { ["y.jpg"] = "m.jpg" }, inPlace: true);
+
+        Assert.IsTrue(r.Changed);
+        CollectionAssert.AreEqual(new[] { "m.jpg", "a.jpg" }, Paths(r));
+        Assert.AreSame(overwritten, r.Removed.Single());
     }
 
     [TestMethod]

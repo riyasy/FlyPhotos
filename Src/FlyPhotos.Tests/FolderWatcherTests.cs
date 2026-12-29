@@ -482,6 +482,85 @@ public sealed class FolderWatcherTests
     }
 
     [TestMethod]
+    public void Backup_rename_save_reports_rename_and_new_file_together()
+    {
+        WaitForAdded("orig.png");
+        _batches.Clear();
+
+        // Editor saves by moving orig.png -> orig_backup.png, then writing a fresh orig.png while holding it open.
+        File.Move(P("orig.png"), P("orig_backup.png"));
+        using (var writer = new FileStream(P("orig.png"), FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                writer.Write([1, 2, 3]);
+                writer.Flush();
+                Thread.Sleep(QuietMs);
+            }
+            Assert.AreEqual(0, Renamed.Count, "backup rename must wait while orig.png is still being written");
+        }
+
+        WaitUntil(() => Added.Contains("orig.png"), "orig.png added after close");
+        Settle();
+        Assert.IsFalse(_batches.Any(b => b.Renamed.Any(r => r.OldPath.EndsWith("orig.png")) &&
+                                         !b.Added.Any(a => a.Path.EndsWith("orig.png"))),
+            "backup rename must arrive in the same batch as the new orig.png");
+        CollectionAssert.AreEqual(new[] { ("orig.png", "orig_backup.png") }, Renamed);
+    }
+
+    [TestMethod]
+    public void Non_probing_mode_drops_add_only_batches_without_probing_and_still_pairs_saves()
+    {
+        var dir = Directory.CreateDirectory(P("nonprobing")).FullName;
+        var a = Path.Combine(dir, "a.png");
+        var b = Path.Combine(dir, "b.png");
+        var c = Path.Combine(dir, "c.png");
+        File.WriteAllBytes(a, [1]);
+        File.WriteAllBytes(b, [1]);
+        File.WriteAllBytes(c, [1]);
+
+        var batches = new ConcurrentQueue<FolderChanges>();
+        using var watcher = new FolderWatcher(dir, IsSupported, QuietMs, probeAdditions: false);
+        watcher.Changed += (_, ch) => batches.Enqueue(ch);
+
+        // New files — even one locked exclusively — must not trigger probes or Changed batches.
+        File.WriteAllBytes(Path.Combine(dir, "new1.png"), [1]);
+        using (var exclusive = new FileStream(Path.Combine(dir, "locked.png"), FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            exclusive.Write([1, 2]);
+            exclusive.Flush();
+            Settle();
+        }
+        Settle();
+        Assert.AreEqual(0, batches.Count, "add-only activity emits no batches when probeAdditions is false");
+
+        // Save-by-replace (delete + recreate) arrives with both remove and add in one batch.
+        File.Delete(a);
+        File.WriteAllBytes(a, [2, 3]);
+        WaitUntil(() => batches.Any(ch => ch.Removed.Any(r => r.EndsWith("a.png"))), "replace batch");
+        Settle();
+        var replaceBatch = batches.Single(ch => ch.Removed.Any(r => r.EndsWith("a.png")));
+        Assert.IsTrue(replaceBatch.Added.Any(s => s.Path.EndsWith("a.png")), "replacement arrived in the same batch");
+
+        // Backup-rename save (move + recreate) arrives with both rename and add in one batch.
+        batches.Clear();
+        File.Move(b, Path.Combine(dir, "b_backup.png"));
+        File.WriteAllBytes(b, [4, 5]);
+        WaitUntil(() => batches.Any(ch => ch.Renamed.Any(r => r.OldPath.EndsWith("b.png"))), "backup-rename batch");
+        Settle();
+        var backupBatch = batches.Single(ch => ch.Renamed.Any(r => r.OldPath.EndsWith("b.png")));
+        Assert.IsTrue(backupBatch.Added.Any(s => s.Path.EndsWith("b.png")), "new file arrived with backup rename");
+
+        // Plain rename and plain delete still fire normally.
+        batches.Clear();
+        var d = Path.Combine(dir, "d.png");
+        File.Move(c, d);
+        WaitUntil(() => batches.Any(ch => ch.Renamed.Any(r => r.NewPath.EndsWith("d.png"))), "plain rename");
+        File.Delete(d);
+        WaitUntil(() => batches.Any(ch => ch.Removed.Any(r => r.EndsWith("d.png"))), "plain delete");
+    }
+
+    [TestMethod]
     public void Dispose_twice_is_safe()
     {
         _watcher.Dispose();

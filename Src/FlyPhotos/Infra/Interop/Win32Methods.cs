@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace FlyPhotos.Infra.Interop;
 
@@ -460,6 +461,27 @@ internal static partial class Win32Methods
     [LibraryImport("shcore.dll", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial int CreateRandomAccessStreamOnFile(
         string filePath, uint accessMode, ref Guid riid, out IntPtr stream);
+
+    #endregion
+
+    #region File identity (kernel32.dll)
+
+    /// <summary>
+    /// The real path of an open file, with mapped drives, subst drives and junctions resolved; null when Windows
+    /// can't tell.
+    /// </summary>
+    internal static unsafe string? GetFinalPath(SafeFileHandle file)
+    {
+        var buffer = new char[short.MaxValue]; // the longest path Windows allows
+        fixed (char* path = buffer)
+        {
+            uint length = GetFinalPathNameByHandle(file, path, (uint)buffer.Length, 0);
+            return length > 0 && length < buffer.Length ? new string(path, 0, (int)length) : null;
+        }
+    }
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", SetLastError = true)]
+    private static unsafe partial uint GetFinalPathNameByHandle(SafeFileHandle file, char* path, uint size, uint flags);
 
     #endregion
 

@@ -1,5 +1,6 @@
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.Controllers;
+using FlyPhotos.Display.Sources;
 using FlyPhotos.Display.State;
 using FlyPhotos.Infra.Configuration;
 
@@ -34,7 +35,7 @@ internal sealed class DisplayHarness : IDisposable
     public DisplayHarness(int photos = 20, int openAt = 0, int previewHalf = 5, int hqHalf = 2,
         ListSource source = ListSource.Explorer, bool ownThread = false, JobLimits? limits = null,
         Func<Decode, Reply>? script = null, string extension = ".jpg", Action<string>? beforeStart = null,
-        bool warmUpFails = false)
+        bool warmUpFails = false, IPhotoSource? photoSource = null)
     {
         Decoder.WarmUpFails = warmUpFails;
         Folder = Path.Combine(Path.GetTempPath(), "FlyHarness_" + Guid.NewGuid().ToString("N"));
@@ -56,7 +57,8 @@ internal sealed class DisplayHarness : IDisposable
         OwnThread = ownThread;
         PhotoFolder = sub;
         Extension = extension;
-        Controller = new PhotoDisplayController(Canvas, Strip, Decoder, Ui, PathOf(openAt), launchedExternally: false,
+        var resolvedSource = photoSource ?? PhotoSourceFactory.Create(launchedExternally: false);
+        Controller = new PhotoDisplayController(Canvas, Strip, Decoder, Ui, PathOf(openAt), resolvedSource,
             new PrefetchOptions(Clock, Limits, ownThread));
     }
 

@@ -12,6 +12,7 @@ using FlyPhotos.Core;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.Canvas;
 using FlyPhotos.Display.Controllers;
+using FlyPhotos.Display.Sources;
 using FlyPhotos.Display.ImageReading;
 using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Infra.Interop;
@@ -180,10 +181,11 @@ public sealed partial class PhotoDisplayWindow
         _thumbNailController = new ThumbNailController(ThumbnailStrip, ThumbnailVisualHost, ThumbnailSelection,
             () => D2dCanvas.Device);
         _canvasController = new CanvasController(D2dCanvas);
+        var photoSource = PhotoSourceFactory.Create(extLaunch);
         _photoController = new PhotoDisplayController(_canvasController, _thumbNailController,
             new Display.ImageReading.PhotoDecoder(D2dCanvas),
             new Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext(D2dCanvas.DispatcherQueue),
-            firstPhotoPath, extLaunch);
+            firstPhotoPath, photoSource);
         _photoController.CacheStatusChanged += PhotoController_CacheStatusChanged;
         _photoController.FileNameOrDetailsChanged += PhotoController_FileNameOrDetailsChanged;
         _photoController.FirstPhotoLoaded += OnFirstPhotoLoaded;
@@ -204,14 +206,17 @@ public sealed partial class PhotoDisplayWindow
         RtlLayoutBehavior.ForceLeftToRight((FrameworkElement)Content);
         RtlLayoutBehavior.ApplyFlowDirection(ButtonMoreMenuFlyout, AppConfig.Settings.Language);
 
-        // Secondary instances are restricted: no Settings, no cache status.
+        // Settings stays hidden on secondary instances (multi-instance persistence policy);
+        // collection controls follow the active photo source's capabilities.
         if (AppConfig.Volatile.IsSecondaryInstance)
-        {
             ButtonSettings.Visibility = Visibility.Collapsed;
+        if (!_photoController.SourceCapabilities.HasFlag(PhotoSourceCapabilities.BackgroundCaching))
             ButtonExpander.Visibility = Visibility.Collapsed;
+        if (!_photoController.SourceCapabilities.HasFlag(PhotoSourceCapabilities.MultiItem))
+        {
             ButtonBack.Visibility = Visibility.Collapsed;
             ButtonNext.Visibility = Visibility.Collapsed;
-            ButtonSlideshow.Visibility = Visibility.Collapsed; // a single photo: nothing to show
+            ButtonSlideshow.Visibility = Visibility.Collapsed;
         }
 
         AppWindow.Closing += PhotoDisplayWindow_Closing;
@@ -676,9 +681,10 @@ public sealed partial class PhotoDisplayWindow
         await _photoController.Fly(isPrev ? NavDirection.Prev : NavDirection.Next);
     }
 
-    /// <summary>Secondary instances hide the toolbar nav buttons, so they get no edge arrows either.</summary>
-    private static bool EdgeNavArrowsWanted() =>
-        AppConfig.Settings.ShowEdgeNavArrows && !AppConfig.Volatile.IsSecondaryInstance;
+    /// <summary>Edge nav arrows only show when the setting is on and the source can hold multiple photos.</summary>
+    private bool EdgeNavArrowsWanted() =>
+        AppConfig.Settings.ShowEdgeNavArrows &&
+        _photoController.SourceCapabilities.HasFlag(PhotoSourceCapabilities.MultiItem);
 
     /// <summary>
     /// Brakes once neither nav RepeatButton is held. RepeatButton has no "released" event, but
@@ -1328,10 +1334,12 @@ public sealed partial class PhotoDisplayWindow
         catch (Exception ex) { Logger.Error(ex); }
     }
 
-    // Opens the rename box for the photo on screen. Refused (a shrug) while the controller says no: the listing
-    // isn't published yet, a burst is on, or the HQ isn't on screen.
+    // Opens the rename box for the photo on screen. Silent no-op when the source forbids edits; shrugged while
+    // the listing isn't published yet, a burst is on, or the HQ isn't on screen.
     private Task ShowRenameFlyoutAsync()
     {
+        if (!_photoController.SourceCapabilities.HasFlag(PhotoSourceCapabilities.AllowModify))
+            return Task.CompletedTask;
         _fileActionRename ??= new FileActionRename(
             preExecute:       _photoController.CanRenameCurrentPhoto,
             preExecuteFailed: () => _canvasController.Shrug(),
@@ -1355,10 +1363,12 @@ public sealed partial class PhotoDisplayWindow
         catch (Exception ex) { Logger.Error(ex); }
     }
 
-    // Deletes the photo on screen through FileActionDelete. Refused with "loading high quality" while the controller
-    // says no; closes the app when the last photo is deleted.
+    // Deletes the photo on screen through FileActionDelete. Silent no-op when the source forbids edits; refused
+    // with "loading high quality" while the controller says no; closes the app when the last photo is deleted.
     private Task DeleteCurrentlyDisplayedPhoto()
     {
+        if (!_photoController.SourceCapabilities.HasFlag(PhotoSourceCapabilities.AllowModify))
+            return Task.CompletedTask;
         _fileActionDelete ??= new FileActionDelete(
             xamlRootProvider: () => Content.XamlRoot,
             preExecute: _photoController.CanDeleteCurrentPhoto,
@@ -1369,7 +1379,7 @@ public sealed partial class PhotoDisplayWindow
             postExecute: () => Task.CompletedTask,                 // no-op today
             postExecuteLastItem: AnimatePhotoDisplayWindowClose);
 
-        return _fileActionDelete.ExecuteAsync();
+        return _fileActionDelete.ExecuteAsync(_photoController.CurrentPhotoKey);
     }
 
     #endregion

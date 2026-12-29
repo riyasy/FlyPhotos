@@ -143,7 +143,7 @@ public sealed class FolderModeTests
         };
         h.Open();
         DeleteResult? result = null;
-        h.Run(async () => result = await h.Controller.DeleteCurrentPhoto());
+        h.Run(async () => result = await h.Controller.DeleteCurrentPhoto(h.Controller.CurrentPhotoKey));
         Assert.IsTrue(result!.DeleteSuccess);
         Assert.AreEqual("img_00003.jpg", h.CurrentName);
         var shown = h.Current;
@@ -205,6 +205,26 @@ public sealed class FolderModeTests
         h.Run(async () => name = await h.Controller.TryOpenSiblingFolderAsync(NavDirection.Next));
         Assert.IsNull(name, "siblings are found from the watched folder; there is none");
         Assert.AreEqual(0, h.Strip.Bounces.Count, "not even a bounce");
+        h.CheckInvariants();
+    }
+
+    [TestMethod]
+    public void Files_added_after_switching_to_a_sibling_folder_appear_in_the_new_folder()
+    {
+        using var h = new DisplayHarness(photos: 3, source: ListSource.Folder);
+        var nextDir = Directory.CreateDirectory(Path.Combine(h.Folder, "c_photos")).FullName;
+        File.WriteAllBytes(Path.Combine(nextDir, "c1.jpg"), []);
+        h.Open();
+
+        string? name = null;
+        h.Run(async () => name = await h.Controller.TryOpenSiblingFolderAsync(NavDirection.Next));
+        Assert.AreEqual("c_photos", name);
+        Assert.AreEqual(1, h.Nav.Keys.Count);
+
+        File.WriteAllBytes(Path.Combine(nextDir, "c2.jpg"), []);
+        h.RunUntil(() => h.Nav.Keys.Count == 2, "file added in switched folder");
+        h.Advance(500);
+        h.Settle();
         h.CheckInvariants();
     }
 }

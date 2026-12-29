@@ -98,6 +98,15 @@ internal static class FolderListing
         AttributesToSkip = 0
     };
 
+    // Same as FileOptions, except an unreadable folder throws instead of looking empty (used by rescans).
+    private static readonly EnumerationOptions StrictFileOptions = new()
+    {
+        RecurseSubdirectories = false,
+        IgnoreInaccessible = false,
+        ReturnSpecialDirectories = false,
+        AttributesToSkip = 0
+    };
+
     // Folders keep the default skip of hidden + system, so $RECYCLE.BIN and friends are never a sibling folder.
     private static readonly EnumerationOptions FolderOptions = new()
     {
@@ -116,9 +125,30 @@ internal static class FolderListing
         string? alwaysIncludeName = null)
     {
         if (!Directory.Exists(folder)) return [];
+        return ListFolderCore(folder, extensions, order, alwaysIncludeName, FileOptions);
+    }
 
+    /// <summary>
+    /// Like <see cref="ListFolder"/>, but returns null if <paramref name="folder"/> is missing or unreadable
+    /// (dropped network share, access denied) instead of an empty list.
+    /// </summary>
+    public static string[]? TryListFolder(string folder, HashSet<string> extensions, FolderSortComparer order,
+        string? alwaysIncludeName = null)
+    {
+        if (!Directory.Exists(folder)) return null;
+        try
+        {
+            return ListFolderCore(folder, extensions, order, alwaysIncludeName, StrictFileOptions);
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    private static string[] ListFolderCore(string folder, HashSet<string> extensions, FolderSortComparer order,
+        string? alwaysIncludeName, EnumerationOptions options)
+    {
         var stamps = new List<FileStamp>();
-        foreach (var stamp in SupportedFiles(folder, extensions, alwaysIncludeName,
+        foreach (var stamp in SupportedFiles(folder, extensions, alwaysIncludeName, options,
                      static (ref FileSystemEntry e) => new FileStamp(e.ToFullPath(),
                          e.LastWriteTimeUtc.UtcTicks, e.CreationTimeUtc.UtcTicks, e.Length)))
             stamps.Add(stamp);
@@ -163,7 +193,7 @@ internal static class FolderListing
     {
         try
         {
-            foreach (var _ in SupportedFiles(folder, extensions, null, static (ref FileSystemEntry _) => true))
+            foreach (var _ in SupportedFiles(folder, extensions, null, FileOptions, static (ref FileSystemEntry _) => true))
                 return true;
         }
         catch (IOException) { }
@@ -173,10 +203,10 @@ internal static class FolderListing
 
     // The supported files directly in a folder, filtered on the span of each name (no string per rejected file).
     private static FileSystemEnumerable<T> SupportedFiles<T>(string folder, HashSet<string> extensions,
-        string? alwaysIncludeName, FileSystemEnumerable<T>.FindTransform transform)
+        string? alwaysIncludeName, EnumerationOptions options, FileSystemEnumerable<T>.FindTransform transform)
     {
         var lookup = extensions.GetAlternateLookup<ReadOnlySpan<char>>();
-        return new FileSystemEnumerable<T>(folder, transform, FileOptions)
+        return new FileSystemEnumerable<T>(folder, transform, options)
         {
             ShouldIncludePredicate = (ref FileSystemEntry e) => !e.IsDirectory &&
                 (lookup.Contains(Path.GetExtension(e.FileName)) ||

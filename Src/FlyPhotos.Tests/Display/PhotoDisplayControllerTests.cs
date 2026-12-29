@@ -1,5 +1,6 @@
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.Controllers;
+using FlyPhotos.Display.Sources;
 using FlyPhotos.Display.State;
 using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Tests.Display.Harness;
@@ -236,27 +237,19 @@ public sealed class PhotoDisplayControllerTests
     [TestMethod]
     public void A_secondary_instance_shows_only_the_opened_photo_and_loads_nothing_else()
     {
-        AppConfig.Volatile.IsSecondaryInstance = true;
-        try
-        {
-            using var h = new DisplayHarness(photos: 10, openAt: 4);
-            h.Open();
-            Assert.AreEqual(1, h.Nav.Keys.Count, "no folder listing");
-            Assert.AreEqual("img_00004.jpg", h.CurrentName);
-            Assert.AreEqual(DisplayLevel.Hq, h.ShownLevel);
+        using var h = new DisplayHarness(photos: 10, openAt: 4, photoSource: new SingleFileSource());
+        h.Open();
+        Assert.AreEqual(1, h.Nav.Keys.Count, "no folder listing");
+        Assert.AreEqual("img_00004.jpg", h.CurrentName);
+        Assert.AreEqual(DisplayLevel.Hq, h.ShownLevel);
 
-            h.Next();
-            h.Settle();
-            Assert.AreEqual("img_00004.jpg", h.CurrentName);
-            Assert.AreEqual(0, h.Strip.Bounces.Count);
-            Assert.IsTrue(h.Decoder.All.All(d => d.Path == h.Current.FilePath),
-                "nothing else is decoded: the prefetch cache never starts");
-            h.CheckInvariants();
-        }
-        finally
-        {
-            AppConfig.Volatile.IsSecondaryInstance = false;
-        }
+        h.Next();
+        h.Settle();
+        Assert.AreEqual("img_00004.jpg", h.CurrentName);
+        Assert.AreEqual(0, h.Strip.Bounces.Count);
+        Assert.IsTrue(h.Decoder.All.All(d => d.Path == h.Current.FilePath),
+            "nothing else is decoded: the prefetch cache never starts");
+        h.CheckInvariants();
     }
 
     // --- Every key press shows something ---

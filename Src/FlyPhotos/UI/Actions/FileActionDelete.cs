@@ -22,7 +22,7 @@ internal class FileActionDelete
     private readonly Func<XamlRoot?> _xamlRootProvider;
     private readonly Func<bool> _preExecute;
     private readonly Action _preExecuteFailed;
-    private readonly Func<Task<DeleteResult>> _execute;
+    private readonly Func<int, Task<DeleteResult>> _execute;
     private readonly Action _executeFailed;
     private readonly Func<Task> _postExecute;
     private readonly Func<Task> _postExecuteLastItem;
@@ -31,7 +31,7 @@ internal class FileActionDelete
         Func<XamlRoot?> xamlRootProvider,
         Func<bool> preExecute,
         Action preExecuteFailed,
-        Func<Task<DeleteResult>> execute,
+        Func<int, Task<DeleteResult>> execute,
         Action executeFailed,
         Func<Task> postExecute,
         Func<Task> postExecuteLastItem)
@@ -45,10 +45,9 @@ internal class FileActionDelete
         _postExecuteLastItem = postExecuteLastItem;
     }
 
-    public async Task ExecuteAsync()
+    /// <param name="photoKey">The photo on screen now, so a list change behind the dialog can't delete another one.</param>
+    public async Task ExecuteAsync(int photoKey)
     {
-        if (AppConfig.Volatile.IsSecondaryInstance) return;
-
         // 1. Pre-Execute validation
         if (!_preExecute())
         {
@@ -81,7 +80,7 @@ internal class FileActionDelete
         }
 
         // 3. Execute
-        var result = await _execute();
+        var result = await _execute(photoKey);
 
         // 4. Post-Execute
         if (result.DeleteSuccess)
@@ -94,6 +93,7 @@ internal class FileActionDelete
         else
         {
             _executeFailed();
+            if (result.Aborted) return;
             Logger.Error("Failed to delete file");
 
             var errorDialog = new ContentDialog

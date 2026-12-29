@@ -163,7 +163,7 @@ public sealed class SlideshowTests
         int changes = 0;
         h.Controller.PhotoChanging += () => changes++;
         Step(h);
-        h.Run(async () => await h.Controller.DeleteCurrentPhoto());
+        h.Run(async () => await h.Controller.DeleteCurrentPhoto(h.Controller.CurrentPhotoKey));
         Assert.AreEqual(2, changes, "a step and a delete");
     }
 
