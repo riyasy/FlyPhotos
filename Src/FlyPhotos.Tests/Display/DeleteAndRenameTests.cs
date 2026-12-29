@@ -137,6 +137,31 @@ public sealed class DeleteAndRenameTests
         h.CheckInvariants();
     }
 
+    [TestMethod]
+    [DataRow(3)]
+    [DataRow(1)] // the only photo: the window is closing already and must not be told to close again
+    public void Closing_while_a_delete_is_on_disk_leaves_the_disposed_controller_alone(int photos)
+    {
+        using var h = new DisplayHarness(photos: photos);
+        var onDisk = new TaskCompletionSource<DeleteResult>();
+        h.Controller.DeleteFile = _ => onDisk.Task;
+        h.Open();
+        var photo = h.Current;
+        var keys = h.Nav.Keys;
+        int installs = h.Canvas.History.Count;
+
+        var deleting = h.Controller.DeleteCurrentPhoto(h.Controller.CurrentPhotoKey);
+        h.Controller.Dispose();
+        onDisk.SetResult(new DeleteResult(true, false));
+        h.RunUntil(() => deleting.IsCompleted, "delete finished", stepCache: false);
+
+        Assert.IsTrue(deleting.Result.DeleteSuccess, "the file is gone");
+        Assert.IsFalse(deleting.Result.IsLastPhoto);
+        Assert.AreSame(keys, h.Nav.Keys, "list untouched after dispose");
+        Assert.AreSame(photo, h.Current);
+        Assert.AreEqual(installs, h.Canvas.History.Count, "nothing shown after dispose");
+    }
+
     // --- Rename (Explorer mode; Folder mode is in FolderModeTests) ---
 
     [TestMethod]

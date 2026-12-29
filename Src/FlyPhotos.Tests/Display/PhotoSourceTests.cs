@@ -45,7 +45,7 @@ public sealed class PhotoSourceTests : PhotoSourceTestBase
         Assert.IsNull(await source.SwitchSiblingAsync(NavDirection.Next));
     }
 
-    // --- ExplorerSource live renames, deletes & rescans (Backlog item 9) ---
+    // --- ExplorerSource live renames, deletes & rescans ---
 
     [TestMethod]
     public void Explorer_mode_follows_external_deletes_and_renames_in_place_and_ignores_new_files()

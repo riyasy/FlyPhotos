@@ -232,9 +232,8 @@ internal sealed class FolderWatcher : IDisposable
             return;
         }
 
-        // Probing opens files, so it runs outside the lock; events keep arriving meanwhile. A file that is
-        // ready or gone is settled; one still being written stays pending for the next tick. When not probing
-        // (Explorer mode), quiet candidates settle immediately without touching the disk.
+        // Probing opens files, so it runs outside the lock. A file still being written stays pending for the next
+        // tick; one that is ready or gone is settled, as is every quiet one when not probing (Explorer mode).
         List<(string Path, long Tick, FileStamp? Stamp)>? settled = null;
         if (candidates != null)
         {

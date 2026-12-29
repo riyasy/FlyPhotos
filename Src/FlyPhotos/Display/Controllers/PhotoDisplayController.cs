@@ -608,6 +608,7 @@ internal partial class PhotoDisplayController
         var deletedPath = photo.FilePath;
         var delResult = await DeleteFile(deletedPath);
         if (!delResult.DeleteSuccess) return delResult;
+        if (_cts.IsCancellationRequested) return new DeleteResult(true, false); // closed meanwhile
 
         // The last photo is gone: the window closes the app.
         // TODO - Cleanup properly. If we call dispose now, the zoom out animation during
