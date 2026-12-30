@@ -9,6 +9,10 @@ using FlyPhotos.Core.Model;
 using FlyPhotos.Infra.Localization;
 using MetadataExtractor;
 using MetadataExtractor.Formats.Exif;
+using MetadataExtractor.Formats.FileSystem;
+using MetadataExtractor.Formats.FileType;
+using MetadataExtractor.Formats.Tiff;
+using MetadataExtractor.Util;
 using NLog;
 
 namespace FlyPhotos.Display.ExifReading;
@@ -24,14 +28,17 @@ public static class ExifReader
 
     private static ExifData Read(string filePath)
     {
-        // MetadataExtractor cannot parse DDS, so it would throw here and leave the panel empty.
+        // MetadataExtractor has no DDS parser; DdsReader shows the texture's header fields.
         if (string.Equals(Path.GetExtension(filePath), ".dds", StringComparison.OrdinalIgnoreCase))
             return DdsReader.Read(filePath);
 
         try
         {
-            var directories = ImageMetadataReader.ReadMetadata(filePath);
-            var summary = BuildSummary(filePath, directories);
+            // Its size is read here: the file may be renamed or deleted while the tags are read.
+            var fileInfo = new FileInfo(filePath);
+            fileInfo.Refresh();
+            var directories = ReadDirectories(filePath);
+            var summary = BuildSummary(fileInfo, directories);
             // Deferred: formatting every tag across every directory is only worth paying for if
             // the user clicks "Show All". This runs later on the UI thread, outside this
             // try/catch, so guard it here — a descriptor throwing on a malformed tag must not
@@ -57,7 +64,48 @@ public static class ExifReader
         }
     }
 
-    private static List<ExifField> BuildSummary(string filePath, IReadOnlyList<MetadataExtractor.Directory> directories)
+    /// <summary>The photo's tags, or only the file's name, size and date when they can't be read.</summary>
+    internal static List<MetadataExtractor.Directory> ReadDirectories(string filePath)
+    {
+        var file = new FileMetadataReader().Read(filePath);
+        var directories = new List<MetadataExtractor.Directory>();
+        try
+        {
+            AddTags(filePath, directories);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "Failed to read EXIF data for {0}", filePath);
+        }
+        directories.Add(file);
+        return directories;
+    }
+
+    private static void AddTags(string filePath, List<MetadataExtractor.Directory> directories)
+    {
+        using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var type = FileTypeDetector.DetectFileType(stream, filePath);
+        switch (type)
+        {
+            // Only the path overload jumps to the tags. ImageMetadataReader reads up to them and keeps
+            // it all in memory: 1.8 GB for a 1.7 GB TIFF.
+            case FileType.Arw or FileType.Cr2 or FileType.Dng or FileType.GoPro or FileType.Kdc or FileType.Nef
+                or FileType.Orf or FileType.Pef or FileType.Rw2 or FileType.Srw or FileType.ThreeFR or FileType.Tiff:
+                directories.AddRange(TiffMetadataReader.ReadMetadata(filePath));
+                // It ends with a file directory of its own; ImageMetadataReader has the file type there.
+                directories[^1] = new FileTypeDirectory(type);
+                break;
+            // JXL, or a format with no metadata reader at all (SVG, JPEG XR): the panel still gets name and size.
+            case FileType.Unknown:
+                directories.AddRange(JxlExifReader.Read(stream));
+                break;
+            default:
+                directories.AddRange(ImageMetadataReader.ReadMetadata(stream, filePath));
+                break;
+        }
+    }
+
+    private static List<ExifField> BuildSummary(FileInfo fileInfo, IReadOnlyList<MetadataExtractor.Directory> directories)
     {
         var ifd0 = directories.OfType<ExifIfd0Directory>().FirstOrDefault();
         // TIFF-based RAW (ARW, NEF, CR2, DNG) emits multiple Exif SubIFD directories: one
@@ -66,7 +114,6 @@ public static class ExifReader
         // the wrong (empty) one, so read each tag from whichever SubIFD actually contains it.
         var subIfds = directories.OfType<ExifSubIfdDirectory>().ToList();
         var gps = directories.OfType<GpsDirectory>().FirstOrDefault();
-        var fileInfo = new FileInfo(filePath);
 
         var fields = new List<ExifField>();
         AddField(fields, L.Get("Exif_FileName"), fileInfo.Name);
@@ -108,18 +155,32 @@ public static class ExifReader
         return parts.Length == 2 ? $"{parts[0].Replace(':', '-')} {parts[1]}" : raw;
     }
 
-    private static List<ExifFieldGroup> BuildAll(IReadOnlyList<MetadataExtractor.Directory> directories)
+    internal static List<ExifFieldGroup> BuildAll(IReadOnlyList<MetadataExtractor.Directory> directories)
     {
         var groups = new List<ExifFieldGroup>();
         foreach (var directory in directories)
         {
             var fields = directory.Tags
-                .Where(tag => !string.IsNullOrWhiteSpace(tag.Description))
-                .Select(tag => new ExifField(tag.Name, tag.Description!))
+                .Select(tag => new ExifField(tag.Name, Describe(tag)))
+                .Where(field => !string.IsNullOrWhiteSpace(field.Value))
                 .ToList();
             if (fields.Count > 0) groups.Add(new ExifFieldGroup(directory.Name, fields));
         }
         return groups;
+    }
+
+    // One tag the library can't format must not empty the whole list: Olympus TG-5 to TG-7 have one.
+    private static string Describe(Tag tag)
+    {
+        try
+        {
+            return tag.Description ?? string.Empty;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn(ex, "Skipped the tag {0}/{1}", tag.DirectoryName, tag.Name);
+            return string.Empty;
+        }
     }
 
     // Finds the SubIFD that carries a given tag (see BuildSummary for why more than one

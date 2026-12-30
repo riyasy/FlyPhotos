@@ -10,12 +10,11 @@ using NLog;
 
 namespace FlyPhotos.Display.ExifReading;
 
-// MetadataExtractor has no DDS parser at all, so ImageMetadataReader throws on a .dds and the
-// info panel comes up empty - not even file name or size. Everything a DDS exposes lives in a
-// fixed-layout header at the very start of the file: 4-byte magic + 124-byte DDS_HEADER, plus a
-// 20-byte DDS_HEADER_DXT10 when the pixel format's FourCC is "DX10". Reading it is 148 bytes at
-// known offsets, so we do it here instead of taking a dependency. DirectXTex would only be needed
-// to *decode* the compressed texture payload, which is a different job.
+// MetadataExtractor has no DDS parser. Everything a DDS exposes lives in a fixed-layout header at
+// the very start of the file: 4-byte magic + 124-byte DDS_HEADER, plus a 20-byte DDS_HEADER_DXT10
+// when the pixel format's FourCC is "DX10". Reading it is 148 bytes at known offsets, so we do it
+// here instead of taking a dependency. DirectXTex would only be needed to *decode* the compressed
+// texture payload, which is a different job.
 internal static class DdsReader
 {
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
@@ -66,7 +65,7 @@ internal static class DdsReader
     public static ExifData Read(string filePath)
     {
         // File name and size need no header, so build them first - a truncated or mislabelled
-        // .dds then still shows something useful instead of the empty panel it shows today.
+        // .dds then still shows something useful.
         var fileInfo = new FileInfo(filePath);
         var summary = new List<ExifField>
         {
@@ -94,7 +93,7 @@ internal static class DdsReader
         // FileShare.ReadWrite, not File.OpenRead's FileShare.Read: texture authoring tools hold
         // write handles on files they are exporting, and browsing into one mid-save would
         // otherwise fail with a sharing violation instead of showing the header.
-        using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         stream.ReadExactly(buf[..HeaderSize]);
 
         // Both struct sizes are fixed by the spec, so they double as an alignment check: a file
