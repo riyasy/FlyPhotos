@@ -684,8 +684,7 @@ internal sealed class PrefetchCache : IDisposable
         if (photo.Slots.Preview is not { Origin: Origin.Disk } preview) return Task.CompletedTask;
         var (actualWidth, actualHeight) = photo.Slots.GetSourcePixelSize();
         // The path is read now, as the job starts: a rename meanwhile files it under the name it was decoded from.
-        return _decoder.PutPreviewInDiskCache(photo.FilePath, preview,
-            (int)Math.Round(actualWidth), (int)Math.Round(actualHeight));
+        return _decoder.PutPreviewInDiskCache(photo.FilePath, preview, actualWidth, actualHeight);
     }
 
     // -------------------------------------------------------------------------

@@ -189,7 +189,7 @@ internal sealed class CanvasEngine
 
         _crossfade?.Start(Stopwatch.GetTimestamp());
         _requestedPageIndex = 0;
-        ViewController.Install(c.PhotoKey, c.Photo, c.PhotoPath, c.LayoutSize, c.Rotation, c.Level);
+        ViewController.Install(c.PhotoKey, c.Photo, c.PhotoPath, c.LayoutSize, c.Rotation, c.Level, c.OpensAtFit);
         PhotoInstalled?.Invoke(c.PhotoKey);
     }
 

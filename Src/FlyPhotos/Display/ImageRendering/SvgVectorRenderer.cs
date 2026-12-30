@@ -167,7 +167,7 @@ internal partial class SvgVectorRenderer(CanvasAnimatedControl canvas, SvgHqDisp
     /// </summary>
     private static bool Matches(Snapshot s, Rect visible, float target, CanvasImageInterpolation quality, bool isAnimating) =>
         s != null && (isAnimating || s.Quality == quality) && MathF.Abs(target / s.Scale - 1f) <= 0.001f
-        && (visible.IsEmpty || Contains(s.Coverage, visible));
+        && (visible.IsEmpty || Covers(s.Pixels, s.ImageToPx, visible));
 
     /// <summary>Steps <paramref name="p"/> for about <paramref name="budgetMs"/>; whether it is done.</summary>
     private static bool StepFor(SvgScene.Painter p, double budgetMs)
@@ -208,7 +208,7 @@ internal partial class SvgVectorRenderer(CanvasAnimatedControl canvas, SvgHqDisp
         // further would be too small to fill in around a later zoomed-in detail.
         var image = f.View.ImageRect;
         var fit = (float)Math.Min(f.Viewport.Width / image.Width, f.Viewport.Height / image.Height);
-        if (Contains(_detail.Coverage, image) && _detail.Scale >= f.K * fit * 0.999f)
+        if (Covers(_detail.Pixels, _detail.ImageToPx, image) && _detail.Scale >= f.K * fit * 0.999f)
         {
             Drop(_basePending);
             _basePending = null;

@@ -260,7 +260,7 @@ internal sealed class FakeDecoder : IPhotoDecoder
         }
     }
 
-    public async Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, int width, int height)
+    public async Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, double width, double height)
     {
         // The real one writes under its own lease.
         if (!preview.TryAcquire()) return;
@@ -433,7 +433,8 @@ internal sealed class FakeCanvas : ICanvasController
         var before = OnScreen(View!);
         var upgrade = photoKey == _inView.Key && level > _inView.Level
             && _inView.Level > DisplayLevel.PlaceHolder && !View!.IsAnimating;
-        View!.Install(photoKey, photo, photo.FilePath, ViewRules.LayoutSize(photo, item), item.Rotation, level);
+        View!.Install(photoKey, photo, photo.FilePath, ViewRules.LayoutSize(photo, item), item.Rotation, level,
+            ViewRules.OpensAtFit(photo, item));
         var after = OnScreen(View);
         if (upgrade && Math.Abs(after / before - 1) > 2e-3)
             Violations.Add($"{photo.FilePath} jumped from {before:F1} to {after:F1} px on screen at its {level}");

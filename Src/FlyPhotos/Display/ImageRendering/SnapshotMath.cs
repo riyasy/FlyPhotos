@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Windows.Foundation;
+using static FlyPhotos.Display.ImageReading.SvgScene;
 
 namespace FlyPhotos.Display.ImageRendering;
 
@@ -23,6 +24,13 @@ internal static class SnapshotMath
     public static bool Contains(Rect outer, Rect inner) =>
         inner.Left >= outer.Left - 0.5 && inner.Top >= outer.Top - 0.5 &&
         inner.Right <= outer.Right + 0.5 && inner.Bottom <= outer.Bottom + 0.5;
+
+    /// <summary>
+    /// Whether a bitmap holds all of <paramref name="part"/>, a part of the image, within half a bitmap pixel. Compared
+    /// in bitmap pixels: half an image pixel is a wide strip of the screen when a small image is zoomed far in.
+    /// </summary>
+    public static bool Covers(Rect bitmap, Matrix3x2 imageToBitmap, Rect part) =>
+        Contains(bitmap, TransformRect(part, imageToBitmap));
 
     /// <summary>The inverse of <paramref name="m"/>; identity if it has none.</summary>
     public static Matrix3x2 Inverse(Matrix3x2 m) => Matrix3x2.Invert(m, out var inv) ? inv : Matrix3x2.Identity;

@@ -35,6 +35,10 @@ public sealed class InstallPathTests
         new("arw rawler", ".arw", 6024, 4024, 1024, 684, 6000, 4000),
         new("nef portrait", ".nef", 4040, 6064, 682, 1024, 6048, 4032, 270),
         new("svg", ".svg", 2000, 1333, 800, 533, 2000, 1334), // the HQ's fit rounds differently from the preview's metadata
+        new("svg icon", ".svg", 24, 24, 800, 800, 24, 24), // keeps its own size: a small photo
+        new("svg at the limit", ".svg", 512, 100, 800, 156, 512, 100),
+        new("svg fraction", ".svg", 24, 10.4, 800, 347, 24, 10.4),
+        new("svg thin", ".svg", 100, 2.6, 800, 21, 100, 2.6),
         new("pdf", ".pdf", 794, 1123, 566, 800, 794, 1123),
     ];
 
@@ -71,7 +75,18 @@ public sealed class InstallPathTests
 
         /// <summary>The loading placeholder, as on a far jump before anything has loaded.</summary>
         public void Placeholder(Photo p) =>
-            V.Install(_keys[p], p, p.FilePath, ViewRules.LayoutSize(p, _loading), 0, DisplayLevel.PlaceHolder);
+            Install(p, _loading, DisplayLevel.PlaceHolder);
+
+        private void Install(Photo p, DisplayItem item, DisplayLevel level) => V.Install(_keys[p], p, p.FilePath,
+            ViewRules.LayoutSize(p, item), item.Rotation, level, ViewRules.OpensAtFit(p, item));
+
+        /// <summary>The full image could not be loaded: the error picture takes its place.</summary>
+        public void ShowError(Photo p)
+        {
+            var error = new StaticHqDisplayItem(TestGpu.Bitmap(600, 600), Origin.ErrorScreen);
+            p.Slots.TryAttachHq(error);
+            Install(p, error, DisplayLevel.Hq);
+        }
 
         /// <summary>The preview loads into the photo's slot; nothing is installed (an HQ may be on screen already).</summary>
         public static void PreviewLoads(Photo p, Kind k) =>
@@ -81,12 +96,16 @@ public sealed class InstallPathTests
         public void ShowPreview(Photo p, Kind k)
         {
             PreviewLoads(p, k);
-            V.Install(_keys[p], p, p.FilePath, ViewRules.LayoutSize(p, p.Slots.Preview!), 0, DisplayLevel.Preview);
+            Install(p, p.Slots.Preview!, DisplayLevel.Preview);
         }
 
         /// <summary>The HQ, laid out at its own size, as <see cref="ViewRules.LayoutSize"/> gives once it is stored.</summary>
-        public void ShowHq(Photo p, Kind k) =>
-            V.Install(_keys[p], p, p.FilePath, new Size(k.HqW, k.HqH), k.HqRotation, DisplayLevel.Hq);
+        public void ShowHq(Photo p, Kind k)
+        {
+            var hq = new PdfHqDisplayItem(null!, Origin.Disk, (int)k.HqW, (int)k.HqH, 1); // any HQ: a size and no pixels
+            V.Install(_keys[p], p, p.FilePath, new Size(k.HqW, k.HqH), k.HqRotation, DisplayLevel.Hq,
+                ViewRules.OpensAtFit(p, hq));
+        }
 
         public void Settle()
         {
@@ -143,13 +162,80 @@ public sealed class InstallPathTests
         {
             var fit = ViewRules.FitScale(new Size(1000, 800), new Size(k.HqW, k.HqH), k.HqRotation);
             Near(Math.Min(fit, 1f), app.V.View.Scale, 1e-4, $"{what}: the default view");
-            Assert.IsTrue(app.Fitted, $"{what}: fitted");
+            Assert.AreEqual(fit <= 1f, app.Fitted, $"{what}: fitted, unless it is a small photo at 100%");
         }
     }
 
     /// <summary>The preview → HQ swap left the photo at its size on screen (no jump).</summary>
     private static void NoJump(double before, App app, string what) =>
         Near(1, app.OnScreen / before, 2e-3, $"{what}: no jump on screen");
+
+    // ---------------------------------------------------------------- vectors on a canvas larger than they are (#288)
+
+    [TestMethod]
+    [DataRow("svg")]
+    [DataRow("pdf")]
+    public void Vector_OnALargeCanvas_OpensAtFit_ButItsPlaceholderAndErrorPictureDoNot(string kind)
+    {
+        var k = KindNamed(kind);
+        var app = new App().Watch();
+        app.V.CanvasSize = new Size(3840, 2160);
+        var fit = ViewRules.FitScale(app.V.CanvasSize, new Size(k.HqW, k.HqH), 0);
+        Assert.IsTrue(fit > 1.05f, "the canvas is larger than the image");
+
+        var p = app.Photo(k);
+        app.Placeholder(p);
+        Near(1, app.V.View.Scale, 1e-6, "placeholder");
+        app.ShowPreview(p, k);
+        Near(fit, app.V.View.Scale, 2e-3, "preview at fit");
+        Assert.IsTrue(app.Fitted, "fitted");
+        var before = app.OnScreen;
+        app.ShowHq(p, k);
+        Near(fit, app.V.View.Scale, 1e-4, "HQ at fit");
+        NoJump(before, app, kind);
+
+        var broken = app.Photo(k);
+        app.Placeholder(broken);
+        app.ShowError(broken);
+        Near(1, app.V.View.Scale, 1e-6, "error picture");
+    }
+
+    [TestMethod]
+    [DataRow("svg icon")]
+    [DataRow("svg at the limit")]
+    [DataRow("svg fraction")]
+    [DataRow("svg thin")]
+    public void SmallSvg_OpensAtHundred_LikeASmallPhoto_AndShrinksToASmallWindow(string kind)
+    {
+        var k = KindNamed(kind);
+        var app = new App().Watch();
+        var p = app.Photo(k);
+        app.ShowPreview(p, k);
+        Near(1, app.V.View.Scale, 1e-6, "preview at 100%");
+        app.ShowHq(p, k);
+        Near(1, app.V.View.Scale, 1e-6, "HQ at 100%");
+        Assert.IsTrue(app.OneToOne);
+
+        app.V.CanvasSize = new Size(k.HqW / 2, k.HqH / 2);
+        app.ShowHq(app.Photo(k), k);
+        Near(0.5, app.V.View.Scale, 1e-6, "a smaller window: the fit");
+    }
+
+    [TestMethod]
+    [DataRow(".svg", 512, false)]
+    [DataRow(".svg", 513, true)]
+    [DataRow(".svgz", 513, true)]
+    [DataRow(".PDF", 100, true)]
+    [DataRow(".png", 5000, false)]
+    public void OpensAtFit_ByFormatAndSize(string ext, int longerSide, bool expected)
+    {
+        foreach (var size in new[] { new ImageMetadata(longerSide, 10), new ImageMetadata(10, longerSide) })
+        {
+            var photo = new Photo($@"c:\fly\a{ext}");
+            var preview = new PreviewDisplayItem(TestGpu.Bitmap(1, 1), Origin.Disk, size); // in no slot: it may be unloaded
+            Assert.AreEqual(expected, ViewRules.OpensAtFit(photo, preview), size.ToString());
+        }
+    }
 
     // ---------------------------------------------------------------- the first photo, HQ first
 

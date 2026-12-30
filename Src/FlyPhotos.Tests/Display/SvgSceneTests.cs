@@ -1,5 +1,8 @@
+using System.Numerics;
+using Windows.Foundation;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.ImageReading;
+using FlyPhotos.Display.ImageRendering;
 using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Tests.Display.Harness;
 using Microsoft.Graphics.Canvas;
@@ -7,8 +10,8 @@ using Microsoft.Graphics.Canvas;
 namespace FlyPhotos.Tests.Display;
 
 /// <summary>
-/// The SVG GPU scene and its display item, on the headless software device with real SVG files: the item rasterizes
-/// at its reported size, and the scene's device resources live until its last owner (the item, or a renderer still
+/// The SVG GPU scene and its display item, on the headless software device with real SVG files: the item reports
+/// its size and rasterizes, and the scene's device resources live until its last owner (the item, or a renderer still
 /// drawing it) lets go.
 /// </summary>
 [TestClass]
@@ -32,15 +35,17 @@ public sealed class SvgSceneTests
     }
 
     // A 200 x 100 SVG: red on the left half, blue on the right.
-    private string RedBlueSvg()
-    {
-        var path = Path.Combine(_folder, "red_blue.svg");
-        File.WriteAllText(path, """
+    private string RedBlueSvg() => WriteSvg("""
             <svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100">
               <rect x="0" y="0" width="100" height="100" fill="#ff0000"/>
               <rect x="100" y="0" width="100" height="100" fill="#0000ff"/>
             </svg>
             """);
+
+    private string WriteSvg(string content)
+    {
+        var path = Path.Combine(_folder, "test.svg");
+        File.WriteAllText(path, content);
         return path;
     }
 
@@ -52,10 +57,10 @@ public sealed class SvgSceneTests
     }
 
     [TestMethod]
-    public async Task An_svg_item_rasterizes_at_its_reported_size()
+    public async Task An_svg_item_rasterizes_at_2000_px_whatever_size_it_reports()
     {
         var item = await LoadHq();
-        Assert.AreEqual((2000, 1000), (item.Width, item.Height), "fitted to 2000 px on the longer side");
+        Assert.AreEqual((200.0, 100.0), (item.Width, item.Height), "its own size");
 
         using (var bitmap = item.Rasterize())
         {
@@ -109,8 +114,56 @@ public sealed class SvgSceneTests
         Assert.IsNotNull(preview);
         Assert.AreEqual(800u, preview.Bitmap.SizeInPixels.Width);
         Assert.AreEqual(400u, preview.Bitmap.SizeInPixels.Height);
-        Assert.AreEqual(new ImageMetadata(2000, 1000), preview.Metadata);
+        Assert.AreEqual(new ImageMetadata(200, 100), preview.Metadata);
         preview.Release();
         Assert.IsTrue(preview.IsFreed);
+    }
+
+    [TestMethod]
+    [DataRow("width='24' height='12'", 24, 12, DisplayName = "an icon")]
+    [DataRow("width='48' height='24' viewBox='0 0 24 12'", 48, 24, DisplayName = "width and height win over the viewBox")]
+    [DataRow("viewBox='0 0 24 12'", 24, 12, DisplayName = "the viewBox alone")]
+    [DataRow("width='100%' height='100%' viewBox='0 0 24 12'", 24, 12, DisplayName = "percentages: the viewBox")]
+    [DataRow("viewBox='0 0 24 10.4'", 24, 10.4, DisplayName = "a fraction is kept: rounded, the image would be cut")]
+    [DataRow("viewBox='0 0 512 511.61'", 512, 511.61, DisplayName = "the largest that keeps its size")]
+    [DataRow("width='513' height='513'", 2000, 2000, DisplayName = "just over: 2000 px")]
+    [DataRow("viewBox='0 0 900 450'", 2000, 1000, DisplayName = "a larger viewBox: 2000 px")]
+    public async Task The_preview_and_the_hq_report_the_same_size(string size, double width, double height)
+    {
+        var path = WriteSvg($"<svg xmlns='http://www.w3.org/2000/svg' {size}><rect width='5' height='5'/></svg>");
+
+        var hq = (SvgHqDisplayItem)(await SvgReader.GetHq(Ctrl, path))!;
+        var preview = (await SvgReader.GetResized(Ctrl, path))!;
+        Assert.AreEqual(width, hq.Width, 1e-3);
+        Assert.AreEqual(height, hq.Height, 1e-3);
+        Assert.AreEqual(new ImageMetadata(hq.Width, hq.Height), preview.Metadata);
+        hq.Release();
+        preview.Release();
+    }
+
+    [TestMethod]
+    public void A_bitmap_of_a_far_zoomed_icon_covers_it_to_half_a_screen_pixel()
+    {
+        // A 24 px icon at 200x; the bitmap holds its first 10 image pixels.
+        var bitmap = new Rect(0, 0, 2000, 4800);
+        var zoom = Matrix3x2.CreateScale(200);
+        Assert.IsTrue(SnapshotMath.Covers(bitmap, zoom, new Rect(0, 0, 10.002, 24)));
+        Assert.IsFalse(SnapshotMath.Covers(bitmap, zoom, new Rect(0, 0, 10.4, 24)), "80 screen pixels short");
+    }
+
+    [TestMethod]
+    public async Task An_svg_resvg_has_to_draw_is_a_2000_px_bitmap_whatever_its_size()
+    {
+        var path = WriteSvg("""
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><filter id="f"><feTile/></filter>
+            <rect width="20" height="10" fill="red"/><rect x="15" y="5" width="5" height="5" filter="url(#f)"/></svg>
+            """);
+        var hq = await SvgReader.GetHq(Ctrl, path);
+        Assert.IsInstanceOfType<StaticHqDisplayItem>(hq);
+        Assert.AreEqual((2000u, 1000u), (hq.Bitmap.SizeInPixels.Width, hq.Bitmap.SizeInPixels.Height));
+        var preview = (await SvgReader.GetResized(Ctrl, path))!;
+        Assert.AreEqual(new ImageMetadata(2000, 1000), preview.Metadata);
+        hq.Release();
+        preview.Release();
     }
 }

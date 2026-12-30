@@ -34,12 +34,14 @@ internal abstract record CanvasCommand
     /// <param name="LayoutSize">The image's size in layout pixels (<see cref="ViewRules.LayoutSize"/>), taken on the UI thread.</param>
     /// <param name="Rotation">The image's EXIF rotation in degrees.</param>
     /// <param name="Checkered">The image can be transparent: draw the checkerboard under it when that setting is on.</param>
+    /// <param name="OpensAtFit"><see cref="ViewRules.OpensAtFit"/>, taken on the UI thread.</param>
     /// <param name="FollowUp">
     /// The same image in a new renderer (an animator after its first frame): only the renderer changes; the view,
     /// the page and the strip stay.
     /// </param>
     public sealed record Install(int PhotoKey, Photo Photo, string PhotoPath, DisplayItem Item, DisplayLevel Level,
-        IRenderer Renderer, Size LayoutSize, int Rotation, bool Checkered, bool FollowUp = false) : CanvasCommand;
+        IRenderer Renderer, Size LayoutSize, int Rotation, bool Checkered, bool OpensAtFit,
+        bool FollowUp = false) : CanvasCommand;
 
     /// <summary>Next or previous page of a multi-page photo (TIFF, ICO, PDF).</summary>
     public sealed record ChangePage(NavDirection Direction) : CanvasCommand;

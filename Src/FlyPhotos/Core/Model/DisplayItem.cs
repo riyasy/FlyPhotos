@@ -129,27 +129,26 @@ internal sealed partial class TiledHqDisplayItem(CanvasBitmap overview, Origin o
 /// when pixels are needed (copy to clipboard).
 /// </summary>
 /// <param name="lease">The SVG reader's lease on the GPU scene; this item owns it from now on.</param>
-/// <param name="width">The size the photo reports (<see cref="DisplaySlots.GetActualSize"/>): the scene fitted to
-/// 2000 px on the longer side, as the resvg raster was.</param>
-internal sealed partial class SvgHqDisplayItem(Origin origin, SvgScene.Lease lease, int width, int height)
+/// <param name="width">The size the photo reports (<see cref="DisplaySlots.GetActualSize"/>).</param>
+internal sealed partial class SvgHqDisplayItem(Origin origin, SvgScene.Lease lease, double width, double height)
     : HqDisplayItem(null, origin, 0)
 {
     /// <summary>The GPU scene the renderer draws.</summary>
     public SvgScene Scene => lease.Scene;
-    /// <summary>The reported width in pixels.</summary>
-    public int Width { get; } = width;
-    /// <summary>The reported height in pixels.</summary>
-    public int Height { get; } = height;
+    /// <summary>The reported width in pixels; not always whole.</summary>
+    public double Width { get; } = width;
+    /// <summary>The reported height in pixels; not always whole.</summary>
+    public double Height { get; } = height;
 
     /// <summary>
-    /// A new bitmap of the scene at <see cref="Width"/>×<see cref="Height"/>, owned by the caller; null once the
+    /// A new 2000 px bitmap of the scene, whatever size it reports, owned by the caller; null once the
     /// scene has been released (this item disposed and no renderer still drawing it). Throws if drawing fails.
     /// </summary>
     public CanvasBitmap Rasterize()
     {
         using var hold = Scene.TryAcquire();
         return hold == null ? null
-            : Scene.Rasterize(Math.Max(Width, Height), AppConfig.Settings.ImageScalingQuality.ToCanvasInterpolation(false));
+            : Scene.Rasterize(SvgReader.HqMaxDimension, AppConfig.Settings.ImageScalingQuality.ToCanvasInterpolation(false));
     }
 
     /// <summary>Drops this item's ownership of the scene; a renderer still drawing it keeps it alive.</summary>

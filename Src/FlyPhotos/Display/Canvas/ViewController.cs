@@ -26,7 +26,7 @@ internal enum FitMode
 {
     /// <summary>The view stays where it is put.</summary>
     Free,
-    /// <summary>Follows the fit, but not past the photo's 100% unless small images stretch.</summary>
+    /// <summary>Follows the default scale: the fit, usually capped at the photo's 100%.</summary>
     Default,
     /// <summary>Follows the fit the user asked for, enlarging a small photo.</summary>
     Full
@@ -89,6 +89,9 @@ internal sealed class ViewController
     /// real image's value, so the image after it is measured against the photo left.
     /// </summary>
     private float? _imagePixelsPerPhotoPixel;
+
+    /// <summary>The image on screen has no 100% cap on its default scale (<see cref="ViewRules.OpensAtFit"/>).</summary>
+    private bool _opensAtFit;
 
     /// <summary>Whether and how far the view follows the fit (see the class summary).</summary>
     private FitMode _fit;
@@ -199,7 +202,8 @@ internal sealed class ViewController
     /// leaving (its preview may have loaded after its HQ went up), and shows it. <paramref name="layout"/> is
     /// <see cref="ViewRules.LayoutSize"/>, taken when the install was asked for.
     /// </summary>
-    public void Install(int photoKey, Photo photo, string path, Size layout, int rotation, DisplayLevel level)
+    public void Install(int photoKey, Photo photo, string path, Size layout, int rotation, DisplayLevel level,
+        bool opensAtFit)
     {
         var arrival = ClassifyArrival(_photoKey, _realImageShown, photoKey, level);
         if (arrival is ViewArrival.FirstPhoto or ViewArrival.NewPhoto)
@@ -210,7 +214,7 @@ internal sealed class ViewController
             _realImageShown = false;
         }
         if (level > DisplayLevel.PlaceHolder) _realImageShown = true;
-        Show(photoKey, path, layout, rotation, arrival, ViewRules.PhotoSizeOnScreen(photo), level);
+        Show(photoKey, path, layout, rotation, arrival, ViewRules.PhotoSizeOnScreen(photo), level, opensAtFit);
     }
 
     /// <summary>
@@ -228,14 +232,16 @@ internal sealed class ViewController
     /// The loading placeholder keeps the last real image's pixels per photo pixel, so the image after it measures
     /// Retain by the photo left, not by the placeholder (a far jump would otherwise land a RAW's HQ at 370%).
     /// </param>
+    /// <param name="opensAtFit"><see cref="ViewRules.OpensAtFit"/>.</param>
     public void Show(int photoKey, string photoPath, Size imageSize, int exifRotation, ViewArrival arrival, Size photoSize,
-        DisplayLevel level = DisplayLevel.Hq)
+        DisplayLevel level = DisplayLevel.Hq, bool opensAtFit = false)
     {
         var placeholder = level == DisplayLevel.PlaceHolder;
         if (arrival == ViewArrival.NewPhoto) RememberViewOnScreen(); // while the view still shows the old photo
 
         var perPhoto = ViewRules.ImagePixelsPerPhotoPixel(imageSize, exifRotation, photoSize);
         var exifDelta = exifRotation - _exifRotation;
+        _opensAtFit = opensAtFit;
         _exifRotation = exifRotation;
         _photoKey = photoKey;
         _photoPath = photoPath;
@@ -373,11 +379,11 @@ internal sealed class ViewController
         }
     }
 
-    /// <summary>Centred at the default scale (the fit, not above 100% unless stretching); the first photo grows there from tiny.</summary>
+    /// <summary>Centred at the default scale (<see cref="ViewRules.DefaultScale"/>); the first photo grows there from tiny.</summary>
     private void ShowDefault(int rotation, bool openZoom)
     {
         _view = _view with { Rotation = rotation };
-        var scale = ViewRules.DefaultScale(CanvasSize, _view.ImageSize, rotation, edgeToEdge: SlideshowFit);
+        var scale = ViewRules.DefaultScale(CanvasSize, _view.ImageSize, rotation, edgeToEdge: SlideshowFit, DefaultCap());
         var centre = ViewRules.Centre(CanvasSize);
         _view = _view with { Scale = scale, Pos = centre };
 
@@ -422,7 +428,8 @@ internal sealed class ViewController
 
     /// <summary>The view is the one the photo opens at: default scale, EXIF rotation, centred.</summary>
     private bool IsDefaultView() =>
-        ViewRules.SameScale(_view.Scale, ViewRules.DefaultScale(CanvasSize, _view.ImageSize, _exifRotation))
+        ViewRules.SameScale(_view.Scale,
+            ViewRules.DefaultScale(CanvasSize, _view.ImageSize, _exifRotation, maxScale: DefaultCap()))
         && ViewRules.NormalizeDegrees(_view.Rotation) == ViewRules.NormalizeDegrees(_exifRotation)
         && ViewRules.IsCentred(_view.Pos, CanvasSize);
 
@@ -605,12 +612,15 @@ internal sealed class ViewController
     /// <summary>The fit scale of the image on screen, at its current rotation.</summary>
     private float FitScale() => ViewRules.FitScale(CanvasSize, _view.ImageSize, _view.Rotation, edgeToEdge: SlideshowFit);
 
+    /// <summary>The highest scale the default view may have: the photo's 100%, or none for an image that opens at the fit.</summary>
+    private float DefaultCap(float perPhoto = 1f) => _opensAtFit ? float.PositiveInfinity : 1f / perPhoto;
+
     /// <summary>
     /// The scale the view follows in its fit mode (<see cref="ViewRules.FitTarget"/>). <paramref name="perPhoto"/>:
     /// the image's pixels per photo pixel, if not on screen yet.
     /// </summary>
     private float FitTarget(float? perPhoto = null) => ViewRules.FitTarget(_fit, CanvasSize, _view.ImageSize,
-        _view.Rotation, SlideshowFit, perPhoto ?? _imagePixelsPerPhotoPixel ?? 1f);
+        _view.Rotation, SlideshowFit, DefaultCap(perPhoto ?? _imagePixelsPerPhotoPixel ?? 1f));
 
     /// <summary>The view follows the fit, in either mode.</summary>
     private bool Fitted => _fit != FitMode.Free;

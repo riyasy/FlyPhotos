@@ -49,7 +49,7 @@ internal interface IPhotoDecoder
     Task<PreviewDisplayItem?> CreatePreviewFromHqAsync(HqDisplayItem hq);
 
     /// <summary>Writes a preview to the disk cache under its own lease (it may be released meanwhile).</summary>
-    Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, int width, int height);
+    Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, double width, double height);
 
     /// <summary>The placeholder shown while nothing is loaded. Shared, never freed: needs no lease.</summary>
     DisplayItem LoadingIndicator { get; }
@@ -164,7 +164,7 @@ internal sealed class PhotoDecoder : IPhotoDecoder
         }
     }
 
-    public Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, int width, int height) =>
+    public Task PutPreviewInDiskCache(string path, PreviewDisplayItem preview, double width, double height) =>
         Task.Run(() => PutInDiskCache(path, preview, width, height));
 
     public DisplayItem LoadingIndicator => Indicators.Loading;
@@ -173,7 +173,7 @@ internal sealed class PhotoDecoder : IPhotoDecoder
 
     // Thread pool. Encodes and stores the preview under its own lease: the prefetch cache may unload the preview while
     // the write runs, and the lease keeps the bitmap alive until the write is done.
-    private static async Task PutInDiskCache(string path, PreviewDisplayItem preview, int width, int height)
+    private static async Task PutInDiskCache(string path, PreviewDisplayItem preview, double width, double height)
     {
         if (!preview.TryAcquire()) return; // already released
         try { await DiskCacherWithSqlite.Instance.PutInCache(path, preview.Bitmap, width, height, preview.Rotation); }

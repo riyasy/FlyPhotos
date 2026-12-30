@@ -354,12 +354,12 @@ internal sealed partial class PdfRenderer : IRenderer, IMultiPage
     }
 
     /// <summary>
-    /// The scale the view gives a page of <paramref name="pageSize"/> by default. A base at that scale matches the
-    /// default view exactly, so no detail render follows it.
+    /// The scale a page opens at: the fit, as <see cref="Photo.OpensAtFitAbove"/> is 0 for a PDF.
+    /// A base at that scale matches the default view exactly, so no detail render follows it.
     /// </summary>
     private float DefaultViewScale((int Width, int Height) pageSize)
     {
-        var scale = ViewRules.DefaultScale(new Size(_viewportW, _viewportH),
+        var scale = ViewRules.FitScale(new Size(_viewportW, _viewportH),
             new Size(pageSize.Width, pageSize.Height), _rotation);
         return scale > 0 ? scale : 1f; // canvas not laid out yet
     }

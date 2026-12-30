@@ -273,7 +273,7 @@ public sealed partial class DiskCacherWithSqlite : IDisposable
     /// <c>actualWidth</c> and <c>actualHeight</c> are the dimensions of the
     /// original (un-resized) image. Returns <c>(null, 0, 0)</c> on miss or error.
     /// </returns>
-    public async Task<(CanvasBitmap? bitmap, int actualWidth, int actualHeight)> ReturnFromCache(
+    public async Task<(CanvasBitmap? bitmap, double actualWidth, double actualHeight)> ReturnFromCache(
         ICanvasResourceCreatorWithDpi canvasControl, string filePath)
     {
         try
@@ -281,7 +281,7 @@ public sealed partial class DiskCacherWithSqlite : IDisposable
             var currentMtime = FileMtimeString(filePath);
             byte[]? imageData = null;
             int dataLength = 0;
-            int actualWidth = 0, actualHeight = 0;
+            double actualWidth = 0, actualHeight = 0;
 
             await _gate.WaitAsync().ConfigureAwait(false);
             try
@@ -301,8 +301,8 @@ public sealed partial class DiskCacherWithSqlite : IDisposable
                         imageData = ArrayPool<byte>.Shared.Rent(dataLength);
                         reader.GetBytes(0, 0, imageData, 0, dataLength);
 
-                        actualWidth = reader.GetInt32(2);
-                        actualHeight = reader.GetInt32(3);
+                        actualWidth = reader.GetDouble(2);
+                        actualHeight = reader.GetDouble(3);
 
                         _cmdTouch.Parameters["$a"].Value = NowUnix();
                         _cmdTouch.Parameters["$p"].Value = filePath;
@@ -370,11 +370,12 @@ public sealed partial class DiskCacherWithSqlite : IDisposable
     /// The full-resolution (or already-decoded) bitmap to thumbnail and store.
     /// The bitmap is not disposed by this method — the caller retains ownership.
     /// </param>
-    /// <param name="actualWidth">Width of the original image in pixels.</param>
+    /// <param name="actualWidth">Width of the original image in pixels; an SVG's may have a fraction, which the
+    /// INTEGER column keeps.</param>
     /// <param name="actualHeight">Height of the original image in pixels.</param>
     /// <param name="rotation">Clockwise rotation in degrees (0, 90, 180, 270) to apply to the JPEG before caching.
     /// Pass 0 (default) to store without rotation.</param>
-    public async Task PutInCache(string filePath, CanvasBitmap bitmap, int actualWidth, int actualHeight, int rotation = 0)
+    public async Task PutInCache(string filePath, CanvasBitmap bitmap, double actualWidth, double actualHeight, int rotation = 0)
     {
         try
         {

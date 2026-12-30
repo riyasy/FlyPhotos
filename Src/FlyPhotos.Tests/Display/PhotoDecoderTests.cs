@@ -78,19 +78,21 @@ public sealed class PhotoDecoderTests
     }
 
     [TestMethod]
-    public async Task A_cached_preview_opens_first_with_the_real_size()
+    [DataRow(300, 100)]
+    [DataRow(24, 10.4)] // an SVG icon: rounded, it would open at 96%
+    public async Task A_cached_preview_opens_first_with_the_real_size(double width, double height)
     {
         var path = await Png("cached.png", 300, 100);
         var loaded = await _decoder.LoadPreview(NewPhoto(path), PreviewCost.Light, ct: CancellationToken.None);
         Assert.AreEqual(PreviewOutcomeKind.Loaded, loaded.Kind);
         var preview = loaded.Item!;
-        await _decoder.PutPreviewInDiskCache(path, preview, 300, 100);
+        await _decoder.PutPreviewInDiskCache(path, preview, width, height);
         preview.Release();
 
         var photo = NewPhoto(path);
         Assert.IsTrue(await _decoder.LoadFirstPreview(photo), "a preview on screen, the HQ still to load");
         Assert.AreEqual(Origin.DiskCache, photo.Slots.Preview!.Origin);
-        Assert.AreEqual(new ImageMetadata(300, 100), photo.Slots.Preview.Metadata);
+        Assert.AreEqual(new ImageMetadata(width, height), photo.Slots.Preview.Metadata);
         Assert.IsNull(photo.Slots.Hq);
     }
 

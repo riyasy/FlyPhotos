@@ -75,14 +75,14 @@ internal static class ViewRules
     }
 
     /// <summary>
-    /// The scale a fitted view follows: Full, the full fit; Default, the default scale capped at the photo's 100%, not
-    /// the image's.
+    /// The scale a fitted view follows: Full, the full fit; Default, the default scale, capped at
+    /// <paramref name="maxScale"/> (the photo's 100%, not the image's).
     /// </summary>
     public static float FitTarget(FitMode mode, Size canvasSize, Size imageSize, int imageRotation, bool edgeToEdge,
-        float imagePixelsPerPhotoPixel) =>
+        float maxScale) =>
         mode == FitMode.Full
             ? FitScale(canvasSize, imageSize, imageRotation, edgeToEdge)
-            : DefaultScale(canvasSize, imageSize, imageRotation, edgeToEdge, 1f / imagePixelsPerPhotoPixel);
+            : DefaultScale(canvasSize, imageSize, imageRotation, edgeToEdge, maxScale);
 
     /// <summary>The smallest scale a zoom out may reach (see <see cref="MinZoomOutFixedScale"/>).</summary>
     public static float MinZoomOutScale(Size imageSize)
@@ -150,16 +150,20 @@ internal static class ViewRules
     }
 
     /// <summary>
-    /// The layout size of a preview bitmap: the photo's full size in the preview's own axes, with the height kept and
-    /// the width matched to the preview's aspect, so 100% means one photo pixel on the preview and on the HQ alike.
+    /// The layout size of a preview bitmap: the photo's full size in the preview's own axes, so 100% means one photo
+    /// pixel on the preview and on the HQ alike. For a preview of another shape, the width is matched to its aspect.
     /// A preview and a full size of opposite orientations (an upright cached preview, a size in sensor axes) are
     /// taken as one photo, and the size is turned to match.
     /// </summary>
     public static Size PreviewLayoutSize(Size fullSize, double previewWidth, double previewHeight)
     {
         var turned = (previewWidth - previewHeight) * (fullSize.Width - fullSize.Height) < 0;
-        var height = turned ? fullSize.Width : fullSize.Height;
-        return new Size(height * previewWidth / previewHeight, height);
+        var (width, height) = turned ? (fullSize.Height, fullSize.Width) : (fullSize.Width, fullSize.Height);
+        // Whole preview pixels can't hold a thin image's exact shape; half a pixel off is still the same shape.
+        const double rounding = 0.501;
+        var sameShape = Math.Abs(height * previewWidth / width - previewHeight) <= rounding
+                        || Math.Abs(width * previewHeight / height - previewWidth) <= rounding;
+        return new Size(sameShape ? width : height * previewWidth / previewHeight, height);
     }
 
     /// <summary>The image's width and height on screen at scale 1: 90° and 270° swap the axes.</summary>
@@ -201,6 +205,14 @@ internal static class ViewRules
             ? PreviewLayoutSize(full, bitmap.Bounds.Width, bitmap.Bounds.Height)
             : full;
     }
+
+    /// <summary>
+    /// Whether an item opens at the fit even above 100% (<see cref="Photo.OpensAtFitAbove"/>); never the loading or
+    /// error picture. By the size the item gives: a preview's layout size is rounded and can pass the limit by itself.
+    /// </summary>
+    public static bool OpensAtFit(Photo photo, DisplayItem item) =>
+        !item.IsErrorOrUndefined() && DisplaySlots.SizeOf(item) is var (width, height)
+        && Math.Max(width, height) > photo.OpensAtFitAbove;
 
     /// <summary>
     /// The photo's size on screen by its metadata: its preview's layout size, turned by the preview's rotation. Null

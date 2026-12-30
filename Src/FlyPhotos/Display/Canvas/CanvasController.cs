@@ -128,7 +128,7 @@ internal sealed class CanvasController : ICanvasController
             var layoutSize = ViewRules.LayoutSize(photo, item); // first: a throw after the renderer exists would leak it
             var renderer = RendererFactory.Create(_canvas, photo, item, _engine.Wake);
             install = new Cmd.Install(photoKey, photo, photo.FilePath, item, level, renderer, layoutSize, item.Rotation,
-                Checkered: photo.SupportsTransparency);
+                Checkered: photo.SupportsTransparency, OpensAtFit: ViewRules.OpensAtFit(photo, item));
         }
         catch
         {

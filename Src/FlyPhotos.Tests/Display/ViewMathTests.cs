@@ -82,7 +82,7 @@ public sealed class ViewMathTests
     {
         var small = new Size(200, 100); // its fit on the 1000×800 canvas is 5
         Near(1, ViewRules.FitTarget(FitMode.Default, Canvas, small, 0, false, 1f), what: "default: the image's 100%");
-        Near(4, ViewRules.FitTarget(FitMode.Default, Canvas, small, 0, false, 0.25f),
+        Near(4, ViewRules.FitTarget(FitMode.Default, Canvas, small, 0, false, 4f),
             what: "default, a quarter-size image of the photo: the photo's 100%");
         Near(5, ViewRules.FitTarget(FitMode.Full, Canvas, small, 0, false, 1f), what: "full: the fit");
         Near(0.25, ViewRules.FitTarget(FitMode.Default, Canvas, Photo, 0, false, 1f), what: "large: the fit either way");
@@ -313,6 +313,10 @@ public sealed class ViewMathTests
     [DataRow(6000, 4000, 600, 400, 6000, 4000)]   // both in sensor orientation
     [DataRow(4000, 3000, 300, 300, 3000, 3000)]   // square preview: no orientation to match, the height is kept
     [DataRow(4000, 3000, 400, 290, 4137.931, 3000)] // a slightly different aspect: the height kept, the width matched
+    [DataRow(6024, 4024, 1024, 684, 6024, 4024)]  // the same shape but for the preview's whole pixels: the exact size
+    [DataRow(24, 10.4, 800, 347, 24, 10.4)]
+    [DataRow(500, 4, 800, 6, 500, 4)]
+    [DataRow(4, 500, 6, 800, 4, 500)]
     public void PreviewLayoutSize_IsTheFullSizeInThePreviewsAxes(double fw, double fh, double pw, double ph,
         double ew, double eh)
     {

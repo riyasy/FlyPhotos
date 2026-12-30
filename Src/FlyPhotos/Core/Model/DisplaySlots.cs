@@ -167,9 +167,11 @@ internal sealed class DisplaySlots
     public (double, double) GetSourcePixelSize() =>
         SizeOf(_hq is { } hq && hq.IsErrorOrUndefined() ? null : _hq) ?? SizeOf(_preview) ?? (100, 100);
 
-    // An item's full size, read under a lease: the prefetch cache may release the item at any moment. Null for no
-    // item, an item already freed, or one with no size to give.
-    private static (double, double)? SizeOf(DisplayItem? item)
+    /// <summary>
+    /// An item's full size, read under a lease: the prefetch cache may release the item at any moment. Null for no
+    /// item, an item already freed, or one with no size to give.
+    /// </summary>
+    public static (double, double)? SizeOf(DisplayItem? item)
     {
         if (item == null || !item.TryAcquire()) return null;
         try

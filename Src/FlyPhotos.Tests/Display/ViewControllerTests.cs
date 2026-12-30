@@ -57,10 +57,10 @@ public sealed class ViewControllerTests
 
         /// <summary>One install, as the canvas engine hands it over.</summary>
         public void Arrive(string path, double w, double h, ViewArrival a, int rotation = 0, Size? photoSize = null,
-            DisplayLevel level = DisplayLevel.Hq)
+            DisplayLevel level = DisplayLevel.Hq, bool opensAtFit = false)
         {
             int key = KeyFor(path);
-            M.Show(key, path, new Size(w, h), rotation, a, photoSize, level);
+            M.Show(key, path, new Size(w, h), rotation, a, photoSize, level, opensAtFit);
             _shownKey = key;
         }
 
@@ -68,8 +68,9 @@ public sealed class ViewControllerTests
         /// Shows a photo the way the canvas controller classifies it: the first one ever, a new one, or a better
         /// image of the one on screen. <paramref name="photoSize"/>: the photo's size on screen by its metadata.
         /// </summary>
-        public void Show(string path, double w, double h, int rotation = 0, Size? photoSize = null) =>
-            Arrive(path, w, h, ViewController.ClassifyArrival(_shownKey, true, KeyFor(path), DisplayLevel.Hq), rotation, photoSize);
+        public void Show(string path, double w, double h, int rotation = 0, Size? photoSize = null, bool opensAtFit = false) =>
+            Arrive(path, w, h, ViewController.ClassifyArrival(_shownKey, true, KeyFor(path), DisplayLevel.Hq), rotation, photoSize,
+                opensAtFit: opensAtFit);
 
         public void Tick(int frames = 1)
         {
@@ -208,6 +209,82 @@ public sealed class ViewControllerTests
         var r = new Rig { Canvas = new Size(0, 0) };
         r.Show("A", 4000, 3000);
         Assert.IsFalse(r.M.IsAnimating, "a zero fit scale would feed log(0) to the spring");
+    }
+
+    // ---------------------------------------------------------------- images that open at the fit (SVG, PDF: #288)
+
+    [TestMethod]
+    public void OpensAtFit_Small_FitsAboveHundred_AndFollowsAResizeAndABetterImage()
+    {
+        var r = new Rig();
+        r.Show("V", 200, 100, opensAtFit: true);
+        Near(5, r.Scale, 1e-6, "the fit");
+        Assert.IsTrue(r.Fitted);
+        Assert.IsFalse(r.OneToOne);
+
+        r.ResizeTo(2000, 1600);
+        Near(10, r.Scale, 1e-5, "re-fitted");
+        r.Show("V", 400, 200, opensAtFit: true);
+        Near(5, r.Scale, 1e-6, "the better image, fitted");
+        r.M.ShowPage(new Size(100, 100), isFirstPage: false);
+        Near(16, r.Scale, 1e-5, "a page of another size, fitted");
+        Assert.IsTrue(r.Fitted);
+    }
+
+    [TestMethod]
+    public void OpensAtFit_OpenZoom_SettlesAtTheFit()
+    {
+        AppConfig.Settings.OpenExitZoom = true;
+        var r = new Rig();
+        r.Show("V", 200, 100, opensAtFit: true);
+        r.Settle();
+        Near(5, r.Scale, 1e-3, "the fit");
+        Assert.IsTrue(r.Fitted);
+    }
+
+    [TestMethod]
+    public void OpensAtFit_Slideshow_FitsEdgeToEdge()
+    {
+        AppConfig.Settings.ImageFitPercentage = 90;
+        var r = new Rig();
+        r.M.SlideshowFit = true;
+        r.Show("V", 200, 100, opensAtFit: true);
+        Near(5, r.Scale, 1e-6, "no padding");
+    }
+
+    [TestMethod]
+    [DataRow(PanZoomBehaviourOnNavigation.Reset)]
+    [DataRow(PanZoomBehaviourOnNavigation.RetainFromLastPhoto)]
+    [DataRow(PanZoomBehaviourOnNavigation.RememberPerPhoto)]
+    public void OpensAtFit_TheNextSmallPhoto_StaysAtHundred(PanZoomBehaviourOnNavigation mode)
+    {
+        SetMode(mode);
+        var r = new Rig();
+        r.Show("V", 200, 100, opensAtFit: true);
+        r.Show("B", 200, 100);
+        Near(1, r.Scale, 1e-6, "a small photo is not enlarged");
+        r.Show("V", 200, 100, opensAtFit: true);
+        Near(5, r.Scale, 1e-6, "the vector fits again");
+    }
+
+    [TestMethod]
+    public void OpensAtFit_Remember_HundredIsAUserViewAndTheFitIsNot()
+    {
+        SetMode(PanZoomBehaviourOnNavigation.RememberPerPhoto);
+        var r = new Rig();
+        r.Show("V", 200, 100, opensAtFit: true);
+        r.M.ZoomToHundred();
+        r.Settle();
+        r.Show("B", 4000, 3000);
+        r.Show("V", 200, 100, opensAtFit: true);
+        Near(1, r.Scale, 1e-6, "the user's 100% is remembered");
+
+        r.M.Fit(animate: true);
+        r.Settle();
+        r.Show("B", 4000, 3000);
+        AppConfig.Settings.ImageFitPercentage = 90;
+        r.Show("V", 200, 100, opensAtFit: true);
+        Near(4.5, r.Scale, 1e-5, "back at its default, so forgotten: it opens at the fit as it is now");
     }
 
     // ---------------------------------------------------------------- navigation: Reset
@@ -1782,10 +1859,10 @@ public sealed class ViewControllerTests
         var r = new Rig();
         var photo = new Photo("A");
 
-        r.M.Install(1, photo, "A", new Size(256, 256), 0, DisplayLevel.PlaceHolder);
+        r.M.Install(1, photo, "A", new Size(256, 256), 0, DisplayLevel.PlaceHolder, opensAtFit: false);
         Assert.IsFalse(r.M.IsAnimating, "placeholder must not play open-zoom");
 
-        r.M.Install(1, photo, "A", new Size(20000, 10000), 0, DisplayLevel.Hq);
+        r.M.Install(1, photo, "A", new Size(20000, 10000), 0, DisplayLevel.Hq, opensAtFit: false);
         Assert.IsTrue(r.M.IsAnimating, "first real image after placeholder plays open-zoom");
     }
 

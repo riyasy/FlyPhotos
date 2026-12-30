@@ -24,6 +24,11 @@ internal sealed class Photo
     /// <summary>An SVG: drawn as vectors, and has no pixel size to show in the filename bar.</summary>
     public bool IsVector { get; }
 
+    /// <summary>
+    /// The longer side above which this photo opens at the fit, enlarged if needed (<c>ViewRules.OpensAtFit</c>).
+    /// </summary>
+    public int OpensAtFitAbove { get; }
+
     /// <summary>A camera RAW file: its HQ is reloaded when the RAW decode settings change.</summary>
     public bool IsRaw { get; }
 
@@ -32,10 +37,17 @@ internal sealed class Photo
     {
         FilePath = selectedFilePath;
         string extension = Path.GetExtension(FilePath);
-        SupportsTransparency = ImageFormats.FromExtension(extension) is ImageFormat.Png or ImageFormat.Gif
+        var format = ImageFormats.FromExtension(extension);
+        SupportsTransparency = format is ImageFormat.Png or ImageFormat.Gif
             or ImageFormat.Webp or ImageFormat.Tiff or ImageFormat.Ico or ImageFormat.Heif or ImageFormat.Avif
             or ImageFormat.Psd or ImageFormat.Svg or ImageFormat.Dds or ImageFormat.Jxl;
-        IsVector = extension.Contains(".svg", StringComparison.OrdinalIgnoreCase);
+        OpensAtFitAbove = format switch
+        {
+            ImageFormat.Svg => SvgReader.MaxOwnSize,
+            ImageFormat.Pdf => 0,
+            _ => int.MaxValue
+        };
+        IsVector = format == ImageFormat.Svg;
         IsRaw = !string.IsNullOrEmpty(extension) && CodecDiscovery.Support.Raw(extension);
     }
 

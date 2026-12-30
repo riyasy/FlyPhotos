@@ -3,6 +3,7 @@ using System;
 using System.Text;
 using System.Threading.Tasks;
 using Windows.Graphics.DirectX;
+using Windows.Graphics.Imaging;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Infra.Configuration;
 using FlyPhotos.Infra.Interop;
@@ -20,32 +21,35 @@ internal static partial class SvgReader
 {
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
 
-    // Named constants so both call sites stay in sync. If the HQ dimension ever
-    // changes, the metadata scaling in GetResized automatically follows.
     private const int PreviewMaxDimension = 800;
-    private const int HqMaxDimension = 2000;
+
+    /// <summary>The longer side of an SVG that doesn't keep its own size, and of any SVG drawn to a bitmap.</summary>
+    public const int HqMaxDimension = 2000;
+
+    /// <summary>An SVG up to this on its longer side keeps its own size, so an icon opens like a small photo.</summary>
+    public const int MaxOwnSize = 512;
 
     /// <summary>
     /// The preview: the SVG rasterised to 800 px on the longer side, on the GPU when the scene can be built,
-    /// otherwise by resvg on the CPU. Its metadata reports the 2000 px HQ size.
+    /// otherwise by resvg on the CPU. Its metadata reports the HQ's size.
     /// </summary>
     public static async Task<PreviewDisplayItem?> GetResized(ICanvasResourceCreatorWithDpi ctrl, string inputPath)
     {
         var (lease, bmp) = await LoadScene(ctrl, inputPath, PreviewMaxDimension);
-        if (lease != null)
-            using (lease) bmp = RasterizeOrRender(ctrl, lease.Scene, inputPath);
-        if (bmp == null) return null;
-        var (width, height) = ((int)bmp.SizeInPixels.Width, (int)bmp.SizeInPixels.Height);
+        using (lease)
+        {
+            if (lease != null) bmp = RasterizeOrRender(ctrl, lease.Scene, inputPath);
+            if (bmp == null) return null;
+            var (width, height) = lease != null ? ReportedSize(lease.Scene) : HqBitmapSize(bmp.SizeInPixels);
+            return new PreviewDisplayItem(bmp, Origin.Disk, new ImageMetadata(width, height));
+        }
+    }
 
-        // Scale the rendered preview dimensions up to what the HQ render would be,
-        // so the metadata reflects the full-resolution SVG size.
-        int maxCurrent = Math.Max(width, height);
-        double scale = (double)HqMaxDimension / maxCurrent;
-        int metaWidth = (int)Math.Round(width * scale);
-        int metaHeight = (int)Math.Round(height * scale);
-        var metadata = new ImageMetadata(metaWidth, metaHeight);
-
-        return new PreviewDisplayItem(bmp, Origin.Disk, metadata);
+    /// <summary>The size of the HQ bitmap resvg will draw, from its preview: it doesn't say what size the SVG declares.</summary>
+    private static (double Width, double Height) HqBitmapSize(BitmapSize preview)
+    {
+        var scale = (double)HqMaxDimension / Math.Max(preview.Width, preview.Height);
+        return (Math.Round(preview.Width * scale), Math.Round(preview.Height * scale));
     }
 
     /// <summary>
@@ -58,10 +62,21 @@ internal static partial class SvgReader
         var (lease, bmp) = await LoadScene(ctrl, inputPath, HqMaxDimension);
         if (lease != null)
         {
-            var (w, h, _) = lease.Scene.FitTo(HqMaxDimension);
+            var (w, h) = ReportedSize(lease.Scene);
             return new SvgHqDisplayItem(Origin.Disk, lease, w, h);
         }
         return bmp == null ? null : new StaticHqDisplayItem(bmp, Origin.Disk);
+    }
+
+    /// <summary>
+    /// The size 100% shows: up to <see cref="MaxOwnSize"/> the SVG's own (width and height, else the viewBox), not
+    /// rounded, as the image is cut to it; else fitted to <see cref="HqMaxDimension"/>.
+    /// </summary>
+    private static (double Width, double Height) ReportedSize(SvgScene scene)
+    {
+        if (Math.Max(scene.Width, scene.Height) <= MaxOwnSize) return (scene.Width, scene.Height);
+        var (width, height, _) = scene.FitTo(HqMaxDimension);
+        return (width, height);
     }
 
     /// <summary>
