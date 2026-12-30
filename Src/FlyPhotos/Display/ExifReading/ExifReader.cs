@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Infra.Localization;
@@ -24,25 +25,38 @@ public static class ExifReader
 {
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
 
-    public static Task<ExifData> ReadAsync(string filePath) => Task.Run(() => Read(filePath));
+    // One file at a time: moving through photos on a slow disk must not pile up reads.
+    private static readonly SemaphoreSlim OneAtATime = new(1);
 
-    private static ExifData Read(string filePath)
+    /// <summary>Reads the photo's info in the background. May throw once <paramref name="cancel"/> is set.</summary>
+    public static async Task<ExifData> ReadAsync(string filePath, CancellationToken cancel)
     {
-        // MetadataExtractor has no DDS parser; DdsReader shows the texture's header fields.
-        if (string.Equals(Path.GetExtension(filePath), ".dds", StringComparison.OrdinalIgnoreCase))
-            return DdsReader.Read(filePath);
-
+        await OneAtATime.WaitAsync(cancel).ConfigureAwait(false);
         try
         {
+            return await Task.Run(() => Read(filePath, cancel), cancel).ConfigureAwait(false);
+        }
+        finally
+        {
+            OneAtATime.Release();
+        }
+    }
+
+    private static ExifData Read(string filePath, CancellationToken cancel)
+    {
+        try
+        {
+            // MetadataExtractor has no DDS parser; DdsReader shows the texture's header fields.
+            if (string.Equals(Path.GetExtension(filePath), ".dds", StringComparison.OrdinalIgnoreCase))
+                return DdsReader.Read(filePath);
+
             // Its size is read here: the file may be renamed or deleted while the tags are read.
             var fileInfo = new FileInfo(filePath);
             fileInfo.Refresh();
-            var directories = ReadDirectories(filePath);
+            var directories = ReadDirectories(filePath, cancel);
             var summary = BuildSummary(fileInfo, directories);
-            // Deferred: formatting every tag across every directory is only worth paying for if
-            // the user clicks "Show All". This runs later on the UI thread, outside this
-            // try/catch, so guard it here — a descriptor throwing on a malformed tag must not
-            // crash the app, and Lazy would otherwise cache that exception permanently.
+            // Deferred: only Show All needs every tag formatted. It runs outside this try/catch, and
+            // Lazy would keep an exception for good.
             var all = new Lazy<IReadOnlyList<ExifFieldGroup>>(() =>
             {
                 try
@@ -57,7 +71,7 @@ public static class ExifReader
             });
             return new ExifData(summary, all);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancel.IsCancellationRequested)
         {
             Logger.Error(ex, "Failed to read EXIF data for {0}", filePath);
             return ExifData.Empty;
@@ -65,25 +79,26 @@ public static class ExifReader
     }
 
     /// <summary>The photo's tags, or only the file's name, size and date when they can't be read.</summary>
-    internal static List<MetadataExtractor.Directory> ReadDirectories(string filePath)
+    internal static List<MetadataExtractor.Directory> ReadDirectories(string filePath, CancellationToken cancel = default)
     {
         var file = new FileMetadataReader().Read(filePath);
         var directories = new List<MetadataExtractor.Directory>();
         try
         {
-            AddTags(filePath, directories);
+            AddTags(filePath, directories, cancel);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancel.IsCancellationRequested)
         {
             Logger.Error(ex, "Failed to read EXIF data for {0}", filePath);
         }
+        cancel.ThrowIfCancellationRequested(); // the library may have swallowed it as a damaged file
         directories.Add(file);
         return directories;
     }
 
-    private static void AddTags(string filePath, List<MetadataExtractor.Directory> directories)
+    private static void AddTags(string filePath, List<MetadataExtractor.Directory> directories, CancellationToken cancel)
     {
-        using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var stream = new StoppableFile(filePath, cancel);
         var type = FileTypeDetector.DetectFileType(stream, filePath);
         switch (type)
         {
@@ -102,6 +117,30 @@ public static class ExifReader
             default:
                 directories.AddRange(ImageMetadataReader.ReadMetadata(stream, filePath));
                 break;
+        }
+    }
+
+    // The library takes no cancellation token, so the file stops the read. TIFF-based files are opened by
+    // the library itself and can't be stopped; they take a few ms.
+    private sealed class StoppableFile(string path, CancellationToken cancel)
+        : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
+    {
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            cancel.ThrowIfCancellationRequested();
+            return base.Read(buffer, offset, count);
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            cancel.ThrowIfCancellationRequested();
+            return base.Read(buffer);
+        }
+
+        public override int ReadByte()
+        {
+            cancel.ThrowIfCancellationRequested();
+            return base.ReadByte();
         }
     }
 

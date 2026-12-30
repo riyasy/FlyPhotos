@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using FlyPhotos.Core.Model;
 using FlyPhotos.Display.ExifReading;
@@ -14,6 +15,10 @@ using Windows.ApplicationModel.DataTransfer;
 
 namespace FlyPhotos.UI.Controls;
 
+/// <summary>
+/// The photo info panel. Open, it follows the photo on screen: it reads a photo's info once that photo has its full
+/// image, so it never competes with the decoders, and drops the read when the viewer moves on.
+/// </summary>
 public sealed partial class ExifPanel : UserControl
 {
     private const double FieldFontSize = 12;
@@ -22,9 +27,20 @@ public sealed partial class ExifPanel : UserControl
     // characters per channel. Copy reads ExifField.Value, so it still gets the full text.
     private const int CollapsedValueLength = 200;
 
+    // A held key moves on every ~33 ms, so the photos it passes are never read or drawn.
+    private static readonly TimeSpan RestBeforeReading = TimeSpan.FromMilliseconds(60);
+
+    // How long the last photo's info may stay while the next one loads. Usually the new one is in sooner.
+    private static readonly TimeSpan StaleInfoLimit = TimeSpan.FromMilliseconds(100);
+
+    private readonly DispatcherTimer _staleInfoTimer = new() { Interval = StaleInfoLimit };
     private ExifData _data = ExifData.Empty;
-    private int _loadToken;
-    private string? _loadedFilePath;
+    private CancellationTokenSource _reading = new();
+    // The photo shown or being read; null while the next one waits for its full image.
+    private string? _filePath;
+
+    /// <summary>The panel opened or closed.</summary>
+    public event Action? OpenChanged;
 
     // Kept in volatile app state so the chosen view survives closing/reopening the panel.
     private static bool ShowAll
@@ -41,58 +57,101 @@ public sealed partial class ExifPanel : UserControl
         var copyTooltip = L.Get("Exif_CopyTooltip");
         ToolTipService.SetToolTip(ButtonCopy, copyTooltip);
         AutomationProperties.SetName(ButtonCopy, copyTooltip);
+        _staleInfoTimer.Tick += (_, _) => HideInfo();
     }
 
-    public void Toggle(string filePath)
+    /// <summary>Opens or closes the panel. Open, it stays empty until <see cref="PhotoReady"/>.</summary>
+    public void Toggle()
     {
         if (IsOpen) Close();
-        else Open(filePath);
+        else Open();
     }
 
-    // Dismiss the panel when the app navigates to a different file, but stay open on a
-    // same-file refresh (e.g. preview -> HQ upgrade). Full paths are unique, so they
-    // distinguish real navigation from two same-named files in different folders.
-    public void CloseIfFileChanged(string currentFilePath)
+    /// <summary>Another photo is about to go up: stops reading. Its info waits for <see cref="PhotoReady"/>.</summary>
+    public void PhotoChanging()
     {
-        if (IsOpen && !IsShowing(currentFilePath)) Close();
+        if (!IsOpen) return;
+        _reading.Cancel();
+        _filePath = null;
+        // Not restarted per photo, or a held key would keep the first photo's info up.
+        if (!_staleInfoTimer.IsEnabled) _staleInfoTimer.Start();
     }
 
-    private bool IsOpen => Visibility == Visibility.Visible;
-
-    private bool IsShowing(string filePath) =>
-        string.Equals(_loadedFilePath, filePath, StringComparison.OrdinalIgnoreCase);
-
-    private void Open(string filePath)
+    /// <summary>The photo on screen has its full image, so its info may be read now.</summary>
+    public void PhotoReady(string filePath)
     {
+        if (IsOpen && filePath != _filePath) _ = LoadAsync(filePath);
+    }
+
+    /// <summary>The file name bar changed. Another path without a <see cref="PhotoChanging"/> is a rename.</summary>
+    public void PathMayHaveChanged(string filePath)
+    {
+        if (_filePath != null) PhotoReady(filePath);
+    }
+
+    public bool IsOpen => Visibility == Visibility.Visible;
+
+    private void Open()
+    {
+        Render();
+        ShowMode();
         Visibility = Visibility.Visible;
-        _ = LoadAsync(filePath);
+        OpenChanged?.Invoke();
     }
 
-    private void Close() => Visibility = Visibility.Collapsed;
+    public void Close()
+    {
+        _reading.Cancel();
+        _staleInfoTimer.Stop();
+        _filePath = null;
+        _data = ExifData.Empty;
+        Visibility = Visibility.Collapsed;
+        OpenChanged?.Invoke();
+    }
 
     private async Task LoadAsync(string filePath)
     {
-        var token = ++_loadToken;
-        _loadedFilePath = filePath;
-        ButtonToggleMode.Content = L.Get(ShowAll ? "Exif_ShowSummary" : "Exif_ShowAll");
+        _filePath = filePath;
+        _reading.Cancel();
+        _reading = new CancellationTokenSource();
+        var cancel = _reading.Token;
+        try
+        {
+            await Task.Delay(RestBeforeReading, cancel);
+            var data = await ExifReader.ReadAsync(filePath, cancel);
+            if (ShowAll) await FormatAllAsync(data); // before the check: a photo left meanwhile is not drawn
+            if (cancel.IsCancellationRequested) return;
+            _data = data;
+            _staleInfoTimer.Stop();
+            await RenderAsync();
+        }
+        catch (Exception) when (cancel.IsCancellationRequested)
+        {
+        }
+    }
 
-        // Clear the previous photo's rows synchronously (before the await) so they don't
-        // linger in the visible panel while the new file's metadata is read in the background.
+    // The next photo is taking a while. Hidden, not removed: it fades, and the scroll position stays.
+    private void HideInfo()
+    {
+        _staleInfoTimer.Stop();
         _data = ExifData.Empty;
-        Render();
+        ShowInfo(false);
+    }
 
-        var data = await ExifReader.ReadAsync(filePath);
-        if (token != _loadToken) return; // superseded by a later LoadAsync call
-        _data = data;
-        Render();
+    private void ShowInfo(bool show)
+    {
+        FieldsPanel.Opacity = show ? 1 : 0;
+        FieldsPanel.IsHitTestVisible = show;
     }
 
     private void ButtonClose_Click(object _, RoutedEventArgs _1) => Close();
 
     private void ButtonCopy_Click(object _, RoutedEventArgs _1)
     {
+        var text = BuildClipboardText();
+        if (text.Length == 0) return; // between two photos
         var dataPackage = new DataPackage();
-        dataPackage.SetText(BuildClipboardText());
+        dataPackage.SetText(text);
         Clipboard.SetContent(dataPackage);
     }
 
@@ -117,12 +176,25 @@ public sealed partial class ExifPanel : UserControl
         return sb.ToString().TrimEnd();
     }
 
-    private void ButtonToggleMode_Click(object _, RoutedEventArgs _1)
+    private async void ButtonToggleMode_Click(object _, RoutedEventArgs _1)
     {
         ShowAll = !ShowAll;
-        ButtonToggleMode.Content = L.Get(ShowAll ? "Exif_ShowSummary" : "Exif_ShowAll");
-        Render();
+        ShowMode();
+        if (!ReferenceEquals(_data, ExifData.Empty)) await RenderAsync(); // between two photos, the next one brings it
     }
+
+    private void ShowMode() => ButtonToggleMode.Content = L.Get(ShowAll ? "Exif_ShowSummary" : "Exif_ShowAll");
+
+    private async Task RenderAsync()
+    {
+        var (data, all) = (_data, ShowAll);
+        if (all) await FormatAllAsync(data);
+        if (ReferenceEquals(data, _data) && all == ShowAll) Render();
+    }
+
+    // Show All formats hundreds of tags: not on the UI thread.
+    private static Task FormatAllAsync(ExifData data) =>
+        data.All.IsValueCreated ? Task.CompletedTask : Task.Run(() => data.All.Value);
 
     private void Render()
     {
@@ -141,6 +213,7 @@ public sealed partial class ExifPanel : UserControl
         {
             foreach (var field in _data.Summary) AddFieldRow(field);
         }
+        ShowInfo(true);
     }
 
     private int NextRow()
@@ -202,6 +275,7 @@ public sealed partial class ExifPanel : UserControl
         var expandButton = new HyperlinkButton
         {
             Content = "…",
+            AllowFocusOnInteraction = false,
             Padding = new Thickness(0, 0, 16, 0),
             FontSize = FieldFontSize
         };
@@ -221,6 +295,7 @@ public sealed partial class ExifPanel : UserControl
     {
         Content = text,
         NavigateUri = url,
+        AllowFocusOnInteraction = false,
         Padding = new Thickness(0),
         FontSize = FieldFontSize
     };

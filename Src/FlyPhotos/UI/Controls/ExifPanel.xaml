@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Width="320"
     mc:Ignorable="d">
 
     <UserControl.Resources>
@@ -23,7 +24,6 @@
     </UserControl.Resources>
 
     <Border
-        Width="320"
         Padding="16"
         Background="{ThemeResource ExifPanelBackgroundBrush}"
         CornerRadius="8,0,0,8">
@@ -56,6 +56,9 @@
                         x:Name="FieldsPanel"
                         ColumnSpacing="12"
                         RowSpacing="6">
+                        <Grid.OpacityTransition>
+                            <ScalarTransition Duration="0:0:0.12" />
+                        </Grid.OpacityTransition>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -72,10 +75,12 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
+                    <!--  No focus on click: the panel stays open, and Space or Enter would press the button again.  -->
                     <Button
                         x:Name="ButtonCopy"
                         Grid.Column="0"
                         Height="{Binding ElementName=ButtonToggleMode, Path=ActualHeight}"
+                        AllowFocusOnInteraction="False"
                         Click="ButtonCopy_Click"
                         Content="&#xE8C8;"
                         FontFamily="{StaticResource FluentIcons}" />
@@ -84,6 +89,7 @@
                         x:Name="ButtonToggleMode"
                         Grid.Column="1"
                         HorizontalAlignment="Stretch"
+                        AllowFocusOnInteraction="False"
                         Click="ButtonToggleMode_Click" />
                 </Grid>
                 <Button
@@ -92,6 +98,7 @@
                     Grid.Row="3"
                     Margin="0,8,0,0"
                     HorizontalAlignment="Stretch"
+                    AllowFocusOnInteraction="False"
                     Click="ButtonClose_Click" />
             </Grid>
         </ContentControl>

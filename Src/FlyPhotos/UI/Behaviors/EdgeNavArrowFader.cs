@@ -1,3 +1,4 @@
+using System.Numerics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 
@@ -5,13 +6,14 @@ namespace FlyPhotos.UI.Behaviors;
 
 /// <summary>
 ///     Shows the previous/next edge arrows while the pointer is within <see cref="EdgeZoneWidth"/>
-///     of the left or right window edge (Ref #243). Only the arrow elements themselves are
-///     hit-testable, so every other pointer event in the edge zone still reaches the canvas.
+///     of the left or right window edge, or of what covers the right one (<see cref="RightInset"/>)
+///     (Ref #243). Only the arrow elements themselves are hit-testable, so every other
+///     pointer event in the edge zone still reaches the canvas.
 /// </summary>
 /// <remarks>
 ///     While <see cref="Enabled"/> is <see langword="false"/> the arrows are collapsed and no pointer
 ///     handler is attached, so the feature costs nothing. The fade itself is the arrows' XAML
-///     <c>OpacityTransition</c>; this class only flips <see cref="UIElement.Opacity"/>.
+///     <c>OpacityTransition</c>; this class flips <see cref="UIElement.Opacity"/>.
 /// </remarks>
 internal sealed class EdgeNavArrowFader
 {
@@ -33,6 +35,18 @@ internal sealed class EdgeNavArrowFader
     // Last applied states, so pointer moves inside a zone don't re-set Opacity every time.
     private bool _prevShown;
     private bool _nextShown;
+
+    /// <summary>Width covered at the right edge: the next arrow sits beside it. It hides until the pointer moves.</summary>
+    internal double RightInset
+    {
+        get;
+        set
+        {
+            field = value;
+            _nextArrow.Translation = new Vector3(-(float)value, 0, 0);
+            Apply(_prevShown, false);
+        }
+    }
 
     /// <summary>
     ///     Gets or sets whether the arrows are active. Toggling attaches/detaches the pointer
@@ -80,9 +94,9 @@ internal sealed class EdgeNavArrowFader
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
         var pos = e.GetCurrentPoint(_rootElement).Position;
-        var width = _rootElement.ActualSize.X;
+        var right = _rootElement.ActualSize.X - RightInset;
         var inBand = pos.Y > TopExclusionHeight;
-        Apply(inBand && pos.X <= EdgeZoneWidth, inBand && pos.X >= width - EdgeZoneWidth);
+        Apply(inBand && pos.X <= EdgeZoneWidth, inBand && pos.X >= right - EdgeZoneWidth && pos.X <= right);
     }
 
     private void Apply(bool showPrev, bool showNext)

@@ -123,10 +123,32 @@ public sealed class SlideshowTests
         int shown = 0;
         h.Controller.HqShown += () => shown++;
 
+        h.Controller.PhotoChanging += () => Assert.IsFalse(h.Controller.IsHqUp, "the next photo is not up yet");
         Step(h);
 
         Assert.AreEqual(DisplayLevel.Hq, h.ShownLevel);
+        Assert.IsTrue(h.Controller.IsHqUp);
         Assert.IsTrue(shown >= 1, "the next photo's HQ reported");
+    }
+
+    [TestMethod]
+    public void Hq_shown_is_not_raised_for_a_photo_already_left()
+    {
+        using var h = new DisplayHarness(photos: 5, openAt: 0).Open();
+        var shown = new List<string>();
+        h.Controller.HqShown += () => shown.Add(h.CurrentName);
+        var install = new TaskCompletionSource();
+        h.Canvas.Installing = install.Task;
+        var slow = h.Controller.SlideshowNext(); // its image is still being installed
+
+        h.Canvas.Installing = Task.CompletedTask;
+        Step(h);
+        var before = shown.Count;
+        install.SetResult();
+        h.Run(() => slow);
+
+        Assert.AreEqual("img_00002.jpg", h.CurrentName);
+        Assert.HasCount(before, shown, "the first photo's late install reported the second one");
     }
 
     [TestMethod]
@@ -165,6 +187,16 @@ public sealed class SlideshowTests
         Step(h);
         h.Run(async () => await h.Controller.DeleteCurrentPhoto(h.Controller.CurrentPhotoKey));
         Assert.AreEqual(2, changes, "a step and a delete");
+    }
+
+    [TestMethod]
+    public void Photo_changing_is_not_raised_for_the_photo_already_on_screen()
+    {
+        using var h = new DisplayHarness(photos: 5, openAt: 0).Open();
+        int changes = 0;
+        h.Controller.PhotoChanging += () => changes++;
+        h.Run(h.Controller.FlyToFirst);
+        Assert.AreEqual(0, changes);
     }
 
     // --- Whole animation loops ---

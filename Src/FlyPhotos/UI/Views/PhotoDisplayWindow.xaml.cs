@@ -265,6 +265,7 @@ public sealed partial class PhotoDisplayWindow
         _windFullScreenManager = new WindowFullScreenManager(this);
         _captionButtonFader = new WindowCaptionButtonFader(AppWindow.TitleBar, MainLayout, AppConfig.Settings.AutoHideCaptionButtons, ButtonFullScreenClose);
         _edgeNavArrowFader = new EdgeNavArrowFader(MainLayout, EdgeButtonPrev, EdgeButtonNext, EdgeNavArrowsWanted());
+        ExifInfoPanel.OpenChanged += ExifInfoPanel_OpenChanged;
         _captionScrimFader = new CaptionScrimFader(MainLayout, CaptionScrim, CaptionScrimTop, CaptionScrimBottom,
             AppWindow, _windAppearanceManager.CaptionButtonForeground);
         _windAppearanceManager.CaptionButtonForegroundChanged += WindAppearanceManager_CaptionButtonForegroundChanged;
@@ -279,6 +280,8 @@ public sealed partial class PhotoDisplayWindow
         _slideshow.StateChanged += Slideshow_StateChanged;
         _photoController.PhotoChanging += _slideshow.Hold;
         _photoController.HqShown += _slideshow.Rearm;
+        _photoController.PhotoChanging += ExifInfoPanel.PhotoChanging;
+        _photoController.HqShown += PhotoController_HqShown;
         _photoController.UserNavigated += _slideshow.Pause;
         _canvasController.PageChanged += _slideshow.Rearm;
         InitCommands();
@@ -354,7 +357,7 @@ public sealed partial class PhotoDisplayWindow
             // File properties
             [CommandId.FileProperties] = Act(() => Util.ShowFileProperties(_photoController.GetFullPathCurrentFile())),
             [CommandId.FileDetails] = Act(() => Util.ShowFileProperties(_photoController.GetFullPathCurrentFile(), true)),
-            [CommandId.PhotoInfoPanel] = Act(() => ExifInfoPanel.Toggle(_photoController.GetFullPathCurrentFile())),
+            [CommandId.PhotoInfoPanel] = Act(TogglePhotoInfo),
 
             // External apps
             [CommandId.OpenWithPanel] = ShowShortcutsPanelAsync,
@@ -414,6 +417,10 @@ public sealed partial class PhotoDisplayWindow
         _slideshow.StateChanged -= Slideshow_StateChanged;
         _photoController.PhotoChanging -= _slideshow.Hold;
         _photoController.HqShown -= _slideshow.Rearm;
+        _photoController.PhotoChanging -= ExifInfoPanel.PhotoChanging;
+        _photoController.HqShown -= PhotoController_HqShown;
+        ExifInfoPanel.OpenChanged -= ExifInfoPanel_OpenChanged;
+        ExifInfoPanel.Close();
         _photoController.UserNavigated -= _slideshow.Pause;
         _canvasController.PageChanged -= _slideshow.Rearm;
         _slideshow.Dispose();
@@ -1219,7 +1226,7 @@ public sealed partial class PhotoDisplayWindow
         FileShareDialogService.ShareFile(this, _photoController.GetFullPathCurrentFile());
 
     private void MenuItemPhotoInfo_OnClick(object sender, RoutedEventArgs e) =>
-        ExifInfoPanel.Toggle(_photoController.GetFullPathCurrentFile());
+        TogglePhotoInfo();
 
     private void MenuItemFileInfo_OnClick(object sender, RoutedEventArgs e) =>
         Util.ShowFileProperties(_photoController.GetFullPathCurrentFile());
@@ -1556,15 +1563,25 @@ public sealed partial class PhotoDisplayWindow
 
     #region State Callbacks
 
-    // The photo on screen or its details changed: updates the file name bar and the window title, and closes the
-    // info panel and rename box if they belong to another file. Raised on the UI thread; still queued, so it runs
-    // after the navigation that raised it.
+    // Opened while the photo is still loading, the panel waits for HqShown like any other photo.
+    private void TogglePhotoInfo()
+    {
+        ExifInfoPanel.Toggle();
+        if (_photoController.IsHqUp) PhotoController_HqShown();
+    }
+
+    private void ExifInfoPanel_OpenChanged() => _edgeNavArrowFader.RightInset = ExifInfoPanel.IsOpen ? ExifInfoPanel.Width : 0;
+
+    private void PhotoController_HqShown() => ExifInfoPanel.PhotoReady(_photoController.GetFullPathCurrentFile());
+
+    // The photo on screen or its details changed: updates the file name bar and what else depends on the path.
+    // Raised on the UI thread; still queued, so it runs after the navigation that raised it.
     private void PhotoController_FileNameOrDetailsChanged(FileDisplayDetails fileDisplayDetails)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
             var currentFilePath = _photoController.GetFullPathCurrentFile();
-            ExifInfoPanel.CloseIfFileChanged(currentFilePath);
+            ExifInfoPanel.PathMayHaveChanged(currentFilePath);
             CloseRenameFlyoutIfFileChanged(currentFilePath);
             TxtFileName.Text = fileDisplayDetails.DisplayText;
             Title = fileDisplayDetails.FileName;

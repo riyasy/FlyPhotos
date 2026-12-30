@@ -100,6 +100,34 @@ public sealed class ExifReaderTests
             path => Assert.IsInstanceOfType<FileMetadataDirectory>(ExifReader.ReadDirectories(path).Single()));
 
     [TestMethod]
+    public void A_cancelled_read_stops_and_the_next_one_works()
+    {
+        // 400 blocks of 255 bytes: the library hops through a GIF with two small reads per block.
+        byte[] gif = [.. "GIF89a"u8, 1, 0, 1, 0, 0, 0, 0, 0x21, 0xFE,
+            .. Enumerable.Repeat((byte[])[255, .. new byte[255]], 400).SelectMany(b => b), 0, 0x3B];
+        WithFile(".gif", gif, path =>
+        {
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            Assert.Throws<OperationCanceledException>(() => ExifReader.ReadDirectories(path, cancelled.Token));
+            Assert.Throws<OperationCanceledException>(() => ExifReader.ReadAsync(path, cancelled.Token).GetAwaiter().GetResult());
+
+            var data = ExifReader.ReadAsync(path, CancellationToken.None).GetAwaiter().GetResult();
+            Assert.AreEqual(Path.GetFileName(path), data.Summary[0].Value);
+        });
+    }
+
+    [TestMethod]
+    public void A_file_that_is_gone_gives_an_empty_panel()
+    {
+        foreach (var extension in new[] { ".jpg", ".dds" })
+        {
+            var gone = Path.Combine(Path.GetTempPath(), "FlyExifGone_" + Guid.NewGuid().ToString("N") + extension);
+            Assert.IsEmpty(ExifReader.ReadAsync(gone, CancellationToken.None).GetAwaiter().GetResult().Summary, extension);
+        }
+    }
+
+    [TestMethod]
     public void A_tag_the_library_cannot_format_does_not_empty_show_all()
     {
         // 16 is a noise reduction flag the library doesn't know, and its description throws (TG-5, TG-6, TG-7).

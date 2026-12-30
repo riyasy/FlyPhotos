@@ -327,7 +327,8 @@ internal partial class PhotoDisplayController
     private Task DisplayCurrent()
     {
         if (_photoList.GetPhoto(_nav.Key) is null) return Task.CompletedTask;
-        PhotoChanging?.Invoke();
+        // Not for the photo already up, e.g. Home on the first one: no HqShown would follow.
+        if (_nav.Key != _displayed.Key) PhotoChanging?.Invoke();
         _cache.MoveWindow(_nav);
         return SyncDisplayAsync();
     }
@@ -360,8 +361,8 @@ internal partial class PhotoDisplayController
             await _canvasController.SetSource(key, photo, _decoder.LoadingIndicator, DisplayLevel.PlaceHolder);
         }
         UpdateFileNameAndDetails();
-        // A failed install counts too: nothing better will come, so a slideshow must not wait for it.
-        if (level == DisplayLevel.Hq) HqShown?.Invoke();
+        // Also after a failed install, or a slideshow would wait for nothing; not if the viewer has moved on.
+        if (level == DisplayLevel.Hq && key == _nav.Key) HqShown?.Invoke();
     }
 
     private bool IsNoUpgrade(DisplayLevel level, DisplayItem? item) =>
@@ -743,6 +744,9 @@ internal partial class PhotoDisplayController
 
     /// <summary>Only one photo in the list (also true until the listing is published).</summary>
     public bool IsSinglePhoto() => _photoList.Count <= 1;
+
+    /// <summary>The photo on screen has its full-quality image: <see cref="HqShown"/> has fired, or is about to.</summary>
+    public bool IsHqUp => _displayed.Key == _nav.Key && _displayed.Level == DisplayLevel.Hq;
 
     /// <summary>The path of the photo on screen.</summary>
     public string GetFullPathCurrentFile() => _photoList[_nav.Key].FilePath;

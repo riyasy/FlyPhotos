@@ -52,9 +52,7 @@ public sealed partial class RenameFlyoutControl : UserControl
         _flyout.ShowAt(anchor);
     }
 
-    // Dismiss when the app navigates to a different file — the flyout's target must not silently
-    // drift onto whatever photo happens to be displayed by the time OK is pressed (same rationale
-    // as ExifPanel.CloseIfFileChanged). Full paths are unique, so they distinguish real navigation.
+    // Another file is on screen: the rename must not drift onto it before OK is pressed.
     public void CloseIfFileChanged(string currentFilePath)
     {
         if (_targetPath != null &&

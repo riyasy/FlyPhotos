@@ -418,8 +418,11 @@ internal sealed class FakeCanvas : ICanvasController
         History.Add(new Install(photoKey, photo, item, level));
         if (View != null) ShowInView(photoKey, photo, item, level);
         old?.Release();
-        return Task.CompletedTask;
+        return Installing;
     }
+
+    /// <summary>What an install returns: done at once by default, or still running (an animation's first frames).</summary>
+    public Task Installing { get; set; } = Task.CompletedTask;
 
     /// <summary>
     /// When set, every install also reaches this view as the canvas engine hands it over, and a better image of the
