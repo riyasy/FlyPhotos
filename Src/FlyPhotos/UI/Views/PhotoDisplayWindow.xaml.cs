@@ -616,13 +616,16 @@ public sealed partial class PhotoDisplayWindow
 
     #region Keyboard Input
 
+    private bool IsFlyoutOpen =>
+        _fileActionRename?.IsOpen == true || _shortcutsControl?.IsOpen == true || ButtonMoreMenuFlyout.IsOpen;
+
     // Runs the command bound to the pressed chord. A navigation command remembers its key, so key-up ends the burst.
     private async void HandleKeyDown(object sender, KeyRoutedEventArgs e)
     {
         try
         {
-            // Keys typed into the rename box bubble up to here too.
-            if (_fileActionRename?.IsOpen == true) return;
+            // Keys pressed in an open flyout bubble up to here too.
+            if (IsFlyoutOpen) return;
 
             if (!_routes.TryGetValue(KeyChord.FromCurrentModifiers(e.Key), out var id)) return;
             if (!_commands.TryGetValue(id, out var action)) return;

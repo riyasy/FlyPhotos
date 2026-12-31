@@ -23,6 +23,8 @@ public sealed partial class ShortcutsFlyoutControl : UserControl
     /// <summary>Raised with the app whose button was clicked. The host performs the launch.</summary>
     public event Action<InstalledApp>? AppLaunchRequested;
 
+    public bool IsOpen => _flyout?.IsOpen == true;
+
     public ShortcutsFlyoutControl()
     {
         InitializeComponent();
