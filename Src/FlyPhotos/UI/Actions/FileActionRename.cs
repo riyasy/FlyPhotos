@@ -51,6 +51,8 @@ internal class FileActionRename
         return Task.CompletedTask;
     }
 
+    public bool IsOpen => _control?.IsOpen == true;
+
     // Dismiss the flyout when the app navigates to a different file (see
     // RenameFlyoutControl.CloseIfFileChanged for the rationale).
     public void Close(string currentFilePath) => _control?.CloseIfFileChanged(currentFilePath);

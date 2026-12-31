@@ -31,6 +31,8 @@ public sealed partial class RenameFlyoutControl : UserControl
     /// <summary>Host performs the rename for the given new file name and returns the result.</summary>
     internal event Func<string, Task<RenameResult>>? RenameRequested;
 
+    public bool IsOpen => _flyout?.IsOpen == true;
+
     public RenameFlyoutControl()
     {
         InitializeComponent();

@@ -621,6 +621,9 @@ public sealed partial class PhotoDisplayWindow
     {
         try
         {
+            // Keys typed into the rename box bubble up to here too.
+            if (_fileActionRename?.IsOpen == true) return;
+
             if (!_routes.TryGetValue(KeyChord.FromCurrentModifiers(e.Key), out var id)) return;
             if (!_commands.TryGetValue(id, out var action)) return;
 
