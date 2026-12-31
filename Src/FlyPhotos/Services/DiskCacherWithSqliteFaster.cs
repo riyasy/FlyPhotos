@@ -220,8 +220,8 @@ public sealed partial class DiskCacherWithSqlite : IDisposable
         _cmdUpsert.Parameters.Add("$d", SqliteType.Blob);
         _cmdUpsert.Parameters.Add("$a", SqliteType.Integer);
         _cmdUpsert.Parameters.Add("$m", SqliteType.Text);
-        _cmdUpsert.Parameters.Add("$w", SqliteType.Integer);
-        _cmdUpsert.Parameters.Add("$h", SqliteType.Integer);
+        _cmdUpsert.Parameters.Add("$w", SqliteType.Real);
+        _cmdUpsert.Parameters.Add("$h", SqliteType.Real);
 
         _cmdCount = _conn.CreateCommand();
         _cmdCount.CommandText = "SELECT COUNT(*) FROM images";
@@ -370,8 +370,7 @@ public sealed partial class DiskCacherWithSqlite : IDisposable
     /// The full-resolution (or already-decoded) bitmap to thumbnail and store.
     /// The bitmap is not disposed by this method — the caller retains ownership.
     /// </param>
-    /// <param name="actualWidth">Width of the original image in pixels; an SVG's may have a fraction, which the
-    /// INTEGER column keeps.</param>
+    /// <param name="actualWidth">Width of the original image in pixels; an SVG's may have a fraction.</param>
     /// <param name="actualHeight">Height of the original image in pixels.</param>
     /// <param name="rotation">Clockwise rotation in degrees (0, 90, 180, 270) to apply to the JPEG before caching.
     /// Pass 0 (default) to store without rotation.</param>

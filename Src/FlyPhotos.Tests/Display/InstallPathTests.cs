@@ -102,7 +102,7 @@ public sealed class InstallPathTests
         /// <summary>The HQ, laid out at its own size, as <see cref="ViewRules.LayoutSize"/> gives once it is stored.</summary>
         public void ShowHq(Photo p, Kind k)
         {
-            var hq = new PdfHqDisplayItem(null!, Origin.Disk, (int)k.HqW, (int)k.HqH, 1); // any HQ: a size and no pixels
+            var hq = new SvgHqDisplayItem(Origin.Disk, null!, k.HqW, k.HqH); // stands for any HQ: a size and no pixels
             V.Install(_keys[p], p, p.FilePath, new Size(k.HqW, k.HqH), k.HqRotation, DisplayLevel.Hq,
                 ViewRules.OpensAtFit(p, hq));
         }
@@ -223,11 +223,12 @@ public sealed class InstallPathTests
 
     [TestMethod]
     [DataRow(".svg", 512, false)]
+    [DataRow(".svg", 512.5, true)]
     [DataRow(".svg", 513, true)]
     [DataRow(".svgz", 513, true)]
     [DataRow(".PDF", 100, true)]
     [DataRow(".png", 5000, false)]
-    public void OpensAtFit_ByFormatAndSize(string ext, int longerSide, bool expected)
+    public void OpensAtFit_ByFormatAndSize(string ext, double longerSide, bool expected)
     {
         foreach (var size in new[] { new ImageMetadata(longerSide, 10), new ImageMetadata(10, longerSide) })
         {

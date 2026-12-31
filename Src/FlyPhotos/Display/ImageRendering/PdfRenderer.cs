@@ -58,10 +58,6 @@ internal sealed partial class PdfRenderer : IRenderer, IMultiPage
 
         /// <summary>The whole bitmap, in its pixels.</summary>
         public Rect Pixels { get; } = new(0, 0, Bitmap.SizeInPixels.Width, Bitmap.SizeInPixels.Height);
-
-        /// <summary>The part of the page this bitmap covers, in image pixels.</summary>
-        public Rect Coverage { get; } = SvgScene.TransformRect(
-            new Rect(0, 0, Bitmap.SizeInPixels.Width, Bitmap.SizeInPixels.Height), Inverse(ImageToPx));
     }
 
     /// <summary>The canvas, read for its size on the W2D thread.</summary>
@@ -396,9 +392,13 @@ internal sealed partial class PdfRenderer : IRenderer, IMultiPage
         (_base, _pendingPage, _shownGen) = (next, null, next.Gen);
     }
 
-    /// <summary>Whether <paramref name="s"/> can be shown alone: drawn at <paramref name="scale"/> and covering <paramref name="visible"/>.</summary>
+    /// <summary>
+    /// Whether <paramref name="s"/> can be shown alone: drawn at <paramref name="scale"/> and covering
+    /// <paramref name="visible"/>. A base holds the whole page, though its rounded sides can be a pixel short.
+    /// </summary>
     private static bool Matches(Snapshot s, Rect visible, float scale) =>
-        s != null && MathF.Abs(scale / s.Scale - 1f) <= 0.001f && (visible.IsEmpty || Contains(s.Coverage, visible));
+        s != null && MathF.Abs(scale / s.Scale - 1f) <= 0.001f
+        && (s.IsBase || visible.IsEmpty || Covers(s.Pixels, s.ImageToPx, visible));
 
     /// <summary>
     /// Draws <paramref name="s"/> where it belongs under the current <paramref name="view"/>; with
